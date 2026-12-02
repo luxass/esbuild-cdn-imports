@@ -1,13 +1,22 @@
 packages:
   - ./test/fixtures/**/*
 
+minimumReleaseAge: 7200
+minimumReleaseAgeStrict: true
+catalogMode: prefer
+strictDepBuilds: true
+blockExoticSubdeps: true
+
+allowBuilds:
+  esbuild: true
+
 catalogs:
   dev:
-    "@luxass/eslint-config": ^4.18.1
     "@types/node": ^22.0.0
     esbuild: ^0.25.2
-    eslint: ^9.24.0
-    eslint-plugin-format: ^1.0.1
+    oxfmt: 0.80.0
+    oxlint: 1.95.0
+    oxlint-tsgolint: 7.0.2009
     tsup: ^8.4.0
     typescript: ^5.8.3
     vitest: ^3.1.1

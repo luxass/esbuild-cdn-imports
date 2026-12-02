@@ -49,6 +49,8 @@ The plugin turns `import "preact"` into a URL in one of two ways. Which one appl
 
 **The CDN builds the package.** This is the default on esm.sh, and for `import` on jsDelivr (`useJsdelivrEsm`, on by default). The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN chooses the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On jsDelivr, a tag or range such as `latest` or `^10` is first pinned to the exact version in `package.json`, because jsDelivr builds import exact versions.
 
+A `versions` pin also applies inside a CDN build. A library's build may import `react@>=18` or an older exact version, which would add a second React next to the one your code imports. The plugin rewrites such a package URL to the pinned version, so pin every package that must exist once.
+
 In this mode the CDN decides which export conditions apply. esbuild's `platform` and `conditions` do not reach it. To choose them, use `cdnOptions` on esm.sh or UNPKG, or use published files as described next.
 
 If jsDelivr cannot build a package, it answers with a stub that throws when the bundle runs. The build reports a warning that names the module and jsDelivr's reason.
@@ -63,7 +65,7 @@ If jsDelivr cannot build a package, it answers with a stub that throws when the 
 
 An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
 
-Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, a package that declares one as a dependency gets the npm package. `require("events/")`, with a trailing slash, always means the npm package.
+Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, the name means the npm package when `versions` pins it or when the importing package declares it as a dependency. `require("events/")`, with a trailing slash, always means the npm package.
 
 On jsDelivr with `useJsdelivrEsm` on, a stylesheet or other non-JavaScript file such as `pkg/style.css` is requested as a published file, because jsDelivr only builds JavaScript.
 
@@ -87,6 +89,8 @@ The plugin chooses the esbuild loader for each downloaded module from the final 
 4. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
 
 In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to.
+
+A request that fails with status 429, 502, 503, or 504, or with a connection error, is tried up to three times.
 
 ## Provider request options
 

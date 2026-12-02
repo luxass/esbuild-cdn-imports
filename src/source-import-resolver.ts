@@ -5,6 +5,7 @@ import type { CdnImportsContext } from "./cdn-imports-context";
 import { buildCdnPackageUrl, stripJsdelivrNpmPrefix } from "./cdn-package-url";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
+import { isBrowserBuild } from "./raw-package-resolver";
 
 /** Resolves an import written in the user's own files; `null` leaves the import to esbuild. */
 export async function resolveSourceImport(
@@ -47,7 +48,14 @@ export async function resolveSourceImport(
       return null;
     }
 
-    if (isExternalImport(args.path, externals)) {
+    // A browser has no builtins. Pinning "events" or "buffer" says that the import means the
+    // npm package of that name.
+    const pinnedBrowserPackage =
+      isBrowserBuild(build) &&
+      resolvedOptions.versions[parsed.name] !== undefined &&
+      !args.path.startsWith("node:") &&
+      !isExternalImport(args.path, build.initialOptions.external ?? []);
+    if (!pinnedBrowserPackage && isExternalImport(args.path, externals)) {
       return {
         external: true,
         path: args.path,

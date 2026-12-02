@@ -1,6 +1,7 @@
 import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
+import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import { findBrowserFileReplacement } from "./package-browser-map";
@@ -27,7 +28,7 @@ async function readDirectoryPackageEntry(
   directory: URL,
   kind: OnResolveArgs["kind"],
 ): Promise<URL | undefined> {
-  const response = await fetch(new URL("package.json", directory));
+  const response = await fetchFromCdn(new URL("package.json", directory));
   if (!response.ok) return undefined;
   const nested = (await response.json()) as Partial<CdnPackageManifest>;
   // Such a file only points at an entry; exports belong to the package's root manifest.

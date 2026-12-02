@@ -1,5 +1,7 @@
 import { posix } from "node:path";
 
+import { fetchFromCdn } from "./cdn-fetch";
+
 const SCRIPT_FILE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"];
 // ".map" is absent on purpose: core-js publishes modules such as "es.array.map".
 const ASSET_FILE_EXTENSIONS = [
@@ -53,7 +55,8 @@ async function publishedFileExists(url: URL, pathname: string): Promise<string |
   const candidate = new URL(url);
   candidate.pathname = pathname;
   try {
-    const response = await fetch(candidate, { method: "HEAD" });
+    // An overloaded CDN must not look like a missing file, or the wrong candidate wins.
+    const response = await fetchFromCdn(candidate, { method: "HEAD" });
     if (response.ok) return candidate.href;
   } catch {
     // A missed probe does not prevent trying another candidate.

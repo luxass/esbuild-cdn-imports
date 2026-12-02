@@ -19,7 +19,9 @@ it("uses the actual fetch redirect response with its final URL", async () => {
 
 it("surfaces provider HTTP failures without falling through to a live request", async () => {
   const url = "https://unpkg.com/fixture@1.2.3/failure.js?mode=raw";
-  serve([{ url, response: () => new HttpResponse(null, { status: 503 }) }]);
+  // 503 is retried, so the route is served for each of the three attempts.
+  const unavailable = { url, response: () => new HttpResponse(null, { status: 503 }) };
+  serve([unavailable, unavailable, unavailable]);
   await expect(buildCdnCase(`import ${JSON.stringify(url)};`, { cdn: "unpkg" })).rejects.toThrow(
     "503",
   );

@@ -385,14 +385,18 @@ describe.each(rawProviders)("raw npm resolution on $provider", ({ base, options 
     });
 
     it.each([
-      { failure: "a 404", response: () => new HttpResponse(null, { status: 404 }) },
-      { failure: "a network error", response: () => HttpResponse.error() },
+      { failure: "a 404", attempts: 1, response: () => new HttpResponse(null, { status: 404 }) },
+      // A failed connection is tried three times before the plugin gives up on the manifest.
+      { failure: "a network error", attempts: 3, response: () => HttpResponse.error() },
     ])(
       "requests the specifier's own path when the manifest request fails with $failure",
-      async ({ response }) => {
+      async ({ response, attempts }) => {
         const file = `${base}/pkg@1.2.3/feature.js`;
         serve([
-          { url: `${base}/pkg@1.2.3/package.json`, response },
+          ...Array.from({ length: attempts }, () => ({
+            url: `${base}/pkg@1.2.3/package.json`,
+            response,
+          })),
           cdnBody(file, leaf("import", 42)),
         ]);
         const result = await buildCdnCase(entrySource("import", "pkg@1.2.3/feature.js"), options);

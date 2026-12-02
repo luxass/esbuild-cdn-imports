@@ -3,7 +3,7 @@ import { builtinModules } from "node:module";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { isProviderBuiltModuleUrl } from "./cdn-providers";
+import { isProviderBuiltModuleUrl, pinProviderPackageUrl } from "./cdn-providers";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { findBrowserModuleReplacement } from "./package-browser-map";
@@ -15,7 +15,7 @@ export async function resolveCdnModuleImport(
   context: CdnImportsContext,
   args: OnResolveArgs,
 ): Promise<OnResolveResult | null> {
-  const { build, externals, debugLog } = context;
+  const { resolvedOptions, build, externals, debugLog } = context;
 
   debugLog("Intercepted import from CDN:", args);
 
@@ -29,7 +29,12 @@ export async function resolveCdnModuleImport(
     const url = resolveCdnUrlPath(args.path, importerUrl);
     // A provider's build names final URLs. Only published source omits extensions.
     if (isProviderBuiltModuleUrl(new URL(importerUrl))) {
-      return { path: url.href, namespace: "cdn-imports" };
+      // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
+      // React). The user's pin must win there too, or the bundle gets a second copy.
+      return {
+        path: pinProviderPackageUrl(url, resolvedOptions.versions).href,
+        namespace: "cdn-imports",
+      };
     }
     return resolveRawModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));
   }
@@ -73,12 +78,14 @@ export async function resolveCdnModuleImport(
 
   if (!specifier.startsWith("node:") && isExternalImport(specifier, builtinModules)) {
     // npm has packages named like builtins (events, buffer, string_decoder). Node loads the
-    // package for "events/". A browser has no builtins, so a declared dependency is the package.
+    // package for "events/". A browser has no builtins, so a name that the importer declares
+    // or the user pins is the package.
     const packageName = specifier.split("/", 1)[0] ?? specifier;
-    const declared =
-      parent?.manifest !== undefined &&
-      getDeclaredDependency(parent.manifest, packageName) !== undefined;
-    if (!specifier.endsWith("/") && !(isBrowserBuild(build) && declared)) {
+    const namesPackage =
+      resolvedOptions.versions[packageName] !== undefined ||
+      (parent?.manifest !== undefined &&
+        getDeclaredDependency(parent.manifest, packageName) !== undefined);
+    if (!specifier.endsWith("/") && !(isBrowserBuild(build) && namesPackage)) {
       return { external: true, path: specifier };
     }
     specifier = specifier.replace(/\/$/u, "");

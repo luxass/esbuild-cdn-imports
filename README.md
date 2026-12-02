@@ -43,6 +43,14 @@ await build({
 });
 ```
 
+## Development and releases
+
+Use Node.js 24 to install dependencies and build the package. The build still targets Node.js 18. CI checks the CommonJS and ESM entry points, and the compatibility workflow also imports the built package under Node.js 18 and 20.
+
+The shared release workflow stages the npm package and creates the Git tag after npm approval. Before the first dispatch, configure the GitHub environments `npm-registry` and `release-approval`. Limit them to the default branch and require a reviewer. Set up npm trusted publishing for this repository, `release.yaml`, and the `npm-registry` environment. Allow staging, not direct publishing.
+
+Commit the next package version to `main`. Dispatch **Release** from `main` and follow the approval links in the run summary. Do not push a release tag by hand. See the [shared workflow setup](https://github.com/luxass/shared-workflows/blob/v0.17.1/.github/workflows/reusable-release-npm-staged.md) for details.
+
 ## 📄 License
 
 Published under [MIT License](./LICENSE).

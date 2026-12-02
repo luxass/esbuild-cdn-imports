@@ -3,43 +3,51 @@ name: Compatibility
 on:
   workflow_dispatch:
   schedule:
-    # run weekly on Sunday at midnight
     - cron: "0 0 * * 0"
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    name: "test (os: ${{ matrix.os }}, node: ${{ matrix.node }}, esbuild: ${{ matrix.esbuild }})"
+    name: ${{ matrix.os }} / Node ${{ matrix.node }} / esbuild ${{ matrix.esbuild }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
-      matrix:
-        node: [22, 20]
-        esbuild: [latest, 0.23.0, 0.21.4]
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
       fail-fast: false
+      matrix:
+        node: ["22", "24"]
+        esbuild: [workspace, "0.20.0", "0.21.4", "0.23.0"]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: setup pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-
-      - name: setup node ${{ matrix.node }}
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: luxass/shared-workflows/actions/setup@8e84402c426badbcb2e7db5a88fd69eb41b5313f # actions/setup/v0.1.6
         with:
           node-version: ${{ matrix.node }}
+      - name: Install the matrix version of esbuild
+        if: matrix.esbuild != 'workspace'
+        env:
+          ESBUILD_VERSION: ${{ matrix.esbuild }}
+        shell: bash
+        run: pnpm add --workspace-root --save-dev --save-exact "esbuild@$ESBUILD_VERSION"
+      - run: pnpm build
+      - run: pnpm test:package
+      - run: pnpm test
 
-      - name: install
-        run: pnpm install --frozen-lockfile
-
-      - name: install esbuild ${{ matrix.esbuild }}
-        run: pnpm add -D esbuild@${{ matrix.esbuild }}
-
-      - name: build
-        run: pnpm build
-
-      - name: test
-        run: pnpm test
+  older-runtime:
+    name: Package imports on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["18", "20"]
+    steps:
+      - uses: luxass/shared-workflows/actions/setup@8e84402c426badbcb2e7db5a88fd69eb41b5313f # actions/setup/v0.1.6
+        with:
+          node-version: "24"
+      - run: pnpm build
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: node scripts/smoke-package.mjs

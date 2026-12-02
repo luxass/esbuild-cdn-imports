@@ -35,7 +35,7 @@ const IMPORT_PROBE_EXTENSIONS = [".js", ".mjs", ".json"];
 /** Reads the entry file that a directory's own `package.json` names, if it has one. */
 export type DirectoryEntryReader = (directory: URL) => Promise<URL | undefined>;
 
-export interface RawFileProbe {
+export interface PublishedFileProbe {
   /** Returns the URL of the published file for an import, or the given URL if no candidate exists. */
   findPublishedFile: (
     url: URL,
@@ -65,7 +65,9 @@ async function publishedFileExists(url: URL, pathname: string): Promise<string |
 }
 
 /** Creates the HEAD-probe cache that finds files whose import omits the extension or names a directory. */
-export function createRawFileProbe(configuredExtensions: Iterable<string> = []): RawFileProbe {
+export function createPublishedFileProbe(
+  configuredExtensions: Iterable<string> = [],
+): PublishedFileProbe {
   // Files with these extensions are requested as written. Anything else may be an extensionless
   // import (`./utils`), a directory (`./source`), or a dotted module name (`./util.inspect`).
   const requestedAsWritten = new Set([

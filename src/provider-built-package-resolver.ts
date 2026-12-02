@@ -6,7 +6,7 @@ import { buildCdnPackageUrl } from "./cdn-package-url";
 import { isCommonJsImport } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
 import type { ResolvedCdnImportsOptions } from "./plugin-options";
-import { isPublishedAssetPath } from "./raw-file-probe";
+import { isPublishedAssetPath } from "./published-file-probe";
 
 /** Reports whether the configured provider builds this import itself, and so chooses the entry file. */
 export function providerSelectsPackageEntry(
@@ -23,7 +23,7 @@ export function providerSelectsPackageEntry(
 }
 
 /** Uses the provider's own package URL as the module ID, because provider builds import each other by it. */
-export async function resolveTransformedPackage(
+export async function resolveProviderBuiltPackage(
   context: CdnImportsContext,
   parsed: ReturnType<typeof parsePackage>,
 ): Promise<OnResolveResult> {

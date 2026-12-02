@@ -3,7 +3,7 @@ export function isCdnUrlPath(specifier: string): boolean {
   return specifier.startsWith("/") || /^\.{1,2}(?:\/|$)/u.test(specifier);
 }
 
-/** Resolves a path against the response URL, including jsDelivr's implicit raw npm entry. */
+/** Resolves a path against the response URL, including jsDelivr's implicit entry of a package root URL. */
 export function resolveCdnUrlPath(specifier: string, importer: string): URL {
   const base = new URL(importer);
   // jsDelivr can return a package's entry without redirecting the package-root URL.

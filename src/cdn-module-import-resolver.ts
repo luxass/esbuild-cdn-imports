@@ -9,7 +9,11 @@ import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
 import { pinSatisfiesRequest } from "./package-versions";
-import { isBrowserBuild, resolveDisabledModule, resolveRawModuleUrl } from "./raw-package-resolver";
+import {
+  isBrowserBuild,
+  resolveDisabledModule,
+  resolvePublishedModuleUrl,
+} from "./published-package-resolver";
 
 /** Uses a URL from a provider's build as written, except that a `versions` pin replaces its version. */
 async function resolveProviderEmittedUrl(
@@ -63,7 +67,7 @@ export async function resolveCdnModuleImport(
     if (isProviderBuiltModuleUrl(new URL(importerUrl))) {
       return resolveProviderEmittedUrl(context, url);
     }
-    return resolveRawModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));
+    return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));
   }
 
   if (args.path.startsWith(".")) return null;
@@ -88,7 +92,7 @@ export async function resolveCdnModuleImport(
     }
     if (specifier.startsWith("./")) {
       const url = new URL(specifier.slice(2), owner.packageRootUrl);
-      return resolveRawModuleUrl(context, url, args.kind, owner, false);
+      return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
     }
   }
 
@@ -98,7 +102,7 @@ export async function resolveCdnModuleImport(
     if (replacement === false) return resolveDisabledModule(specifier);
     if (replacement && "file" in replacement) {
       const url = new URL(replacement.file, owner.packageRootUrl);
-      return resolveRawModuleUrl(context, url, args.kind, owner, false);
+      return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
     }
     if (replacement) specifier = replacement.module;
   }

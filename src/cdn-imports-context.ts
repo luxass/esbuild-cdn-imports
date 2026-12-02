@@ -7,8 +7,8 @@ import type { CdnPackageManifest } from "./package-entries";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
 import type { ResolvedCdnImportsOptions } from "./plugin-options";
-import type { RawFileProbe } from "./raw-file-probe";
-import { createRawFileProbe } from "./raw-file-probe";
+import type { PublishedFileProbe } from "./published-file-probe";
+import { createPublishedFileProbe } from "./published-file-probe";
 
 /** The `pluginData` that resolve and load hooks pass along with a `cdn-imports` module. */
 export interface CdnModuleData {
@@ -29,7 +29,7 @@ export interface CdnImportsContext {
   /** Writes to `console.debug` only when the `debug` option is set. */
   debugLog: (...args: any[]) => void;
   packageManifestStore: PackageManifestStore;
-  rawFileProbe: RawFileProbe;
+  publishedFileProbe: PublishedFileProbe;
   /** Returns a warning list for a message the first time a build reports it, then nothing. */
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
   /** Starts a new build: forgets cached CDN answers and the warnings already reported. */
@@ -62,7 +62,9 @@ export function createCdnImportsContext(
 
   const packageManifestStore = createPackageManifestStore(resolvedOptions.cdn);
   // A file type the user gave a loader is a real extension, not a dotted module name.
-  const rawFileProbe = createRawFileProbe(Object.keys(build.initialOptions.loader ?? {}));
+  const publishedFileProbe = createPublishedFileProbe(
+    Object.keys(build.initialOptions.loader ?? {}),
+  );
 
   const reportedWarnings = new Set<string>();
   const context: CdnImportsContext = {
@@ -71,7 +73,7 @@ export function createCdnImportsContext(
     externals,
     debugLog,
     packageManifestStore,
-    rawFileProbe,
+    publishedFileProbe,
     warnOnce(text) {
       if (reportedWarnings.has(text)) return undefined;
       reportedWarnings.add(text);
@@ -79,7 +81,7 @@ export function createCdnImportsContext(
     },
     startBuild() {
       packageManifestStore.clear();
-      rawFileProbe.clear();
+      publishedFileProbe.clear();
       reportedWarnings.clear();
     },
     resolveBareImport: (specifier, kind, parent) =>

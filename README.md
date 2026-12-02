@@ -123,6 +123,18 @@ The `esm.unpkg.com` live test is opt-in. If your proxy permits that host, run `e
 
 ## Development and releases
 
+The resolver is split by the question each module answers:
+
+| Question                                                   | Module                                                                                                                     |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| What does an import in my own file resolve to?             | `src/source-import-resolver.ts`                                                                                            |
+| What does an import inside a downloaded module resolve to? | `src/cdn-module-import-resolver.ts`                                                                                        |
+| Which mode handles a bare package import?                  | `src/npm-package-resolver.ts`                                                                                              |
+| How is a package requested when the CDN builds it?         | `src/provider-built-package-resolver.ts`, `src/cdn-providers.ts`                                                           |
+| How is a published package resolved to a file?             | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts` |
+| Which version does a pin, range, or tag mean?              | `src/package-versions.ts`, `src/package-manifest-store.ts`                                                                 |
+| How is a module fetched and which loader does it get?      | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                           |
+
 Run `pnpm test:offline` for fixed resolver cases and `pnpm test:fuzz` for generated cases. See [Provider fuzz tests](./test/fuzz/README.md) to run more cases or replay a failure. `pnpm test:live` runs the real CDN fixtures.
 
 Run `pnpm test:packed` to build and install the tarball in a clean consumer and check live CDN imports. This opt-in matrix includes known failures. See [Packed consumer tests](./test/packed/README.md) for requirements and how to read the results.

@@ -115,6 +115,40 @@ describe("a versions pin on a package URL that a provider's build names", () => 
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
   });
 
+  it("replaces a range that starts above the pin on the same major line", async () => {
+    // A library that asks for react@^19.2.0 still has to share the app's React 19.1.0.
+    serve([
+      cdnBody(`${esm}/lib@1.0.0`, 'export { actual } from "/react@^19.2.0?target=es2022";'),
+      cdnBody(`${esm}/react@19.1.0?target=es2022`, "export const actual = 42;"),
+    ]);
+    const result = await buildCdnCase('export { actual } from "lib";', {
+      cdn: "esm",
+      versions: { lib: "1.0.0", react: "19.1.0" },
+    });
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  });
+
+  it("resolves a range pin on jsDelivr before it compares it with an exact version", async () => {
+    // The app's import and the library's import must both become react@19.1.4, not react@~19.1.0.
+    serve([
+      cdnManifest(new URL(`${npm}/react@~19.1.0/package.json`).href, {
+        name: "react",
+        version: "19.1.4",
+      }),
+      cdnBody(
+        `${npm}/lib@1.0.0/+esm`,
+        'import { state } from "/npm/react@19.1.4/+esm"; export const bump = () => { state.value = 42; };',
+      ),
+      cdnBody(`${npm}/react@19.1.4/+esm`, core),
+    ]);
+    const result = await buildCdnCase(appSource, {
+      cdn: "jsdelivr",
+      versions: { lib: "1.0.0", react: "~19.1.0" },
+    });
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.4/+esm`]);
+  });
+
   it("leaves an explicit URL import in the user's files as written", async () => {
     const url = `${npm}/react@19.0.0/+esm`;
     serve([cdnBody(url, "export const actual = 42;")]);

@@ -3,12 +3,44 @@ import { builtinModules } from "node:module";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { isProviderBuiltModuleUrl, pinProviderPackageUrl } from "./cdn-providers";
+import { isProviderBuiltModuleUrl, readProviderPackageUrl } from "./cdn-providers";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
+import { pinSatisfiesRequest } from "./package-versions";
 import { isBrowserBuild, resolveDisabledModule, resolveRawModuleUrl } from "./raw-package-resolver";
+
+/** Uses a URL from a provider's build as written, except that a `versions` pin replaces its version. */
+async function resolveProviderEmittedUrl(
+  context: CdnImportsContext,
+  url: URL,
+): Promise<OnResolveResult> {
+  const { resolvedOptions, packageManifestStore } = context;
+  const named = readProviderPackageUrl(url);
+  const pin = named && resolvedOptions.versions[named.name];
+  if (!named || !pin || pin === named.requested)
+    return { path: url.href, namespace: "cdn-imports" };
+
+  // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
+  // React). The user's pin must win there too, or the bundle gets a second copy. jsDelivr
+  // names exact versions, so a range pin is resolved as it was for the app's own import.
+  const pinned =
+    url.hostname === "cdn.jsdelivr.net"
+      ? await packageManifestStore.resolveExactVersion(named.name, pin)
+      : pin;
+  if (pinned === named.requested) return { path: url.href, namespace: "cdn-imports" };
+  if (pinSatisfiesRequest(pinned, named.requested)) {
+    return { path: named.withVersion(pinned).href, namespace: "cdn-imports" };
+  }
+  return {
+    path: url.href,
+    namespace: "cdn-imports",
+    warnings: context.warnOnce(
+      `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${named.requested}. The bundle contains that version as well.`,
+    ),
+  };
+}
 
 /** Resolves an import found inside a downloaded module against that module's URL or package. */
 export async function resolveCdnModuleImport(
@@ -29,18 +61,7 @@ export async function resolveCdnModuleImport(
     const url = resolveCdnUrlPath(args.path, importerUrl);
     // A provider's build names final URLs. Only published source omits extensions.
     if (isProviderBuiltModuleUrl(new URL(importerUrl))) {
-      // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
-      // React). The user's pin must win there too, or the bundle gets a second copy.
-      const pinned = pinProviderPackageUrl(url, resolvedOptions.versions);
-      return {
-        path: pinned.url.href,
-        namespace: "cdn-imports",
-        warnings:
-          pinned.unpinned &&
-          context.warnOnce(
-            `"versions" pins ${pinned.unpinned.name} to ${pinned.unpinned.pin}, but a module built by the CDN imports ${pinned.unpinned.name}@${pinned.unpinned.requested}. The bundle contains that version as well.`,
-          ),
-      };
+      return resolveProviderEmittedUrl(context, url);
     }
     return resolveRawModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));
   }

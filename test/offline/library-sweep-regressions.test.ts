@@ -149,23 +149,26 @@ describe("a versions pin that an importer's own range excludes", () => {
     ]);
   });
 
-  it("applies the pin when the dependency range includes it", async () => {
-    serve([
-      ...styles("6.2.1"),
-      ...rawPackage(
-        "wrap@9.0.0",
-        { main: "./index.js", dependencies: { styles: "^6.1.0" } },
-        {
-          "index.js": 'exports.major = require("styles").major;',
-        },
-      ),
-    ]);
-    const result = await buildCdnCase(appSource, {
-      cdn: "unpkg",
-      versions: { styles: "6.2.1", wrap: "9.0.0" },
-    });
-    expect(valueOf(result)).toEqual([6, 6]);
-  });
+  it.each(["^6.1.0", "^6.3.0", ">=4.0.0"])(
+    "applies the pin when the dependency range %s allows its major version",
+    async (range) => {
+      serve([
+        ...styles("6.2.1"),
+        ...rawPackage(
+          "wrap@9.0.0",
+          { main: "./index.js", dependencies: { styles: range } },
+          {
+            "index.js": 'exports.major = require("styles").major;',
+          },
+        ),
+      ]);
+      const result = await buildCdnCase(appSource, {
+        cdn: "unpkg",
+        versions: { styles: "6.2.1", wrap: "9.0.0" },
+      });
+      expect(valueOf(result)).toEqual([6, 6]);
+    },
+  );
 
   it("applies the pin to a peer dependency whatever range it declares", async () => {
     serve([

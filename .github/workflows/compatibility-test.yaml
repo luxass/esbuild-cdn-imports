@@ -3,43 +3,50 @@ name: Compatibility
 on:
   workflow_dispatch:
   schedule:
-    # run weekly on Sunday at midnight
     - cron: "0 0 * * 0"
+
+permissions:
+  contents: read
 
 jobs:
   test:
-    name: "test (os: ${{ matrix.os }}, node: ${{ matrix.node }}, esbuild: ${{ matrix.esbuild }})"
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
     strategy:
-      matrix:
-        node: [22, 20]
-        esbuild: [latest, 0.23.0, 0.21.4]
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
       fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ["22", "24"]
+    uses: luxass/shared-workflows/.github/workflows/reusable-test.yaml@411fe8f8a0a53eab5153356ac5e0f174cd245eb2 # v0.17.1
+    with:
+      runs-on: ${{ matrix.os }}
+      node-version: ${{ matrix.node }}
+      pre-test-script: build
+      post-test-script: test:package
+
+  minimum-esbuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: setup pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-
-      - name: setup node ${{ matrix.node }}
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
-
-      - name: install
-        run: pnpm install --frozen-lockfile
-
-      - name: install esbuild ${{ matrix.esbuild }}
-        run: pnpm add -D esbuild@${{ matrix.esbuild }}
-
-      - name: build
-        run: pnpm build
-
-      - name: test
-        run: pnpm test
+          node-version: 22
+          package-manager-cache: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Test the minimum supported esbuild version
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const { peerDependencies } = JSON.parse(readFileSync('package.json', 'utf8'));
+          const version = /^>=(\d+\.\d+\.\d+)$/u.exec(peerDependencies.esbuild)?.[1];
+          if (!version) throw new Error('Expected an esbuild minimum version');
+          const configFile = 'pnpm-workspace.yaml';
+          const config = readFileSync(configFile, 'utf8');
+          const next = config.replace(/^    esbuild: .+$/mu, `    esbuild: ${version}`);
+          if (next === config) throw new Error('Did not update the esbuild catalog entry');
+          writeFileSync(configFile, next);
+          JS
+          pnpm install --no-frozen-lockfile
+          pnpm test

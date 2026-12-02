@@ -1,46 +1,29 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      expected-sha:
+        description: Optional exact commit SHA for automated dispatches
+        type: string
+        required: false
+      release-notes:
+        description: Optional intro above the generated release notes
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: npm-staged-release
+  cancel-in-progress: false
 
 jobs:
   release:
     permissions:
-      id-token: write
       contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: setup pnpm
-        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
-
-      - name: setup node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          registry-url: "https://registry.npmjs.org"
-          node-version: lts/*
-
-      - run: pnpx changelogithub
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: install dependencies
-        run: pnpm install
-
-      - name: build
-        run: pnpm build
-
-      - name: publish to npm
-        run: pnpm publish --access public --no-git-checks
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: true
-
-      - name: print dirty files
-        run: git status --porcelain
+      id-token: write
+    uses: luxass/shared-workflows/.github/workflows/reusable-release-npm-staged.yaml@411fe8f8a0a53eab5153356ac5e0f174cd245eb2 # v0.17.1
+    with:
+      expected-sha: ${{ inputs.expected-sha }}
+      release-notes: ${{ inputs.release-notes }}

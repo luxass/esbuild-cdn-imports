@@ -39,6 +39,14 @@ The `fetch` option accepts a fetch implementation for proxying and tests. The de
 
 `pnpm test` uses real esbuild builds with deterministic CDNs and a loopback HTTP server. The tests cover platform-specific exports, raw and transformed modules, redirects, failures, external imports, and cache behavior. CI does not depend on live CDNs.
 
+To check the live providers, use Node.js 24 or later and run `env NODE_USE_ENV_PROXY=1 pnpm test:live` with `HTTPS_PROXY` set. The suite rejects configurations that bypass the proxy for a CDN. On GitHub, dispatch **Live CDN smoke tests** manually after setting the `CDN_HTTPS_PROXY` repository secret. This suite is not required for PRs.
+
+## Releases
+
+The shared release workflow stages the npm package before it tags a release. Before the first dispatch, configure the `npm-registry` and `release-approval` GitHub environments. Restrict both to the default branch and require a reviewer. Set up npm trusted publishing for this repository, `release.yaml`, and the `npm-registry` environment. Allow staging on npm, not direct publishing.
+
+Commit the next package version to `main`, then dispatch **Release** from `main`. Follow the approval links in the run summary. Do not push a release tag by hand. See the [shared release workflow setup](https://github.com/luxass/shared-workflows/blob/v0.17.1/.github/workflows/reusable-release-npm-staged.md) for the full setup.
+
 ## License
 
 MIT

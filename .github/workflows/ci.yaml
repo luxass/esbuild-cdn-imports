@@ -17,6 +17,7 @@ jobs:
       node-version: "24"
       fmt: true
       fmt-script: "fmt:check"
+      post-build-script: "test:package"
 
   test:
     permissions:

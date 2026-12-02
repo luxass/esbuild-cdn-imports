@@ -48,6 +48,8 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "test:package": "node scripts/smoke-package.mjs",
     "test:watch": "vitest",
     "lint": "oxlint",
     "fmt": "oxfmt",

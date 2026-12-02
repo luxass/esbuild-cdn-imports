@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import type { Loader, OnLoadArgs, OnLoadResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
+import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
 
 // https://esbuild.github.io/api/#resolve-extensions
 const RESOLVE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".json"];
@@ -12,32 +13,12 @@ export async function loadCdnModule(
   context: CdnImportsContext,
   args: OnLoadArgs,
 ): Promise<OnLoadResult> {
-  const { resolvedOptions, debugLog, jsdelivrRootTransforms } = context;
+  const { resolvedOptions, debugLog } = context;
 
   debugLog("Loading:", args.path);
 
   const moduleData = args.pluginData as CdnModuleData | undefined;
-  const hasJsdelivrEsm = moduleData?.jsdelivrEsm;
-
   const requestUrl = new URL(args.path);
-  if (
-    resolvedOptions.useJsdelivrEsm &&
-    resolvedOptions.cdn === "jsdelivr" &&
-    hasJsdelivrEsm &&
-    !requestUrl.pathname.endsWith("/+esm")
-  ) {
-    requestUrl.pathname = requestUrl.pathname.replace(/\/$/u, "") + "/+esm";
-  }
-
-  // Reuse the root response already checked during resolution, rather than fetching it twice.
-  const verifiedRoot = await jsdelivrRootTransforms.get(requestUrl.href);
-  if (verifiedRoot) {
-    return {
-      contents: verifiedRoot,
-      loader: resolvedOptions.defaultLoader,
-      pluginData: { packageUrl: requestUrl.href } satisfies CdnModuleData,
-    };
-  }
 
   debugLog("Load URL:", requestUrl.href);
   const res = await fetch(requestUrl).catch((error: unknown) => {
@@ -60,16 +41,24 @@ export async function loadCdnModule(
 
   debugLog("Loaded file:", { url: res.url, loader });
 
+  const contents = new Uint8Array(await res.arrayBuffer());
+  const buildFailure = readJsdelivrBuildFailure(new URL(responseUrl), contents);
+
   return {
-    contents: new Uint8Array(await res.arrayBuffer()),
+    contents,
     loader,
+    // The stub throws when the bundle runs, so a build that succeeds must still say so.
+    warnings: buildFailure
+      ? [
+          {
+            text: `jsDelivr could not build ${responseUrl} as an ES module: ${buildFailure}. The bundle contains jsDelivr's error stub. Set "useJsdelivrEsm: false" or use another CDN for this package.`,
+          },
+        ]
+      : undefined,
     pluginData: {
       packageUrl: responseUrl,
       raw: moduleData?.raw,
-      manifest:
-        moduleData?.raw || (!hasJsdelivrEsm && resolvedOptions.cdn !== "esm")
-          ? moduleData?.manifest
-          : undefined,
+      manifest: moduleData?.manifest,
     } satisfies CdnModuleData,
   };
 }

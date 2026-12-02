@@ -10,18 +10,20 @@ interface Route {
 
 /** Intercepts exact CDN requests and rejects unmatched or unused routes, even after a build error. */
 export function useCdnHttp() {
-  const server = setupServer();
   const expected: string[] = [];
   const seen: string[] = [];
   const unexpected: string[] = [];
+  // The fallback answers with a network error, so a request that no route serves is
+  // recorded and can never reach a real CDN.
+  const server = setupServer(
+    http.all("*", ({ request }) => {
+      unexpected.push(`${request.method} ${request.url}`);
+      return HttpResponse.error();
+    }),
+  );
 
   beforeAll(() => {
-    server.listen({
-      onUnhandledRequest(request, print) {
-        unexpected.push(`${request.method} ${request.url}`);
-        print.error();
-      },
-    });
+    server.listen({ onUnhandledRequest: "error" });
   });
   const verify = () => {
     const received = seen.splice(0).sort();

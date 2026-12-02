@@ -2,6 +2,7 @@ import { agentsCases } from "./agents-cases.mjs";
 import { assetCases } from "./asset-cases.mjs";
 import { browserCases } from "./browser-cases.mjs";
 import { exportCases } from "./export-cases.mjs";
+import { identityCases } from "./identity-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 
 export const providers = {
@@ -12,4 +13,11 @@ export const providers = {
   "unpkg-provider": { cdnOptions: { cdn: "unpkg" } },
 };
 
-export const cases = [...browserCases, ...nodeCases, ...exportCases, ...assetCases, ...agentsCases];
+export const cases = [
+  ...browserCases,
+  ...nodeCases,
+  ...exportCases,
+  ...assetCases,
+  ...agentsCases,
+  ...identityCases,
+];

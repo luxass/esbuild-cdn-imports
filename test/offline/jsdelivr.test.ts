@@ -11,7 +11,7 @@ describePackageExports(
   {
     base: "https://cdn.jsdelivr.net/npm",
     options: { cdn: "jsdelivr" },
-    transformedImports: true,
+    providerBuilds: { kinds: "import", suffix: "/+esm", pinsExactVersion: true },
   },
   serve,
 );

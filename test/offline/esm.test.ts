@@ -8,6 +8,7 @@ describePackageExports(
   {
     base: "https://esm.sh",
     options: { cdn: "esm" },
+    providerBuilds: { kinds: "all", suffix: "", pinsExactVersion: false },
   },
   serve,
 );

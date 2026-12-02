@@ -43,6 +43,20 @@ await build({
 });
 ```
 
+## How imports resolve
+
+The plugin turns `import "preact"` into a URL in one of two ways. Which one applies depends on whether the CDN builds the package or serves its published files.
+
+**The CDN builds the package.** This is the default on esm.sh, and for `import` on jsDelivr (`useJsdelivrEsm`, on by default). The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN chooses the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On jsDelivr, a tag or range such as `latest` or `^10` is first pinned to the exact version in `package.json`, because jsDelivr builds import exact versions.
+
+In this mode the CDN decides which export conditions apply. esbuild's `platform` and `conditions` do not reach it. To choose them, use `cdnOptions` on esm.sh or UNPKG, or use published files as described next.
+
+If jsDelivr cannot build a package, it answers with a stub that throws when the bundle runs. The build reports a warning that names the module and jsDelivr's reason.
+
+**The CDN serves published files.** This applies to UNPKG, to jsDelivr with `useJsdelivrEsm: false`, and to `require()` on jsDelivr. The plugin reads `package.json` and selects the entry from `exports`, `browser`, `module`, or `main`, using esbuild's `platform` and `conditions`.
+
+**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL.
+
 ## Provider request options
 
 The default resolver selects package entries before loading them. Set `cdnOptions` to let a provider choose the entry and pass explicit query settings. The options apply to npm requests, not explicit HTTP imports or URLs already emitted by a provider.

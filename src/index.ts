@@ -19,8 +19,6 @@ export function CDNImports(options?: Options): Plugin {
     name: "esbuild-cdn-imports",
     setup(build) {
       const context = createCdnImportsContext(build, resolvedOptions);
-      const { jsdelivrRootTransforms } = context;
-      build.onStart(() => jsdelivrRootTransforms.clear());
 
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
       build.onResolve({ filter: URL_RE }, (args) => ({

@@ -90,14 +90,18 @@ async function runCase() {
     const errors = error.errors?.map(({ text, location }) => ({ text, file: location?.file })) ?? [
       { text: String(error.message) },
     ];
+    const warnings = (error.warnings ?? []).map(({ text }) => text);
     if (
       fixture.deny &&
       proxyErrors().length === 0 &&
-      errors.some(({ text }) => fixture.deny.test(text))
+      errors.some(({ text }) => fixture.deny.test(text)) &&
+      (fixture.requiredWarnings ?? []).every((pattern) =>
+        warnings.some((text) => pattern.test(text)),
+      )
     ) {
-      return { status: "expected-denial", errors };
+      return { status: "expected-denial", errors, warnings };
     }
-    return { status: "build-failure", errors };
+    return { status: "build-failure", errors, warnings };
   }
   const moduleUrls = new Set();
   const externalImports = new Set();
@@ -132,6 +136,11 @@ async function runCase() {
   for (const pattern of fixture.requiredRequests ?? []) {
     if (!requests.some(({ url }) => pattern.test(url))) {
       graphErrors.push(`Missing CDN request: ${pattern}`);
+    }
+  }
+  for (const pattern of fixture.requiredWarnings ?? []) {
+    if (!bundle.warnings.some(({ text }) => pattern.test(text))) {
+      graphErrors.push(`Missing build warning: ${pattern}`);
     }
   }
   for (const pattern of fixture.forbiddenRequests ?? []) {
@@ -202,15 +211,6 @@ function proxyErrors() {
 }
 
 function finalUrl(url) {
-  // jsDelivr's transform suffix is added while loading, after esbuild assigns the module ID.
-  const transformed = `${url}/+esm`;
-  if (
-    fixture.provider === "jsdelivr-esm" &&
-    !url.endsWith("/+esm") &&
-    requests.some((request) => request.method === "GET" && request.url === transformed)
-  ) {
-    url = transformed;
-  }
   const seen = new Set();
   while (getRedirects.has(url) && !seen.has(url)) {
     seen.add(url);

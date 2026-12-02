@@ -4,12 +4,14 @@ import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnPackageManifest } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
 
-/** Fetches `package.json` files from one CDN and keeps each answer, including a failure. */
+/** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
 export interface PackageManifestStore {
   /** Rejects when the CDN does not answer with a successful `package.json` response. */
   get(packageName: string, version: string): Promise<CdnPackageManifest>;
   /** Turns a tag or range into the version the CDN reports; returns the input if it cannot. */
   resolveExactVersion(packageName: string, version: string): Promise<string>;
+  /** Forgets every answer, so that a rebuild sees what a tag or range resolves to now. */
+  clear(): void;
 }
 
 /** Creates an empty `package.json` cache; concurrent imports of one package share a request. */
@@ -50,5 +52,5 @@ export function createPackageManifestStore(cdn: SupportedCDNS): PackageManifestS
     }
   }
 
-  return { get, resolveExactVersion };
+  return { get, resolveExactVersion, clear: () => manifestRequests.clear() };
 }

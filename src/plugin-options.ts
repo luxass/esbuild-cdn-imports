@@ -70,7 +70,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     cdnOptions: options?.cdnOptions,
     exclude: options?.exclude || [],
     versions: options?.versions || {},
-    defaultLoader: options?.defaultLoader || "js",
+    // Left unset unless the user chose one, so that the content type can decide instead.
+    defaultLoader: options?.defaultLoader,
     relativeImportsHandler: options?.relativeImportsHandler,
     useJsdelivrEsm: options?.useJsdelivrEsm == null ? true : options.useJsdelivrEsm,
     debug: options?.debug || false,

@@ -72,6 +72,17 @@ banner: {
 
 **Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL.
 
+## Loaders
+
+The plugin chooses the esbuild loader for each downloaded module from the final response URL:
+
+1. esbuild's `loader` option, by file extension. For example, `loader: { ".wasm": "file" }` emits a remote `.wasm` file as an asset.
+2. esbuild's defaults: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.json`, `.css`, and `.txt`.
+3. For any other URL, the plugin's `defaultLoader` option if you set it.
+4. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
+
+In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to.
+
 ## Provider request options
 
 The default resolver selects package entries before loading them. Set `cdnOptions` to let a provider choose the entry and pass explicit query settings. The options apply to npm requests, not explicit HTTP imports or URLs already emitted by a provider.

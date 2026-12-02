@@ -46,11 +46,14 @@ export const assetCases = [
     inputs: [/cdn\.jsdelivr\.net\/npm\/is-number@7\.0\.0\/package\.json\?probe=1$/u],
   },
   {
+    // With no loader option, a .css URL uses esbuild's default CSS loader.
+    id: "css-default-loader",
+    ...normalizeCss,
+  },
+  {
     id: "css-esbuild-map",
     ...normalizeCss,
     buildOptions: { loader: { ".css": "css" } },
-    issue:
-      "The plugin ignores esbuild's .css loader map and parses the CDN stylesheet as JavaScript.",
   },
   {
     id: "css-plugin-loader",
@@ -107,7 +110,6 @@ export const assetCases = [
     id: "wasm-esbuild-map",
     ...sqlWasm,
     buildOptions: { loader: { ".wasm": "file" } },
-    issue: "The plugin ignores esbuild's .wasm loader map and parses the CDN binary as JavaScript.",
   },
   {
     id: "wasm-plugin-loader",

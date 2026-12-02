@@ -6,6 +6,7 @@ import type { SupportedCDNS } from "cdn-resolve";
 import { normalizeCdnUrl, parsePackage } from "cdn-resolve";
 import type { Loader, OnResolveArgs, OnResolveResult, Plugin, PluginBuild } from "esbuild";
 
+import { canShareJsdelivrRoot, fetchVerifiedJsdelivrRoot } from "./jsdelivr-esm-identity";
 import { isCdnUrlPath, probeCommonJsUrl, resolveCdnUrlPath } from "./module-url";
 import type { CdnPackageManifest } from "./package-entries";
 import {
@@ -152,6 +153,8 @@ export function CDNImports(options?: Options): Plugin {
 
       // keep track of package.json contents to avoid refetching
       const packageJsonCache = new Map<string, CdnPackageManifest>();
+      const jsdelivrRootTransforms = new Map<string, Promise<Uint8Array | undefined>>();
+      build.onStart(() => jsdelivrRootTransforms.clear());
 
       async function getPackageJson(packageName: string, version: string) {
         const cacheKey = `${packageName}@${version}`;
@@ -213,12 +216,27 @@ export function CDNImports(options?: Options): Plugin {
         }
         const url = new URL(normalizePath(resolvedOptions.cdn, packagePath + subpath));
         const commonJs = isCommonJsImport(kind);
-        const path =
+        let path =
           commonJs && parsed.path && manifest.exports === undefined
             ? await probeCommonJsUrl(url, CJS_EXTENSIONS)
             : url.href;
         const jsdelivrEsm =
           !commonJs && resolvedOptions.cdn === "jsdelivr" && resolvedOptions.useJsdelivrEsm;
+        if (
+          jsdelivrEsm &&
+          !parsed.path &&
+          (build.initialOptions.platform ?? "browser") === "browser" &&
+          canShareJsdelivrRoot(parsed.version, subpath, manifest.module)
+        ) {
+          // jsDelivr-generated imports use the root URL. esbuild needs that URL before onLoad.
+          const rootUrl = normalizePath("jsdelivr", `${packagePath}/+esm`);
+          let verified = jsdelivrRootTransforms.get(rootUrl);
+          if (!verified) {
+            verified = fetchVerifiedJsdelivrRoot(rootUrl, url);
+            jsdelivrRootTransforms.set(rootUrl, verified);
+          }
+          if (await verified) path = rootUrl;
+        }
         return {
           path,
           namespace: "cdn-imports",
@@ -438,6 +456,16 @@ export function CDNImports(options?: Options): Plugin {
             !requestUrl.pathname.endsWith("/+esm")
           ) {
             requestUrl.pathname = requestUrl.pathname.replace(/\/$/u, "") + "/+esm";
+          }
+
+          // Reuse the root response already checked during resolution, rather than fetching it twice.
+          const verifiedRoot = await jsdelivrRootTransforms.get(requestUrl.href);
+          if (verifiedRoot) {
+            return {
+              contents: verifiedRoot,
+              loader: resolvedOptions.defaultLoader,
+              pluginData: { packageUrl: requestUrl.href } satisfies CdnModuleData,
+            };
           }
 
           debugLog("Load URL:", requestUrl.href);

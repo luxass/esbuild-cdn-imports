@@ -66,8 +66,9 @@ export const browserCases = [
       ...fixture,
       ...(name === "preact" && provider === "jsdelivr-esm"
         ? {
-            issue: "The root import and hooks currently pull different copies of Preact.",
+            inputs: [/preact@10\.26\.9\/\+esm$/u],
             uniqueInputs: [/preact@10\.26\.9(?:\/dist\/preact\.module\.js(?:\/\+esm)?|\/\+esm)$/u],
+            forbiddenRequests: [/preact@10\.26\.9\/dist\/preact\.module\.js\/\+esm$/u],
           }
         : {}),
     })),

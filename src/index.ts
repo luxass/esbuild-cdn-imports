@@ -29,7 +29,8 @@ export function CDNImports(options?: Options): Plugin {
 
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
       build.onResolve({ filter: URL_RE }, (args) => ({
-        path: args.path,
+        // Normalised, so that this ID equals the one a relative import of the same file gets.
+        path: new URL(args.path).href,
         namespace: "cdn-imports",
       }));
 

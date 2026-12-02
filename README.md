@@ -58,9 +58,14 @@ If jsDelivr cannot build a package, it answers with a stub that throws when the 
 1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. It reads `package.json` for that version and uses the exact version it reports in every file URL. Two ranges that resolve to one version share one module.
 2. It selects the entry from `exports`, or from `browser`, `module`, and `main`, using esbuild's `platform` and `conditions`. A package with no entry field loads `index.js`.
 3. On the browser platform it applies the `browser` field object. A file or module mapped to another file is replaced. One mapped to `false` becomes an empty module.
-4. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it sends `HEAD` requests for the `.js`, `.json`, and `index` forms on the same host and uses the first that exists.
+4. It resolves `#name` imports through the package's `imports` field.
+5. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it sends `HEAD` requests on the same host and uses the first file that exists. For `import` it tries `.js`, `.mjs`, and `.json`; for `require()` it tries `.js`, `.json`, `.node`, and `.cjs`; then the same extensions for `index` in that directory. A subpath that is a directory with its own `package.json`, such as `rxjs/operators`, uses the entry that file names.
 
 An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
+
+Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, a package that declares one as a dependency gets the npm package. `require("events/")`, with a trailing slash, always means the npm package.
+
+On jsDelivr with `useJsdelivrEsm` on, a stylesheet or other non-JavaScript file such as `pkg/style.css` is requested as a published file, because jsDelivr only builds JavaScript.
 
 esbuild cannot turn a `require()` of a Node builtin into an `import` in ESM output, so a Node bundle of CommonJS packages in `format: "esm"` fails at run time with `Dynamic require of "tty" is not supported`. This happens without the plugin too. Use `format: "cjs"`, or add a `createRequire` banner:
 
@@ -70,7 +75,7 @@ banner: {
 }
 ```
 
-**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL.
+**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL. The plugin reads no `package.json` for it, so `browser` and `imports` maps do not apply to that file.
 
 ## Loaders
 

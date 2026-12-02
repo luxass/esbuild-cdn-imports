@@ -7,9 +7,13 @@ import { expect } from "vitest";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 
-/** Bundles a synthetic package graph with the real esbuild plugin and exposes its input paths. */
-export async function buildCdnCase(source: string, plugin: Options, options: BuildOptions = {}) {
-  const result = await build({
+/** Bundles like `buildCdnCase`, but returns the build's warnings for the test to assert. */
+export function buildCdnCaseWithWarnings(
+  source: string,
+  plugin: Options,
+  options: BuildOptions = {},
+) {
+  return build({
     stdin: { contents: source },
     bundle: true,
     format: "iife",
@@ -20,6 +24,11 @@ export async function buildCdnCase(source: string, plugin: Options, options: Bui
     plugins: [CDNImports(plugin)],
     ...options,
   });
+}
+
+/** Bundles a synthetic package graph with the real esbuild plugin and exposes its input paths. */
+export async function buildCdnCase(source: string, plugin: Options, options: BuildOptions = {}) {
+  const result = await buildCdnCaseWithWarnings(source, plugin, options);
   expect(result.warnings).toEqual([]);
   return result;
 }

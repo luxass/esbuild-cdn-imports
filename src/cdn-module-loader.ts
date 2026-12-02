@@ -48,8 +48,7 @@ export async function loadCdnModule(
         ]
       : undefined,
     pluginData: {
-      packageUrl: responseUrl,
-      raw: moduleData?.raw,
+      responseUrl,
       manifest: moduleData?.manifest,
       packageRootUrl: moduleData?.packageRootUrl,
     } satisfies CdnModuleData,

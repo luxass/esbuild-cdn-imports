@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
@@ -84,14 +84,18 @@ describe("jsDelivr transformed imports", () => {
     { outcome: "responds 404", response: () => new HttpResponse(null, { status: 404 }) },
     { outcome: "responds 500", response: () => new HttpResponse(null, { status: 500 }) },
     { outcome: "has no version", response: () => HttpResponse.json({ name: "pkg" }) },
-  ])("keeps the requested version when the manifest $outcome", async ({ response }) => {
+  ])("keeps the requested version and warns when the manifest $outcome", async ({ response }) => {
     serve([
       { url: `${npm}/pkg@next/package.json`, response },
       cdnBody(`${npm}/pkg@next/+esm`, answer),
     ]);
-    const result = await buildCdnCase('export { actual } from "pkg@next";', jsdelivr);
+    const result = await buildCdnCaseWithWarnings('export { actual } from "pkg@next";', jsdelivr);
     expect(readBundleValue(result)).toBe(42);
     expectCdnInputs(result, [`${npm}/pkg@next/+esm`]);
+    // Without the exact version, a library's import of pkg could become a second copy.
+    expect(result.warnings.map(({ text }) => text)).toEqual([
+      expect.stringContaining("Could not read the exact version of pkg@next from jsDelivr"),
+    ]);
   });
 
   it("requests the manifest once for several subpaths and does not check them against its exports", async () => {

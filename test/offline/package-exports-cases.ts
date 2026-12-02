@@ -36,8 +36,12 @@ export function describePackageExports(
         kind === "require" && !providerSelectsEntry
           ? `module.exports = { value: ${JSON.stringify(value)} };`
           : `export const value = ${JSON.stringify(value)};`;
+      // jsDelivr needs the manifest only to turn a tag into an exact version.
+      const pinsFromManifest =
+        providerSelectsEntry && providerBuilds.pinsExactVersion && !/^\d+\.\d+\.\d+/u.test(version);
       const manifest = cdnManifest(`${root}/package.json`, {
         name,
+        ...(pinsFromManifest ? { version: "4.5.6" } : {}),
         exports: {
           [subpath ? `.${subpath}` : "."]: {
             import: "./dist/module.mjs",
@@ -47,10 +51,9 @@ export function describePackageExports(
       });
       let url: string;
       if (providerSelectsEntry) {
-        url = `${root}${subpath}${providerBuilds.suffix}`;
-        // jsDelivr needs the manifest only to turn a tag into an exact version.
-        const readsManifest = providerBuilds.pinsExactVersion && !/^\d+\.\d+\.\d+/u.test(version);
-        serve([...(readsManifest ? [manifest] : []), cdnBody(url, body)]);
+        const builtRoot = pinsFromManifest ? `${fixture.base}/${name}@4.5.6` : root;
+        url = `${builtRoot}${subpath}${providerBuilds.suffix}`;
+        serve([...(pinsFromManifest ? [manifest] : []), cdnBody(url, body)]);
       } else {
         url = `${root}/${entry}`;
         serve([manifest, cdnBody(url, body)]);

@@ -1,11 +1,13 @@
 import { builtinModules } from "node:module";
-import { extname, join } from "node:path";
+import { posix } from "node:path";
 import { normalize } from "node:path/posix";
 
 import type { SupportedCDNS } from "cdn-resolve";
 import { normalizeCdnUrl, parsePackage } from "cdn-resolve";
 import type { Loader, OnResolveArgs, Plugin, PluginBuild } from "esbuild";
 import { legacy, resolve } from "resolve.exports";
+
+import { isCdnUrlPath, probeCommonJsUrl, resolveCdnUrlPath } from "./module-url";
 
 export interface Options {
   /**
@@ -120,25 +122,6 @@ async function tryFileWithExtensions(
   return null;
 }
 
-async function tryIndexWithExtensions(
-  cdnType: SupportedCDNS,
-  basePath: string,
-  extensions: string[],
-) {
-  for (const ext of extensions) {
-    const indexPath = `${basePath}/index${ext}`;
-    try {
-      const response = await fetch(normalizePath(cdnType, indexPath), { method: "HEAD" });
-      if (response.ok) {
-        return indexPath;
-      }
-    } catch {
-      // Continue trying other extensions
-    }
-  }
-  return null;
-}
-
 export function CDNImports(options?: Options): Plugin {
   const resolvedOptions = resolveOptions(options);
 
@@ -198,15 +181,18 @@ export function CDNImports(options?: Options): Plugin {
           };
         }
 
-        // handle absolute module imports inside cdn files
-        if (!args.path.startsWith(".")) {
-          let path = args.path;
+        if (isCdnUrlPath(args.path)) {
+          const url = resolveCdnUrlPath(args.path, args.pluginData?.packageUrl ?? args.importer);
+          const isCJS = args.kind === "require-call" || args.kind === "require-resolve";
+          return {
+            path: isCJS ? await probeCommonJsUrl(url, CJS_EXTENSIONS) : url.href,
+            namespace: "cdn-imports",
+          };
+        }
 
-          // handle paths that start with /npm/ for jsdelivr
-          if (args.path.startsWith("/npm/") && resolvedOptions.cdn === "jsdelivr") {
-            path = normalizeJsdelivrPath(args.path);
-            debugLog("Normalized /npm/ path:", { original: args.path, normalized: path });
-          }
+        // Only bare package imports go through npm metadata and provider transforms.
+        if (!args.path.startsWith(".")) {
+          const path = args.path;
 
           // check if this is a package with a subpath (e.g., @modelcontextprotocol/sdk/types.js)
           const isPackageWithSubpath = path.includes("/") && !path.startsWith("http");
@@ -363,81 +349,7 @@ export function CDNImports(options?: Options): Plugin {
           }
         }
 
-        // handle relative imports within cdn files
-        const url = new URL(args.pluginData.packageUrl);
-        debugLog("Resolving relative import:", { url, path: args.path });
-
-        const isCJS = args.kind === "require-call" || args.kind === "require-resolve";
-        let urlPathname = url.pathname;
-
-        // normalize pathname to handle /npm/ prefix in jsdelivr urls
-        if (resolvedOptions.cdn === "jsdelivr" && NPM_PATH_RE.test(urlPathname)) {
-          urlPathname = normalizeJsdelivrPath(urlPathname);
-          debugLog("Normalized URL pathname:", { original: url.pathname, normalized: urlPathname });
-        }
-
-        // normalize the relative path
-        const relativePath = args.path;
-        if (relativePath.startsWith("./") || relativePath.startsWith("../")) {
-          // split the pathname into segments
-          const segments = urlPathname.split("/");
-          // find where the package version ends (e.g., @vue/shared@1.0.0)
-          const versionEndIndex = segments.findIndex((s) => s.includes("@") && !s.startsWith("@"));
-          if (versionEndIndex !== -1) {
-            // get the base path (everything up to and including the version)
-            const basePath = segments.slice(0, versionEndIndex + 1).join("/");
-            // get the directory path after the version
-            const dirPath = segments.slice(versionEndIndex + 1, -1).join("/");
-            // combine with the relative path
-            const resolvedPath = join(basePath, dirPath, relativePath);
-            debugLog("Resolved relative path:", resolvedPath);
-
-            // for commonjs requires without extension, try to resolve with extensions
-            if (isCJS && !extname(resolvedPath)) {
-              // first try with extensions
-              const resolvedWithExt = await tryFileWithExtensions(
-                resolvedOptions.cdn,
-                resolvedPath,
-                CJS_EXTENSIONS,
-              );
-
-              if (resolvedWithExt) {
-                debugLog("Resolved with extension:", resolvedWithExt);
-                return {
-                  path: normalizePath(resolvedOptions.cdn, resolvedWithExt),
-                  namespace: "cdn-imports",
-                };
-              }
-
-              // then try as directory with index
-              const resolvedIndex = await tryIndexWithExtensions(
-                resolvedOptions.cdn,
-                resolvedPath,
-                CJS_EXTENSIONS,
-              );
-
-              if (resolvedIndex) {
-                debugLog("Resolved as directory index:", resolvedIndex);
-                return {
-                  path: normalizePath(resolvedOptions.cdn, resolvedIndex),
-                  namespace: "cdn-imports",
-                };
-              }
-            }
-
-            // if we couldn't resolve with extensions or it's not cjs, use the path directly
-            return {
-              path: normalizePath(resolvedOptions.cdn, resolvedPath),
-              namespace: "cdn-imports",
-            };
-          }
-        }
-
-        // this shouldn't happen given the condition above, but just in case
-        return {
-          path: normalizePath(resolvedOptions.cdn, urlPathname),
-          namespace: "cdn-imports",
-        };
+        return null;
       });
 
       // handle initial module resolution from source code
@@ -596,27 +508,26 @@ export function CDNImports(options?: Options): Plugin {
             "jsdelivrEsm" in args.pluginData &&
             args.pluginData.jsdelivrEsm;
 
+          const requestUrl = new URL(args.path);
           if (
             resolvedOptions.useJsdelivrEsm &&
             resolvedOptions.cdn === "jsdelivr" &&
             hasJsdelivrEsm &&
-            !args.path.endsWith("+esm")
+            !requestUrl.pathname.endsWith("/+esm")
           ) {
-            args.path += "/+esm";
+            requestUrl.pathname = requestUrl.pathname.replace(/\/$/u, "") + "/+esm";
           }
 
-          // normalize path but preserve protocol double slashes (e.g., https://)
-          const normalizedPath = args.path.replace(/(?<!:)\/{2,}/g, "/").replace(/\\+/g, "/");
-
-          debugLog("Load Normalized path:", { original: args.path, normalized: normalizedPath });
-          const res = await fetch(normalizedPath);
+          debugLog("Load URL:", requestUrl.href);
+          const res = await fetch(requestUrl);
+          const responseUrl = res.url || requestUrl.href;
 
           if (!res.ok) {
-            throw new Error(`failed to load ${res.url}: ${res.status}`);
+            throw new Error(`failed to load ${responseUrl}: ${res.status}`);
           }
 
           let loader: Loader = resolvedOptions.defaultLoader;
-          const ext = extname(res.url);
+          const ext = posix.extname(new URL(responseUrl).pathname);
 
           if (RESOLVE_EXTENSIONS.includes(ext)) {
             loader = ext.slice(1) as Loader;
@@ -630,7 +541,7 @@ export function CDNImports(options?: Options): Plugin {
             contents: new Uint8Array(await res.arrayBuffer()),
             loader,
             pluginData: {
-              packageUrl: res.url,
+              packageUrl: responseUrl,
             },
           };
         },

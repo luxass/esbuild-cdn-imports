@@ -35,5 +35,5 @@ catalogs:
     vue: ^3.5.13
     zod: ^3.21.4
   prod:
-    cdn-resolve: ^2.0.0
+    cdn-resolve: ^3.0.0
     resolve.exports: ^2.0.3

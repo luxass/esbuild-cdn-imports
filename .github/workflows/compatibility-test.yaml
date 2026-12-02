@@ -33,14 +33,10 @@ jobs:
       - run: pnpm test:package
       - run: pnpm test
 
-  older-runtime:
-    name: Package imports on Node ${{ matrix.node }}
+  minimum-runtime:
+    name: Package imports on Node 22.0.0
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ["18", "20"]
     steps:
       - uses: luxass/shared-workflows/actions/setup@8e84402c426badbcb2e7db5a88fd69eb41b5313f # actions/setup/v0.1.6
         with:
@@ -48,6 +44,6 @@ jobs:
       - run: pnpm build
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: "22.0.0"
           package-manager-cache: false
       - run: node scripts/smoke-package.mjs

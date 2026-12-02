@@ -24,3 +24,16 @@ it("surfaces provider HTTP failures without falling through to a live request", 
     "503",
   );
 });
+
+it("does not ask a CDN to resolve an explicitly external runtime scheme", async () => {
+  const result = await buildCdnCase(
+    'export * from "node:path";',
+    { cdn: "unpkg" },
+    {
+      platform: "node",
+      format: "esm",
+    },
+  );
+  const imports = Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
+  expect(imports).toEqual([{ path: "node:path", kind: "import-statement", external: true }]);
+});

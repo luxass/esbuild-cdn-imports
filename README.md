@@ -45,7 +45,7 @@ await build({
 
 ## Development and releases
 
-Use Node.js 24 to install dependencies and build the package. The build still targets Node.js 18. CI checks the CommonJS and ESM entry points, and the compatibility workflow also imports the built package under Node.js 18 and 20.
+The plugin requires Node.js 22 or later because `cdn-resolve` v3 requires Node.js 22. This changes where the plugin runs, not which platform the consumer bundle targets. Use Node.js 24 to install dependencies and build the package. CI checks the CommonJS and ESM entry points, and the compatibility workflow also imports the built package under Node.js 22.0.0.
 
 The shared release workflow stages the npm package and creates the Git tag after npm approval. Before the first dispatch, configure the GitHub environments `npm-registry` and `release-approval`. Limit them to the default branch and require a reviewer. Set up npm trusted publishing for this repository, `release.yaml`, and the `npm-registry` environment. Allow staging, not direct publishing.
 

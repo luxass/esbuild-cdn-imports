@@ -35,7 +35,10 @@ export interface Options {
    * @param {PluginBuild} build The `PluginBuild` instance.
    * @returns {ReturnType<Parameters<PluginBuild["onResolve"]>[1]>} The result of the `onResolve` callback.
    */
-  relativeImportsHandler?: (args: OnResolveArgs, build: PluginBuild) => ReturnType<Parameters<PluginBuild["onResolve"]>[1]>;
+  relativeImportsHandler?: (
+    args: OnResolveArgs,
+    build: PluginBuild,
+  ) => ReturnType<Parameters<PluginBuild["onResolve"]>[1]>;
 
   /**
    * Use jsdelivr ESM for resolving imports.
@@ -97,7 +100,11 @@ function normalizePath(cdn: SupportedCDNS, path: string): string {
   return normalizeCdnUrl(cdn, withLeadingSlash);
 }
 
-async function tryFileWithExtensions(cdnType: SupportedCDNS, basePath: string, extensions: string[]) {
+async function tryFileWithExtensions(
+  cdnType: SupportedCDNS,
+  basePath: string,
+  extensions: string[],
+) {
   for (const ext of extensions) {
     const url = `${basePath}${ext}`;
     try {
@@ -112,7 +119,11 @@ async function tryFileWithExtensions(cdnType: SupportedCDNS, basePath: string, e
   return null;
 }
 
-async function tryIndexWithExtensions(cdnType: SupportedCDNS, basePath: string, extensions: string[]) {
+async function tryIndexWithExtensions(
+  cdnType: SupportedCDNS,
+  basePath: string,
+  extensions: string[],
+) {
   for (const ext of extensions) {
     const indexPath = `${basePath}/index${ext}`;
     try {
@@ -142,8 +153,8 @@ export function CDNImports(options?: Options): Plugin {
     setup(build) {
       const externals = [
         ...(build.initialOptions.external || []),
-        ...(builtinModules),
-        ...(builtinModules.map((it) => `node:${it}`)),
+        ...builtinModules,
+        ...builtinModules.map((it) => `node:${it}`),
       ];
 
       // keep track of package.json contents to avoid refetching
@@ -155,14 +166,13 @@ export function CDNImports(options?: Options): Plugin {
           return packageJsonCache.get(cacheKey);
         }
 
-        const url = normalizePath(
-          resolvedOptions.cdn,
-          `${packageName}@${version}/package.json`,
-        );
+        const url = normalizePath(resolvedOptions.cdn, `${packageName}@${version}/package.json`);
 
         const res = await fetch(url);
         if (!res.ok) {
-          throw new Error(`Failed to fetch package.json for ${packageName}@${version}: ${res.status}`);
+          throw new Error(
+            `Failed to fetch package.json for ${packageName}@${version}: ${res.status}`,
+          );
         }
 
         const pkg = await res.json();
@@ -212,7 +222,8 @@ export function CDNImports(options?: Options): Plugin {
                   path: url,
                   namespace: "cdn-imports",
                   pluginData: {
-                    jsdelivrEsm: resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
+                    jsdelivrEsm:
+                      resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
                   },
                 };
               }
@@ -238,7 +249,8 @@ export function CDNImports(options?: Options): Plugin {
                   path: packageUrl,
                   namespace: "cdn-imports",
                   pluginData: {
-                    jsdelivrEsm: resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
+                    jsdelivrEsm:
+                      resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
                   },
                 };
               }
@@ -260,7 +272,8 @@ export function CDNImports(options?: Options): Plugin {
                   path: url,
                   namespace: "cdn-imports",
                   pluginData: {
-                    jsdelivrEsm: resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
+                    jsdelivrEsm:
+                      resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
                   },
                 };
               }
@@ -284,9 +297,10 @@ export function CDNImports(options?: Options): Plugin {
 
             if (!subpath) {
               // no subpath specified, resolve to main entry point
-              const resolvedExport = resolve(pkg, ".", {
-                require: args.kind === "require-call" || args.kind === "require-resolve",
-              }) || legacy(pkg);
+              const resolvedExport =
+                resolve(pkg, ".", {
+                  require: args.kind === "require-call" || args.kind === "require-resolve",
+                }) || legacy(pkg);
 
               if (typeof resolvedExport === "string") {
                 subpath = resolvedExport.replace(/^\.?\/?/, "/");
@@ -295,11 +309,14 @@ export function CDNImports(options?: Options): Plugin {
               }
             } else {
               // subpath specified, resolve using exports field if available
-              const subpathWithoutLeadingSlash = subpath.startsWith("/") ? subpath.slice(1) : subpath;
+              const subpathWithoutLeadingSlash = subpath.startsWith("/")
+                ? subpath.slice(1)
+                : subpath;
 
-              const resolvedExport = resolve(pkg, subpathWithoutLeadingSlash, {
-                require: args.kind === "require-call" || args.kind === "require-resolve",
-              }) || legacy(pkg);
+              const resolvedExport =
+                resolve(pkg, subpathWithoutLeadingSlash, {
+                  require: args.kind === "require-call" || args.kind === "require-resolve",
+                }) || legacy(pkg);
 
               if (typeof resolvedExport === "string") {
                 subpath = resolvedExport.replace(/^\.?\/?/, "/");
@@ -490,9 +507,12 @@ export function CDNImports(options?: Options): Plugin {
               }
             } else {
               // try to resolve subpath using exports field
-              const subpathWithoutLeadingSlash = subpath.startsWith("/") ? subpath.slice(1) : subpath;
+              const subpathWithoutLeadingSlash = subpath.startsWith("/")
+                ? subpath.slice(1)
+                : subpath;
 
-              const resolvedExport = resolve(pkg, subpathWithoutLeadingSlash, { require: isCJS }) || legacy(pkg);
+              const resolvedExport =
+                resolve(pkg, subpathWithoutLeadingSlash, { require: isCJS }) || legacy(pkg);
 
               if (typeof resolvedExport === "string") {
                 subpath = resolvedExport.replace(/^\.?\/?/, "/");
@@ -534,7 +554,8 @@ export function CDNImports(options?: Options): Plugin {
                 `${parsed.name}@${parsed.version}${subpath}`,
               ),
               pluginData: {
-                jsdelivrEsm: !isCJS && resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
+                jsdelivrEsm:
+                  !isCJS && resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr",
               },
               namespace: "cdn-imports",
             };
@@ -564,9 +585,17 @@ export function CDNImports(options?: Options): Plugin {
         async (args) => {
           debugLog("Loading:", args.path);
 
-          const hasJsdelivrEsm = args.pluginData != null && "jsdelivrEsm" in args.pluginData && args.pluginData.jsdelivrEsm;
+          const hasJsdelivrEsm =
+            args.pluginData != null &&
+            "jsdelivrEsm" in args.pluginData &&
+            args.pluginData.jsdelivrEsm;
 
-          if (resolvedOptions.useJsdelivrEsm && resolvedOptions.cdn === "jsdelivr" && hasJsdelivrEsm && !args.path.endsWith("+esm")) {
+          if (
+            resolvedOptions.useJsdelivrEsm &&
+            resolvedOptions.cdn === "jsdelivr" &&
+            hasJsdelivrEsm &&
+            !args.path.endsWith("+esm")
+          ) {
             args.path += "/+esm";
           }
 

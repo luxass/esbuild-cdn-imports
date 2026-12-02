@@ -1,7 +1,0 @@
-{
-  "name": "vue-fixture",
-  "private": true,
-  "dependencies": {
-    "vue": "catalog:fixture"
-  }
-}

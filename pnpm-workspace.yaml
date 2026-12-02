@@ -1,27 +1,29 @@
 packages:
-  - ./test/fixtures/**/*
+  - .
+
+minimumReleaseAge: 7200
+minimumReleaseAgeStrict: true
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+strictDepBuilds: true
+catalogMode: strict
+
+allowBuilds:
+  esbuild: true
+
+# Node 22 types pin an older undici-types release that fails the trust policy.
+overrides:
+  "@types/node@22.20.7>undici-types": 6.29.1
 
 catalogs:
   dev:
-    "@luxass/eslint-config": ^4.18.1
-    "@types/node": ^22.0.0
-    esbuild: ^0.25.2
-    eslint: ^9.24.0
-    eslint-plugin-format: ^1.0.1
-    tsup: ^8.4.0
-    typescript: ^5.8.3
-    vitest: ^3.1.1
-    vitest-testdirs: ^4.0.0
-  fixture:
-    "@modelcontextprotocol/sdk": ^1.9.0
-    "@types/react": ^19.1.1
-    "@types/react-dom": ^19.1.2
-    "@vue/reactivity": ^3.5.13
-    agents: ^0.0.95
-    react: ^19.1.0
-    react-dom: ^19.1.0
-    vue: ^3.5.13
-    zod: ^3.21.4
+    "@types/node": 22.20.7
+    esbuild: 0.28.2
+    oxfmt: 0.80.0
+    oxlint: 1.95.0
+    tsdown: 0.23.7
+    typescript: 6.0.3
+    vitest: 4.1.12
   prod:
-    cdn-resolve: ^2.0.0
+    cdn-resolve: ^3.0.0
     resolve.exports: ^2.0.3

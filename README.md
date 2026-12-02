@@ -33,13 +33,13 @@ await build({
       versions: {
         // The version of the package to use
         // If not specified, the latest version will be used
-        "react": "17.0.2",
-        "react-dom": "17.0.2"
+        react: "17.0.2",
+        "react-dom": "17.0.2",
       },
       // This will not be resolved to a CDN URL
-      exclude: ["@prisma/client"]
-    })
-  ]
+      exclude: ["@prisma/client"],
+    }),
+  ],
 });
 ```
 

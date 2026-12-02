@@ -2,35 +2,39 @@
   "name": "esbuild-plugin-cdn-imports",
   "version": "2.0.0",
   "description": "A esbuild plugin that resolves imports directly to a CDN.",
-  "type": "module",
+  "keywords": [
+    "esbuild",
+    "esm",
+    "import",
+    "jsdelivr",
+    "plugin",
+    "unpkg"
+  ],
+  "homepage": "https://github.com/luxass/esbuild-cdn-imports",
+  "bugs": {
+    "url": "https://github.com/luxass/esbuild-cdn-imports/issues"
+  },
+  "license": "MIT",
   "author": {
     "name": "Lucas Nørgård",
     "email": "lucasnrgaard@gmail.com",
     "url": "https://luxass.dev"
   },
-  "packageManager": "pnpm@10.12.1",
-  "license": "MIT",
-  "homepage": "https://github.com/luxass/esbuild-cdn-imports",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/luxass/esbuild-cdn-imports.git"
   },
-  "bugs": {
-    "url": "https://github.com/luxass/esbuild-cdn-imports/issues"
-  },
-  "keywords": [
-    "esbuild",
-    "plugin",
-    "skypack",
-    "unpkg",
-    "jsdelivr",
-    "esm",
-    "import"
+  "files": [
+    "dist"
   ],
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
   "exports": {
     ".": {
       "import": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/index.d.mts",
         "default": "./dist/index.mjs"
       },
       "require": {
@@ -40,39 +44,34 @@
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.mjs",
-  "types": "./dist/index.d.ts",
-  "files": [
-    "dist"
-  ],
-  "engines": {
-    "node": ">=18"
-  },
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "tsdown",
+    "dev": "tsdown --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint .",
+    "lint": "oxlint",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
     "typecheck": "tsc --noEmit"
-  },
-  "peerDependencies": {
-    "esbuild": ">=0.20.0"
   },
   "dependencies": {
     "cdn-resolve": "catalog:prod",
     "resolve.exports": "catalog:prod"
   },
   "devDependencies": {
-    "@luxass/eslint-config": "catalog:dev",
     "@types/node": "catalog:dev",
     "esbuild": "catalog:dev",
-    "eslint": "catalog:dev",
-    "eslint-plugin-format": "catalog:dev",
-    "tsup": "catalog:dev",
+    "oxfmt": "catalog:dev",
+    "oxlint": "catalog:dev",
+    "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
-    "vitest": "catalog:dev",
-    "vitest-testdirs": "catalog:dev"
-  }
+    "vitest": "catalog:dev"
+  },
+  "peerDependencies": {
+    "esbuild": ">=0.20.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.24.0"
 }

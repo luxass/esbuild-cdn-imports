@@ -23,17 +23,18 @@ export function useCdnHttp() {
       },
     });
   });
-  afterEach(() => {
+  const verify = () => {
     const received = seen.splice(0).sort();
     const routes = expected.splice(0).sort();
     const missed = unexpected.splice(0);
     server.resetHandlers();
     expect(missed, "unmatched CDN requests").toEqual([]);
     expect(received, "CDN request ledger").toEqual(routes);
-  });
+  };
+  afterEach(verify);
   afterAll(() => server.close());
 
-  return (routes: Route[]) => {
+  const serve = (routes: Route[]) => {
     for (const route of routes) {
       const method = route.method ?? "GET";
       const url = new URL(route.url).href;
@@ -50,6 +51,7 @@ export function useCdnHttp() {
       );
     }
   };
+  return Object.assign(serve, { verify });
 }
 
 /** Serves source or package JSON without using live dependencies in the offline graph. */

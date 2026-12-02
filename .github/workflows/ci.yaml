@@ -31,3 +31,9 @@ jobs:
     with:
       node-version: "24"
       test-script: test:offline
+
+  fuzz:
+    uses: luxass/shared-workflows/.github/workflows/reusable-test.yaml@411fe8f8a0a53eab5153356ac5e0f174cd245eb2 # v0.17.1
+    with:
+      node-version: "24"
+      test-script: test:fuzz

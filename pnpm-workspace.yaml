@@ -16,6 +16,7 @@ catalogs:
   dev:
     "@types/node": ^22.0.0
     esbuild: ^0.25.2
+    fast-check: 4.11.0
     msw: 2.15.0
     oxfmt: 0.80.0
     oxlint: 1.95.0

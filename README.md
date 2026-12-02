@@ -28,7 +28,7 @@ await build({
   ...yourConfig,
   plugins: [
     CDNImports({
-      // Available cdns: "esm", "unpkg", "jsdelivr", "skypack"
+      // Available CDNs: "esm", "unpkg", "jsdelivr"
       cdn: "esm",
       versions: {
         // The version of the package to use
@@ -42,6 +42,35 @@ await build({
   ],
 });
 ```
+
+## Provider request options
+
+The default resolver selects package entries before loading them. Set `cdnOptions` to let a provider choose the entry and pass explicit query settings. The options apply to npm requests, not explicit HTTP imports or URLs already emitted by a provider.
+
+```ts
+CDNImports({
+  versions: { "react-dom": "19.1.0" },
+  exclude: ["my-local-package"],
+  cdnOptions: {
+    cdn: "esm",
+    deps: ["react@19.1.0"],
+    external: ["react"],
+    esbuild: { target: "es2022", conditions: ["browser"] },
+  },
+});
+```
+
+| Setting                                                                     | Effect                                                                                                                                         |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exclude`                                                                   | Leave matching source package imports to esbuild or another plugin. It does not add a CDN query.                                               |
+| esbuild `external`                                                          | Leave matching imports in the output bundle.                                                                                                   |
+| `cdnOptions.external` (esm.sh) or `cdnOptions.esm.external` (esm.unpkg.com) | Ask the provider not to bundle a dependency. If the returned module still imports it, esbuild can resolve it unless you also mark it external. |
+| `versions`                                                                  | Set the version the plugin requests for a package.                                                                                             |
+| `cdnOptions.deps` (esm.sh) or `cdnOptions.esm.deps` (esm.unpkg.com)         | Set versions for dependencies within the provider's transform.                                                                                 |
+
+For UNPKG, use `{ cdn: "unpkg", conditions: ["browser"] }` to request published files with a custom export condition. Set `esm: { target: "node" }` to request a transform from `esm.unpkg.com`. Raw mode is separate from build options. jsDelivr uses `useJsdelivrEsm` instead of transform query parameters.
+
+The `esm.unpkg.com` live test is opt-in. If your proxy permits that host, run `env TEST_ESM_UNPKG=1 pnpm exec vitest run test/unpkg/request-options.test.ts`. The offline suite checks its request URL without needing access to that host.
 
 ## Development and releases
 

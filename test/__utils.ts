@@ -9,6 +9,7 @@ import { CDNImports } from "../src";
 
 interface TestSetupOptions {
   cdn: CDNImportsOptions["cdn"];
+  cdnOptions?: CDNImportsOptions["cdnOptions"];
   versions?: CDNImportsOptions["versions"];
   exclude?: CDNImportsOptions["exclude"];
   useJsdelivrEsm?: CDNImportsOptions["useJsdelivrEsm"];
@@ -37,6 +38,7 @@ export async function buildWithCDN(
     plugins: [
       CDNImports({
         cdn: options.cdn,
+        cdnOptions: options.cdnOptions,
         versions: options.versions,
         exclude: options.exclude,
         defaultLoader: options.defaultLoader,

@@ -9,6 +9,7 @@ import { build, version } from "esbuild";
 import { CDNImports } from "esbuild-plugin-cdn-imports";
 
 import { cases, providers } from "./cases.mjs";
+import { sandboxArgs } from "./runtime-sandbox.mjs";
 
 const fixture = cases.find(({ id }) => id === process.argv[2]);
 assert(
@@ -19,24 +20,32 @@ assert.equal(version, "0.25.5");
 const require = createRequire(import.meta.url);
 const commonjs = require("esbuild-plugin-cdn-imports");
 const requests = [];
-const redirects = new Map();
+const requestsByHandle = new WeakMap();
+const getRedirects = new Map();
 const proxyOrigin = new URL(process.env.HTTPS_PROXY).origin;
 const connectedHosts = new Set();
 subscribe("undici:client:sendHeaders", ({ request }) => {
   if (request.method === "CONNECT" && request.origin === proxyOrigin)
     connectedHosts.add(request.path);
 });
+subscribe("undici:request:create", ({ request }) => {
+  if (!request.origin || request.method === "CONNECT") return;
+  const record = { method: request.method, url: new URL(request.path, request.origin).href };
+  requestsByHandle.set(request, record);
+  requests.push(record);
+});
 subscribe("undici:request:headers", ({ request, response }) => {
-  if (!request.origin?.startsWith("https:") || request.method === "CONNECT") return;
-  const url = request.origin + request.path;
+  const record = requestsByHandle.get(request);
+  if (!record) return;
+  record.status = response.statusCode;
+  if (response.statusCode < 300 || response.statusCode >= 400) return;
   const headers = response.headers.map(String);
   const location = headers.findIndex(
     (value, index) => index % 2 === 0 && value.toLowerCase() === "location",
   );
-  const redirect = location === -1 ? undefined : new URL(headers[location + 1], url).href;
-  if (response.statusCode >= 300 && response.statusCode < 400 && redirect)
-    redirects.set(url, redirect);
-  requests.push({ method: request.method, url, status: response.statusCode, redirect });
+  if (location === -1) return;
+  record.redirect = new URL(headers[location + 1], record.url).href;
+  if (request.method === "GET") getRedirects.set(record.url, record.redirect);
 });
 
 const result = await runCase();
@@ -81,7 +90,11 @@ async function runCase() {
     const errors = error.errors?.map(({ text, location }) => ({ text, file: location?.file })) ?? [
       { text: String(error.message) },
     ];
-    if (fixture.deny && connectedHosts.size && errors.some(({ text }) => fixture.deny.test(text))) {
+    if (
+      fixture.deny &&
+      proxyErrors().length === 0 &&
+      errors.some(({ text }) => fixture.deny.test(text))
+    ) {
       return { status: "expected-denial", errors };
     }
     return { status: "build-failure", errors };
@@ -98,9 +111,8 @@ async function runCase() {
     }
   }
   const inputs = [...new Set([...moduleUrls].map(finalUrl))];
-  const graphErrors = [];
-  if (!connectedHosts.size)
-    graphErrors.push("No CONNECT to the configured HTTPS proxy was observed");
+  const routeErrors = proxyErrors();
+  const graphErrors = [...routeErrors];
   if (fixture.deny)
     graphErrors.push(`Build accepted a path that should have been rejected: ${fixture.deny}`);
   if (!inputs.length) graphErrors.push("No CDN module contributed to the output");
@@ -126,22 +138,14 @@ async function runCase() {
     if (requests.some(({ url }) => pattern.test(url)))
       graphErrors.push(`Unexpected CDN request: ${pattern}`);
   }
-  if (fixture.externalImports) {
-    const unexpected = [...externalImports].filter(
-      (path) => !fixture.externalImports.includes(path),
-    );
-    const absent = fixture.externalImports.filter((path) => !externalImports.has(path));
-    if (unexpected.length || absent.length)
-      graphErrors.push(
-        `Expected externals ${fixture.externalImports.join(", ")}; got ${[...externalImports].join(", ")}`,
-      );
-  } else {
-    const unexpected = [...externalImports].filter(
-      (path) => platform !== "node" || !isBuiltin(path),
-    );
-    if (unexpected.length)
-      graphErrors.push(`Unexpected external imports: ${unexpected.join(", ")}`);
-  }
+  const unexpected = [...externalImports].filter((path) =>
+    fixture.externalImports
+      ? !fixture.externalImports.includes(path)
+      : platform !== "node" || !isBuiltin(path),
+  );
+  const absent = fixture.externalImports?.filter((path) => !externalImports.has(path)) ?? [];
+  if (unexpected.length) graphErrors.push(`Unexpected external imports: ${unexpected.join(", ")}`);
+  if (absent.length) graphErrors.push(`Missing external imports: ${absent.join(", ")}`);
   for (const asset of fixture.assets ?? []) {
     const file = bundle.outputFiles.find(({ path }) => asset.path.test(path));
     if (!file) graphErrors.push(`Missing output: ${asset.path}`);
@@ -170,7 +174,9 @@ async function runCase() {
     return { ...graph, status: graphErrors.length ? "graph-failure" : "build-pass" };
   // Do not execute a bundle with unexpected externals or an unverified network route.
   if (
-    !connectedHosts.size ||
+    routeErrors.length ||
+    unexpected.length ||
+    absent.length ||
     [...externalImports].some((path) => platform !== "node" || !isBuiltin(path))
   ) {
     return { ...graph, status: "graph-failure" };
@@ -183,11 +189,32 @@ async function runCase() {
   };
 }
 
+function proxyErrors() {
+  if (!requests.length) return ["No CDN requests were observed"];
+  const errors = new Set();
+  for (const { url } of requests) {
+    const { protocol, hostname, port } = new URL(url);
+    if (protocol !== "https:" || !connectedHosts.has(`${hostname}:${port || "443"}`)) {
+      errors.add(`No verified HTTPS proxy route for ${new URL(url).origin}`);
+    }
+  }
+  return [...errors];
+}
+
 function finalUrl(url) {
+  // jsDelivr's transform suffix is added while loading, after esbuild assigns the module ID.
+  const transformed = `${url}/+esm`;
+  if (
+    fixture.provider === "jsdelivr-esm" &&
+    !url.endsWith("/+esm") &&
+    requests.some((request) => request.method === "GET" && request.url === transformed)
+  ) {
+    url = transformed;
+  }
   const seen = new Set();
-  while (redirects.has(url) && !seen.has(url)) {
+  while (getRedirects.has(url) && !seen.has(url)) {
     seen.add(url);
-    url = redirects.get(url);
+    url = getRedirects.get(url);
   }
   return url;
 }
@@ -199,17 +226,24 @@ async function runBundle(files, platform, format) {
   const filename = join(process.cwd(), `runtime-bundle.${extension}`);
   const script = join(process.cwd(), "runtime.mjs");
   await writeFile(filename, file.contents);
+  const bundlePath = `/bundle.${extension}`;
   const child = spawnSync(
-    "unshare",
+    "bwrap",
     [
-      "-Urn",
-      "--",
-      process.execPath,
-      "--permission",
-      `--allow-fs-read=${filename}`,
-      `--allow-fs-read=${script}`,
-      script,
+      ...sandboxArgs,
+      "--ro-bind",
       filename,
+      bundlePath,
+      "--ro-bind",
+      script,
+      "/runtime.mjs",
+      "--",
+      "/node",
+      "--permission",
+      `--allow-fs-read=${bundlePath}`,
+      "--allow-fs-read=/runtime.mjs",
+      "/runtime.mjs",
+      bundlePath,
       platform,
       format,
     ],

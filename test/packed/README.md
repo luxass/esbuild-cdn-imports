@@ -4,7 +4,7 @@
 
 ## Run the matrix
 
-Use Node 24.5 or later, Linux with unprivileged user and network namespaces (`unshare -Urn`), `sfw`, and a configured `HTTPS_PROXY`. Install the workspace first. The consumer install uses the existing pnpm store, offline, with install scripts disabled and a five-day minimum release age. If pnpm reports a missing cache entry, populate the store through your configured proxy and retry.
+Use Node 24.5 or later, Linux with Bubblewrap (`bwrap`) and unprivileged user namespaces, `sfw`, and a configured `HTTPS_PROXY`. Install the workspace first. The consumer install uses the existing pnpm store, offline, with install scripts disabled and a five-day minimum release age. If pnpm reports a missing cache entry, populate the store through your configured proxy and retry.
 
 ```sh
 pnpm test:packed --list
@@ -14,7 +14,7 @@ pnpm test:packed
 
 The full run may take several minutes. It prints a temporary directory with the tarball, installed project, and JSON report for each case. Each report includes HTTP requests and statuses, CDN files that contributed to output, external imports, and build or runtime errors. No request goes to esm.unpkg.com, which is covered offline instead.
 
-Runtime probes use dummy values and run in a separate process with no network, an empty environment, restricted file access, and a timeout. Browser probes use a small set of browser globals, not a full browser. CSS and WASM probes inspect emitted files without executing them. No Worker or fixture server runs.
+Runtime probes use dummy values. Bubblewrap runs Node in a separate network and mount namespace, without the host home, temporary files, or service socket directories. It passes an empty environment, mounts the test inputs read-only, and applies a timeout. Browser probes use a small set of browser globals, not a full browser. CSS and WASM probes inspect emitted files without executing them. No Worker or fixture server runs.
 
 ## What the cases distinguish
 

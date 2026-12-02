@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { cases } from "./cases.mjs";
+import { sandboxArgs } from "./runtime-sandbox.mjs";
 
 const { values } = parseArgs({ options: { list: { type: "boolean" }, match: { type: "string" } } });
 const ids = cases.map(({ id }) => id);
@@ -28,7 +29,10 @@ async function runPackedCases(fixtures) {
     "Set HTTPS_PROXY to your configured proxy",
   );
   // Verify isolation before downloading or executing any fixture code.
-  run("unshare", ["-Urn", "--", process.execPath, "-e", ""], { timeout: 5000 });
+  run("bwrap", [...sandboxArgs, "--", "/node", "--permission", "-e", ""], {
+    env: {},
+    timeout: 5000,
+  });
 
   const sandbox = await mkdtemp(join(tmpdir(), "esbuild-cdn-packed-"));
   const packageDir = join(sandbox, "package");
@@ -73,6 +77,8 @@ async function runPackedCases(fixtures) {
         ...process.env,
         HTTPS_PROXY: proxy,
         https_proxy: proxy,
+        HTTP_PROXY: proxy,
+        http_proxy: proxy,
         NODE_USE_ENV_PROXY: "1",
         NO_PROXY: "",
         no_proxy: "",
@@ -81,14 +87,7 @@ async function runPackedCases(fixtures) {
       timeout: 45_000,
       maxBuffer: 8 * 1024 * 1024,
     });
-    const result =
-      child.status === 0
-        ? JSON.parse(child.stdout)
-        : {
-            id,
-            status: "harness-failure",
-            errors: [child.error?.message ?? (child.stderr.trim() || `Exit ${child.status}`)],
-          };
+    const result = readCaseReport(id, child);
     await writeFile(join(reportDir, `${id}.json`), JSON.stringify(result, null, 2));
     report.push({ id, status: result.status, issue });
     console.log(`${result.status.padEnd(17)} ${id}${issue ? ` — ${issue}` : ""}`);
@@ -97,6 +96,18 @@ async function runPackedCases(fixtures) {
   const failures = report.filter(({ status }) => status.endsWith("failure")).length;
   console.log(`${report.length} cases, ${failures} failures. Details: ${reportDir}`);
   if (failures) process.exitCode = 1;
+}
+
+function readCaseReport(id, child) {
+  try {
+    if (child.error) throw child.error;
+    if (child.status !== 0) throw new Error(child.stderr.trim() || `Exit ${child.status}`);
+    const result = JSON.parse(child.stdout);
+    assert(result.id === id && typeof result.status === "string", "Invalid case report");
+    return result;
+  } catch (error) {
+    return { id, status: "harness-failure", errors: [error.message] };
+  }
 }
 
 function run(command, args, options) {

@@ -2,9 +2,8 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createContext, Script } from "node:vm";
 
-// The parent runs this process without network access, with Node permissions,
-// an empty environment, and a short timeout. The VM only supplies browser globals;
-// it is not the security boundary.
+// The parent isolates this process with Bubblewrap and Node permissions.
+// This VM supplies browser globals; it is not the security boundary.
 const [filename, platform, format] = process.argv.slice(2);
 let result;
 if (platform === "browser") {

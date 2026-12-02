@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import type { useCdnHttp } from "./cdn-http";
+import { cdnBody, cdnManifest } from "./cdn-http";
 import { npmPackageCases } from "./npm-package-cases";
 
 interface ProviderFixture {
@@ -12,9 +13,12 @@ interface ProviderFixture {
 }
 
 /** Runs the same import/require export graph against one provider's exact request paths. */
-export function describePackageExports(label: string, fixture: ProviderFixture) {
+export function describePackageExports(
+  label: string,
+  fixture: ProviderFixture,
+  serve: ReturnType<typeof useCdnHttp>,
+) {
   describe(label, () => {
-    const serve = useCdnHttp();
     it.each(npmPackageCases())("resolves $kind $specifier", async (testCase) => {
       const { name, version, kind, subpath, marker, specifier } = testCase;
       const root = `${fixture.base}/${name}@${version}`;

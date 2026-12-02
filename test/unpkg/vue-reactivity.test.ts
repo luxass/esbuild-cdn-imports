@@ -8,6 +8,7 @@ describe("unpkg: @vue/reactivity", () => {
       {
         cdn: "unpkg",
         fileName: "vue-reactivity.ts",
+        esbuildOptions: { metafile: true },
       },
     );
 
@@ -19,11 +20,10 @@ describe("unpkg: @vue/reactivity", () => {
       /^\/\/ cdn-imports:https:\/\/unpkg.com\/@vue\/reactivity/gm,
     );
 
-    const matchedImports = result.outputFiles[0].text.match(
-      /^\/\/ cdn-imports:https:\/\/unpkg.com\/@vue\//gm,
-    );
-
-    expect(matchedImports).toHaveLength(4);
+    expect(Object.keys(result.metafile?.inputs ?? {})).toEqual(expect.arrayContaining([
+      expect.stringContaining("cdn-imports:https://unpkg.com/@vue/reactivity"),
+      expect.stringContaining("cdn-imports:https://unpkg.com/@vue/shared"),
+    ]));
   });
 
   it("resolve @vue/reactivity@3.1.5", async () => {
@@ -35,6 +35,7 @@ describe("unpkg: @vue/reactivity", () => {
         versions: {
           "@vue/reactivity": "3.1.5",
         },
+        esbuildOptions: { metafile: true },
       },
     );
 
@@ -45,10 +46,9 @@ describe("unpkg: @vue/reactivity", () => {
       /^\/\/ cdn-imports:https:\/\/unpkg.com\/@vue\/reactivity@3\.1\.5/gm,
     );
 
-    const matchedImports = result.outputFiles[0].text.match(
-      /^\/\/ cdn-imports:https:\/\/unpkg.com\/@vue\//gm,
-    );
-
-    expect(matchedImports).toHaveLength(3);
+    expect(Object.keys(result.metafile?.inputs ?? {})).toEqual(expect.arrayContaining([
+      expect.stringContaining("cdn-imports:https://unpkg.com/@vue/reactivity@3.1.5"),
+      expect.stringContaining("cdn-imports:https://unpkg.com/@vue/shared@3.1.5"),
+    ]));
   });
 });

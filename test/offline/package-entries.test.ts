@@ -1,3 +1,4 @@
+import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
@@ -59,10 +60,11 @@ it("keeps a legacy deep import and does not redirect to main", async () => {
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it("uses the CDN default when there are no entry fields", async () => {
+it("loads index.js, as npm does, when there are no entry fields", async () => {
   serve([
     cdnManifest(`${base}/package.json`, { name: "pkg" }),
-    cdnBody(base, "export const actual = 42;"),
+    { method: "HEAD", url: `${base}/index.js`, response: () => new HttpResponse(null) },
+    cdnBody(`${base}/index.js`, "export const actual = 42;"),
   ]);
   const result = await buildCdnCase('export { actual } from "pkg@1.2.3";', { cdn: "unpkg" });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);

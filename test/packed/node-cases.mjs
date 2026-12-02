@@ -24,7 +24,6 @@ const debugEsmSource = `import debug from "debug";
 ${debugProbe}`;
 const debugCjsSource = `const debug = require("debug");
 ${debugProbe}`;
-const debugJsdelivrIssue = "Raw jsDelivr returns 404 for the ms@2.1.2/index entry without .js.";
 
 const chalkFixture = {
   versions: {
@@ -43,8 +42,6 @@ const chalkEsmSource = `import chalk from "chalk";
 ${chalkProbe}`;
 const chalkCjsSource = `const chalk = require("chalk");
 ${chalkProbe}`;
-const chalkJsdelivrIssue =
-  "Raw jsDelivr returns 404 for chalk@4.1.2/source instead of source/index.js.";
 
 const mimeTypesFixture = {
   versions: { "mime-types": "2.1.35", "mime-db": "1.52.0" },
@@ -56,10 +53,9 @@ const mimeTypesEsmSource = `import mimeTypes from "mime-types";
 ${mimeTypesProbe}`;
 const mimeTypesCjsSource = `const mimeTypes = require("mime-types");
 ${mimeTypesProbe}`;
-const mimeTypesJsdelivrIssue =
-  "Raw jsDelivr returns 404 for the mime-types@2.1.35 package root without index.js.";
 
 // esbuild leaves Node built-ins external, but a Node ESM bundle has no global require.
+// The plain ESM cases record that esbuild limitation; these controls show the documented fix.
 const nodeEsmCreateRequireBanner = {
   banner: {
     js: `import { createRequire } from "node:module";
@@ -145,7 +141,7 @@ export const nodeCases = [
     format: "esm",
     source: debugEsmSource,
     ...debugFixture,
-    issue: debugJsdelivrIssue,
+    esbuildLimitation: /Dynamic require of "tty" is not supported/u,
   },
   {
     id: "jsdelivr-raw-debug-cjs",
@@ -154,7 +150,6 @@ export const nodeCases = [
     format: "cjs",
     source: debugCjsSource,
     ...debugFixture,
-    issue: debugJsdelivrIssue,
   },
   {
     id: "unpkg-raw-debug-esm",
@@ -163,7 +158,7 @@ export const nodeCases = [
     format: "esm",
     source: debugEsmSource,
     ...debugFixture,
-    issue: 'The Node ESM bundle fails at runtime: Dynamic require of "tty" is not supported.',
+    esbuildLimitation: /Dynamic require of "tty" is not supported/u,
   },
   {
     id: "unpkg-raw-debug-cjs",
@@ -176,6 +171,15 @@ export const nodeCases = [
   {
     id: "unpkg-raw-debug-esm-create-require",
     provider: "unpkg-raw",
+    platform: "node",
+    format: "esm",
+    source: debugEsmSource,
+    ...debugFixture,
+    buildOptions: nodeEsmCreateRequireBanner,
+  },
+  {
+    id: "jsdelivr-raw-debug-esm-create-require",
+    provider: "jsdelivr-raw",
     platform: "node",
     format: "esm",
     source: debugEsmSource,
@@ -211,7 +215,7 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "esm",
     source: chalkEsmSource,
     ...chalkFixture,
-    issue: chalkJsdelivrIssue,
+    esbuildLimitation: /Dynamic require of "os" is not supported/u,
   },
   {
     id: "jsdelivr-raw-chalk-cjs",
@@ -220,7 +224,6 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "cjs",
     source: chalkCjsSource,
     ...chalkFixture,
-    issue: chalkJsdelivrIssue,
   },
   {
     id: "unpkg-raw-chalk-esm",
@@ -229,7 +232,7 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "esm",
     source: chalkEsmSource,
     ...chalkFixture,
-    issue: 'The Node ESM bundle fails at runtime: Dynamic require of "os" is not supported.',
+    esbuildLimitation: /Dynamic require of "os" is not supported/u,
   },
   {
     id: "unpkg-raw-chalk-cjs",
@@ -248,6 +251,15 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     ...chalkFixture,
     buildOptions: nodeEsmCreateRequireBanner,
   },
+  {
+    id: "jsdelivr-raw-chalk-esm-create-require",
+    provider: "jsdelivr-raw",
+    platform: "node",
+    format: "esm",
+    source: chalkEsmSource,
+    ...chalkFixture,
+    buildOptions: nodeEsmCreateRequireBanner,
+  },
 
   // Default index with a transitive JSON input.
   {
@@ -257,7 +269,7 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "esm",
     source: mimeTypesEsmSource,
     ...mimeTypesFixture,
-    issue: mimeTypesJsdelivrIssue,
+    esbuildLimitation: /Dynamic require of "path" is not supported/u,
   },
   {
     id: "jsdelivr-raw-mime-types-cjs",
@@ -266,7 +278,6 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "cjs",
     source: mimeTypesCjsSource,
     ...mimeTypesFixture,
-    issue: mimeTypesJsdelivrIssue,
   },
   {
     id: "unpkg-raw-mime-types-esm",
@@ -275,7 +286,7 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "esm",
     source: mimeTypesEsmSource,
     ...mimeTypesFixture,
-    issue: 'The Node ESM bundle fails at runtime: Dynamic require of "path" is not supported.',
+    esbuildLimitation: /Dynamic require of "path" is not supported/u,
   },
   {
     id: "unpkg-raw-mime-types-cjs",
@@ -294,6 +305,15 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     ...mimeTypesFixture,
     buildOptions: nodeEsmCreateRequireBanner,
   },
+  {
+    id: "jsdelivr-raw-mime-types-esm-create-require",
+    provider: "jsdelivr-raw",
+    platform: "node",
+    format: "esm",
+    source: mimeTypesEsmSource,
+    ...mimeTypesFixture,
+    buildOptions: nodeEsmCreateRequireBanner,
+  },
 
   // Extensionless deep import without an exports map.
   {
@@ -303,7 +323,6 @@ globalThis.smokeResult = [ms("2h"), ms(7200000)];`,
     format: "esm",
     source: lodashGetEsmSource,
     ...lodashGetFixture,
-    issue: "Raw jsDelivr returns 404 for lodash/get without .js; the CommonJS probe finds get.js.",
   },
   {
     id: "jsdelivr-raw-lodash-get-cjs",

@@ -59,6 +59,7 @@ export async function loadCdnModule(
       packageUrl: responseUrl,
       raw: moduleData?.raw,
       manifest: moduleData?.manifest,
+      packageRootUrl: moduleData?.packageRootUrl,
     } satisfies CdnModuleData,
   };
 }

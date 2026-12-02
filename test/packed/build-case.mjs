@@ -191,6 +191,18 @@ async function runCase() {
     return { ...graph, status: "graph-failure" };
   }
   const runtime = await runBundle(bundle.outputFiles, platform, format);
+  if (fixture.esbuildLimitation) {
+    // The same local build fails the same way without this plugin; a control case shows the fix.
+    const observed = runtime.error !== undefined && fixture.esbuildLimitation.test(runtime.error);
+    return {
+      ...graph,
+      ...runtime,
+      status: observed && !graphErrors.length ? "known-limitation" : "runtime-failure",
+      ...(observed
+        ? {}
+        : { error: `Expected esbuild limitation ${fixture.esbuildLimitation} did not occur` }),
+    };
+  }
   return {
     ...graph,
     ...runtime,

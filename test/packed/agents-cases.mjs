@@ -30,8 +30,5 @@ export const agentsCases = [
       'import { trace } from "@opentelemetry/api"; globalThis.smokeResult = typeof trace.getTracer;',
     versions: { "@opentelemetry/api": "1.9.0" },
     expected: "function",
-    ...(provider === "jsdelivr-raw"
-      ? { issue: "The raw build requests baggage/utils instead of baggage/utils.js." }
-      : {}),
   })),
 ];

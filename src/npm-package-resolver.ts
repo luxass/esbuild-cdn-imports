@@ -2,12 +2,8 @@ import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { buildCdnPackageUrl } from "./cdn-package-url";
-import { CJS_EXTENSIONS } from "./import-specifier";
-import { probeCommonJsUrl } from "./module-url";
-import type { CdnPackageManifest } from "./package-entries";
-import { isCommonJsImport, PackageExportError, selectPackageEntry } from "./package-entries";
 import { buildProviderRequest } from "./provider-requests";
+import { resolveRawPackage } from "./raw-package-resolver";
 import {
   providerSelectsPackageEntry,
   resolveTransformedPackage,
@@ -19,7 +15,7 @@ export async function resolveNpmPackage(
   parsed: ReturnType<typeof parsePackage>,
   kind: OnResolveArgs["kind"],
 ): Promise<OnResolveResult> {
-  const { resolvedOptions, build, debugLog, packageManifestStore } = context;
+  const { resolvedOptions, debugLog, packageManifestStore } = context;
 
   const packagePath = `${parsed.name}@${parsed.version}`;
   if (resolvedOptions.cdnOptions) {
@@ -42,32 +38,5 @@ export async function resolveNpmPackage(
   if (providerSelectsPackageEntry(resolvedOptions, kind)) {
     return resolveTransformedPackage(context, parsed);
   }
-  let manifest: CdnPackageManifest;
-  try {
-    manifest = await packageManifestStore.get(parsed.name, parsed.version);
-  } catch (error) {
-    debugLog("Could not load package metadata:", error);
-    return {
-      path: buildCdnPackageUrl(resolvedOptions.cdn, packagePath + (parsed.path ?? "")),
-      namespace: "cdn-imports",
-    };
-  }
-  let subpath: string;
-  try {
-    subpath = selectPackageEntry(manifest, parsed.path, kind, build.initialOptions);
-  } catch (error) {
-    if (!(error instanceof PackageExportError)) throw error;
-    return { errors: [{ text: error.message }] };
-  }
-  const url = new URL(buildCdnPackageUrl(resolvedOptions.cdn, packagePath + subpath));
-  const commonJs = isCommonJsImport(kind);
-  const path =
-    commonJs && parsed.path && manifest.exports === undefined
-      ? await probeCommonJsUrl(url, CJS_EXTENSIONS)
-      : url.href;
-  return {
-    path,
-    namespace: "cdn-imports",
-    pluginData: { manifest } satisfies CdnModuleData,
-  };
+  return resolveRawPackage(context, parsed, kind);
 }

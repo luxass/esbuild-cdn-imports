@@ -4,7 +4,7 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import type { CdnPackageManifest } from "./package-entries";
 import { getDeclaredDependency } from "./package-entries";
-import { isExactNpmVersion, readDependencyRequest } from "./package-versions";
+import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
 import { buildProviderRequest } from "./provider-requests";
 import { resolveRawPackage } from "./raw-package-resolver";
 import {
@@ -85,15 +85,26 @@ export async function resolveBareCdnImport(
   // Every bare import takes the same path as an import in the user's files, so one package
   // and version always gets one module ID.
   const hasVersion = specifier !== parsed.name + (parsed.path ?? "");
-  const declaredRange =
+  const declared =
     !hasVersion && parent?.manifest
       ? getDeclaredDependency(parent.manifest, parsed.name)
       : undefined;
-  const declared =
-    declaredRange === undefined ? undefined : readDependencyRequest(parsed.name, declaredRange);
-  const pin = versions[parsed.name] || (declared && versions[declared.name]);
   // An `npm:` alias range names the package that is really published.
-  if (declared) parsed.name = declared.name;
-  parsed.version = pin || declared?.version || parsed.version;
-  return resolveNpmPackage(context, parsed, kind);
+  const request = declared && readDependencyRequest(parsed.name, declared.range);
+  const pin = versions[parsed.name] || (request && versions[request.name]);
+  if (request) parsed.name = request.name;
+
+  let warnings: OnResolveResult["warnings"];
+  if (pin && request && !declared.peer && !pinSatisfiesRequest(pin, request.version)) {
+    // A dependency may need another major version than the app uses, as wrap-ansi@7 needs
+    // ansi-styles@4. A peer dependency is different: it must be the app's own copy.
+    parsed.version = request.version;
+    warnings = context.warnOnce(
+      `"versions" pins ${parsed.name} to ${pin}, but ${parent?.manifest?.name ?? "a package"} depends on ${parsed.name}@${request.version}. The bundle contains that version for it as well.`,
+    );
+  } else {
+    parsed.version = pin || request?.version || parsed.version;
+  }
+  const result = await resolveNpmPackage(context, parsed, kind);
+  return warnings ? { ...result, warnings: [...(result.warnings ?? []), ...warnings] } : result;
 }

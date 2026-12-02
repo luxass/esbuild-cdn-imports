@@ -30,6 +30,10 @@ export interface CdnImportsContext {
   debugLog: (...args: any[]) => void;
   packageManifestStore: PackageManifestStore;
   rawFileProbe: RawFileProbe;
+  /** Returns a warning list for a message the first time a build reports it, then nothing. */
+  warnOnce: (text: string) => Array<{ text: string }> | undefined;
+  /** Starts a new build: forgets cached CDN answers and the warnings already reported. */
+  startBuild: () => void;
   /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
   resolveBareImport: (
     specifier: string,
@@ -60,6 +64,7 @@ export function createCdnImportsContext(
   // A file type the user gave a loader is a real extension, not a dotted module name.
   const rawFileProbe = createRawFileProbe(Object.keys(build.initialOptions.loader ?? {}));
 
+  const reportedWarnings = new Set<string>();
   const context: CdnImportsContext = {
     resolvedOptions,
     build,
@@ -67,6 +72,16 @@ export function createCdnImportsContext(
     debugLog,
     packageManifestStore,
     rawFileProbe,
+    warnOnce(text) {
+      if (reportedWarnings.has(text)) return undefined;
+      reportedWarnings.add(text);
+      return [{ text }];
+    },
+    startBuild() {
+      packageManifestStore.clear();
+      rawFileProbe.clear();
+      reportedWarnings.clear();
+    },
     resolveBareImport: (specifier, kind, parent) =>
       resolveBareCdnImport(context, specifier, kind, parent),
   };

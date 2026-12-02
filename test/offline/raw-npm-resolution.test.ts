@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 const serve = useCdnHttp();
@@ -208,10 +208,18 @@ describe.each(rawProviders)("raw npm resolution on $provider", ({ base, options 
         selected: "3.0.0",
       },
       {
-        rule: "a versions pin over a declared range",
+        rule: "a versions pin over a declared range that it satisfies",
+        specifier: "dep",
+        versions: { dep: "3.4.0" },
+        declared: { dependencies: { dep: "^3.1.0" } },
+        selected: "3.4.0",
+      },
+      {
+        // A peer dependency must be the app's copy, whatever range the package wrote.
+        rule: "a versions pin over a peer range that it does not satisfy",
         specifier: "dep",
         versions: { dep: "3.0.0" },
-        declared: { dependencies: { dep: "1.2.0" } },
+        declared: { peerDependencies: { dep: "^1.2.0" } },
         selected: "3.0.0",
       },
       {
@@ -399,9 +407,16 @@ describe.each(rawProviders)("raw npm resolution on $provider", ({ base, options 
           })),
           cdnBody(file, leaf("import", 42)),
         ]);
-        const result = await buildCdnCase(entrySource("import", "pkg@1.2.3/feature.js"), options);
+        const result = await buildCdnCaseWithWarnings(
+          entrySource("import", "pkg@1.2.3/feature.js"),
+          options,
+        );
         expect(valueOf(result)).toBe(42);
         expectCdnInputs(result, [file]);
+        // The fallback skips the entry fields and dependency versions, so the build says so.
+        expect(result.warnings.map(({ text }) => text)).toEqual([
+          expect.stringContaining("Could not read package.json of pkg@1.2.3"),
+        ]);
       },
     );
   });

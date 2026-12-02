@@ -57,9 +57,13 @@ export async function resolveRawPackage(
     manifest = await packageManifestStore.get(parsed.name, parsed.version);
   } catch (error) {
     debugLog("Could not load package metadata:", error);
+    const path = buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`);
     return {
-      path: buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`),
+      path,
       namespace: "cdn-imports",
+      warnings: context.warnOnce(
+        `Could not read package.json of ${parsed.name}@${parsed.version} (${error instanceof Error ? error.message : String(error)}). The plugin requests ${path} as written, without the package's entry fields or dependency versions.`,
+      ),
     };
   }
 

@@ -31,9 +31,15 @@ export async function resolveCdnModuleImport(
     if (isProviderBuiltModuleUrl(new URL(importerUrl))) {
       // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
       // React). The user's pin must win there too, or the bundle gets a second copy.
+      const pinned = pinProviderPackageUrl(url, resolvedOptions.versions);
       return {
-        path: pinProviderPackageUrl(url, resolvedOptions.versions).href,
+        path: pinned.url.href,
         namespace: "cdn-imports",
+        warnings:
+          pinned.unpinned &&
+          context.warnOnce(
+            `"versions" pins ${pinned.unpinned.name} to ${pinned.unpinned.pin}, but a module built by the CDN imports ${pinned.unpinned.name}@${pinned.unpinned.requested}. The bundle contains that version as well.`,
+          ),
       };
     }
     return resolveRawModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));

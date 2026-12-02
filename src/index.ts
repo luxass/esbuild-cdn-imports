@@ -22,10 +22,7 @@ export function CDNImports(options?: Options): Plugin {
       const context = createCdnImportsContext(build, resolvedOptions);
 
       // A context can rebuild for hours. Each build asks again what a tag or range resolves to.
-      build.onStart(() => {
-        context.packageManifestStore.clear();
-        context.rawFileProbe.clear();
-      });
+      build.onStart(() => context.startBuild());
 
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
       build.onResolve({ filter: URL_RE }, (args) => ({

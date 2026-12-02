@@ -1,3 +1,8 @@
+import semverMajor from "semver/functions/major.js";
+import semverMinor from "semver/functions/minor.js";
+import semverSatisfies from "semver/functions/satisfies.js";
+import semverValidRange from "semver/ranges/valid.js";
+
 const EXACT_NPM_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 const NPM_ALIAS_RANGE = /^npm:((?:@[^/@]+\/)?[^/@]+)(?:@(.+))?$/u;
 
@@ -18,4 +23,21 @@ export function readDependencyRequest(
   if (version === "" || version === "*" || /[:/]/u.test(version))
     return { name, version: "latest" };
   return { name, version };
+}
+
+/**
+ * Reports whether a `versions` pin can stand in for the version that an importer asks for.
+ * An exact request is compatible on the same major line (the same minor below 1.0.0).
+ */
+export function pinSatisfiesRequest(pin: string, requested: string): boolean {
+  // A tag or range as a pin, or a tag as a request, gives nothing to compare.
+  if (!isExactNpmVersion(pin)) return true;
+  if (isExactNpmVersion(requested)) {
+    const major = semverMajor(pin);
+    return (
+      major === semverMajor(requested) && (major > 0 || semverMinor(pin) === semverMinor(requested))
+    );
+  }
+  if (semverValidRange(requested) === null) return true;
+  return semverSatisfies(pin, requested, { includePrerelease: true });
 }

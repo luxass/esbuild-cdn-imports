@@ -89,15 +89,15 @@ export function selectPackageEntry(
   }
   if (subpath) return subpath;
 
+  // Off the browser, esbuild reads "main" first for import as well, so that an import and a
+  // require() of one package load the same file.
   const fields =
     options.mainFields ??
     (platform === "browser"
       ? commonJs
         ? ["browser", "main", "module"]
         : ["browser", "module", "main"]
-      : commonJs
-        ? ["main", "module"]
-        : ["module", "main"]);
+      : ["main", "module"]);
   for (const field of fields) {
     const candidate = manifest[field];
     if (typeof candidate === "string" && candidate.length > 0) {
@@ -113,15 +113,24 @@ function readOwnRange(ranges: Record<string, string> | undefined, name: string) 
   return typeof range === "string" ? range : undefined;
 }
 
-/** Reads the range a package declares for a dependency, or its own version for its own name. */
+/** The range a package declares for a dependency, and whether the app must provide that package. */
+export interface DeclaredDependency {
+  range: string;
+  /** A peer dependency exists once, in the version the app chose. */
+  peer: boolean;
+}
+
+/** Reads what a package declares for a dependency; its own name gives its own version. */
 export function getDeclaredDependency(
   manifest: CdnPackageManifest,
   name: string,
-): string | undefined {
-  if (manifest.name === name) return manifest.version;
-  return (
-    readOwnRange(manifest.optionalDependencies, name) ??
-    readOwnRange(manifest.dependencies, name) ??
-    readOwnRange(manifest.peerDependencies, name)
-  );
+): DeclaredDependency | undefined {
+  if (manifest.name === name) {
+    return manifest.version === undefined ? undefined : { range: manifest.version, peer: false };
+  }
+  const range =
+    readOwnRange(manifest.optionalDependencies, name) ?? readOwnRange(manifest.dependencies, name);
+  if (range !== undefined) return { range, peer: false };
+  const peerRange = readOwnRange(manifest.peerDependencies, name);
+  return peerRange === undefined ? undefined : { range: peerRange, peer: true };
 }

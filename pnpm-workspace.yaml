@@ -9,11 +9,14 @@ blockExoticSubdeps: true
 
 allowBuilds:
   esbuild: true
+  # Node tests do not need MSW's browser service worker.
+  msw: false
 
 catalogs:
   dev:
     "@types/node": ^22.0.0
     esbuild: ^0.25.2
+    msw: 2.15.0
     oxfmt: 0.80.0
     oxlint: 1.95.0
     oxlint-tsgolint: 7.0.2009

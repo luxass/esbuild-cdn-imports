@@ -162,17 +162,64 @@ it("skips the jsDelivr root probe for a moving version even if the manifest has 
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it("skips the jsDelivr root probe when a deep import selects the module entry", async () => {
+it("keeps bare imports and equivalent exported subpaths on one module ID", async () => {
   serve([
     cdnManifest(`${packageUrl}/package.json`, {
       ...manifest,
-      exports: { ...manifest.exports, [`./${moduleEntry}`]: `./${moduleEntry}` },
+      exports: { ...manifest.exports, "./compat": `./${moduleEntry}` },
+    }),
+    cdnBody(
+      rootTransform,
+      jsdelivrBundle(`${packagePath}/${moduleEntry}`, "export const singleton = {};"),
+    ),
+  ]);
+  const result = await buildCdnCase(
+    `import { singleton as root } from "preact";
+     import { singleton as subpath } from "preact/compat";
+     export const actual = root === subpath;`,
+    jsdelivr,
+  );
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(true);
+  const inputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
+    input.startsWith("cdn-imports:"),
+  );
+  expect(inputs).toEqual([`cdn-imports:${rootTransform}`]);
+});
+
+it.each([
+  { root: `./${browserEntry}`, description: "the root selects a different file" },
+  { root: null, description: "the root is not exported" },
+])("does not alias an exported subpath when $description", async ({ root }) => {
+  serve([
+    cdnManifest(`${packageUrl}/package.json`, {
+      ...manifest,
+      exports: { ".": root, "./compat": `./${moduleEntry}` },
     }),
     cdnBody(`${packageUrl}/${moduleEntry}/+esm`, "export const actual = 42;"),
   ]);
-  const result = await buildCdnCase(`export { actual } from "preact/${moduleEntry}";`, jsdelivr);
+  const result = await buildCdnCase('export { actual } from "preact/compat";', jsdelivr);
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
+
+it.each(["file", "copy"] as const)(
+  "keeps the original asset name for the %s loader",
+  async (defaultLoader) => {
+    const source = "export default 42;";
+    serve([
+      cdnManifest(`${packageUrl}/package.json`, manifest),
+      cdnBody(`${packageUrl}/${moduleEntry}/+esm`, source),
+    ]);
+    const result = await buildCdnCase(
+      'export { default as actual } from "preact";',
+      { ...jsdelivr, defaultLoader },
+      { format: "esm", outdir: "out" },
+    );
+    const asset = result.outputFiles?.find(({ path }) =>
+      /\/preact\.module-[A-Z0-9]+\.js$/u.test(path),
+    );
+    expect(asset?.text).toBe(source);
+  },
+);
 
 it.each([
   { kind: "raw file", url: `${packageUrl}/${moduleEntry}` },

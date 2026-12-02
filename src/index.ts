@@ -175,6 +175,19 @@ export function CDNImports(options?: Options): Plugin {
         return pkg;
       }
 
+      function rootSelectsSameEntry(
+        manifest: CdnPackageManifest,
+        entry: string,
+        kind: OnResolveArgs["kind"],
+      ): boolean {
+        try {
+          return selectPackageEntry(manifest, undefined, kind, build.initialOptions) === entry;
+        } catch (error) {
+          if (!(error instanceof PackageExportError)) throw error;
+          return false;
+        }
+      }
+
       async function resolveNpmPackage(
         parsed: ReturnType<typeof parsePackage>,
         kind: OnResolveArgs["kind"],
@@ -224,9 +237,12 @@ export function CDNImports(options?: Options): Plugin {
           !commonJs && resolvedOptions.cdn === "jsdelivr" && resolvedOptions.useJsdelivrEsm;
         if (
           jsdelivrEsm &&
-          !parsed.path &&
           (build.initialOptions.platform ?? "browser") === "browser" &&
-          canShareJsdelivrRoot(parsed.version, subpath, manifest.module)
+          // These loaders use the esbuild module ID to name their output file.
+          resolvedOptions.defaultLoader !== "file" &&
+          resolvedOptions.defaultLoader !== "copy" &&
+          canShareJsdelivrRoot(parsed.version, subpath, manifest.module) &&
+          (!parsed.path || rootSelectsSameEntry(manifest, subpath, kind))
         ) {
           // jsDelivr-generated imports use the root URL. esbuild needs that URL before onLoad.
           const rootUrl = normalizePath("jsdelivr", `${packagePath}/+esm`);

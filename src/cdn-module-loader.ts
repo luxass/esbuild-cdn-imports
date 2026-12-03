@@ -1,19 +1,15 @@
-import { posix } from "node:path";
-
-import type { Loader, OnLoadArgs, OnLoadResult } from "esbuild";
+import type { OnLoadArgs, OnLoadResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
+import { selectModuleLoader } from "./module-loader-selection";
 
-// https://esbuild.github.io/api/#resolve-extensions
-const RESOLVE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js", ".json"];
-
-/** Downloads a `cdn-imports` module and picks its loader from the final response URL extension. */
+/** Downloads a `cdn-imports` module; relative imports in it resolve against the final response URL. */
 export async function loadCdnModule(
   context: CdnImportsContext,
   args: OnLoadArgs,
 ): Promise<OnLoadResult> {
-  const { resolvedOptions, debugLog } = context;
+  const { resolvedOptions, build, debugLog } = context;
 
   debugLog("Loading:", args.path);
 
@@ -30,14 +26,10 @@ export async function loadCdnModule(
     throw new Error(`failed to load ${responseUrl}: ${res.status}`);
   }
 
-  let loader: Loader = resolvedOptions.defaultLoader;
-  const ext = posix.extname(new URL(responseUrl).pathname);
-
-  if (RESOLVE_EXTENSIONS.includes(ext)) {
-    loader = ext.slice(1) as Loader;
-  } else if (ext === ".mjs" || ext === ".cjs") {
-    loader = "js";
-  }
+  const loader = selectModuleLoader(new URL(responseUrl), res.headers.get("content-type"), {
+    configuredLoaders: build.initialOptions.loader,
+    defaultLoader: resolvedOptions.defaultLoader,
+  });
 
   debugLog("Loaded file:", { url: res.url, loader });
 

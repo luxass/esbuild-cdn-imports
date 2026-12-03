@@ -479,11 +479,16 @@ describe.each(rawProviders)("raw npm resolution on $provider", ({ base, options 
         serve(
           rawPackage("pkg@1.0.0", {
             "index.js": forward("import", `./${file}`),
-            // Only .json selects a non-JavaScript loader. The plugin's default loader is `js`.
+            // The leaf is JavaScript (or JSON for .json), whatever the extension says.
             [file]: leaf("import", 42, file),
           }),
         );
-        const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), options);
+        const result = await buildCdnCase(
+          entrySource("import", "pkg@1.0.0"),
+          options,
+          // esbuild would parse a .css file as a stylesheet; this test is about the request.
+          extension === ".css" ? { loader: { ".css": "js" } } : undefined,
+        );
         expect(valueOf(result)).toBe(42);
         expectCdnInputs(result, [`${root}/index.js`, `${root}/${file}`]);
       },

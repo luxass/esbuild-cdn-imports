@@ -1,0 +1,23 @@
+// Expose the system libraries needed by Node, but not the host home, /run,
+// or /tmp. Give each child a fresh network namespace and no inherited env.
+export const sandboxArgs = [
+  "--unshare-all",
+  "--die-with-parent",
+  "--new-session",
+  "--cap-drop",
+  "ALL",
+  "--ro-bind",
+  "/usr/lib",
+  "/usr/lib",
+  "--ro-bind-try",
+  "/lib",
+  "/lib",
+  "--ro-bind-try",
+  "/lib64",
+  "/lib64",
+  "--dev",
+  "/dev",
+  "--ro-bind",
+  process.execPath,
+  "/node",
+];

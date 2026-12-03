@@ -1,0 +1,31 @@
+# Packed consumer tests
+
+`pnpm test:packed` builds and packs this checkout. It installs the tarball and exact esbuild 0.25.5 into a new temporary project. The project does not install any of the CDN fixtures. It uses both the CommonJS and ESM entry points of the plugin.
+
+## Run the matrix
+
+Use Node 24.5 or later, Linux with Bubblewrap (`bwrap`) and unprivileged user namespaces, `sfw`, and a configured `HTTPS_PROXY`. Install the workspace first. The consumer install uses the existing pnpm store, offline, with install scripts disabled and a five-day minimum release age. If pnpm reports a missing cache entry, populate the store through your configured proxy and retry.
+
+```sh
+pnpm test:packed --list
+pnpm test:packed --match preact
+pnpm test:packed
+```
+
+The full run may take several minutes. It prints a temporary directory with the tarball, installed project, and JSON report for each case. Each report includes HTTP requests and statuses, CDN files that contributed to output, external imports, and build or runtime errors. No request goes to esm.unpkg.com, which is covered offline instead.
+
+Runtime probes use dummy values. Bubblewrap runs Node in a separate network and mount namespace, without the host home, temporary files, or service socket directories. It passes an empty environment, mounts the test inputs read-only, and applies a timeout. Browser probes use a small set of browser globals, not a full browser. CSS and WASM probes inspect emitted files without executing them. No Worker or fixture server runs.
+
+## What the cases distinguish
+
+| Package shape                            | Examples                                   | What the probes check                                                                                                                             |
+| ---------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Library that must load once              | Preact and `preact/hooks`                  | Render twice; compare bare imports with the exact core URL the hooks transform uses.                                                              |
+| Transformed and raw modules              | Zod, Vue reactivity, `dequal/lite`         | Run the same imports on three providers; also check esm.sh query options.                                                                         |
+| CommonJS with transitive dependencies    | `debug`, Chalk, `mime-types`, `lodash/get` | Test Node ESM and CJS, legacy `main` and index paths, JSON, explicit file controls, and Node built-in `require()` with and without a banner.      |
+| Package exports                          | React DOM, Nano ID, Font Awesome           | Browser, Node, custom conditions, import vs. require, wildcard subpaths, and private exports. Compare manifest-based and provider-selected UNPKG. |
+| Browser mappings                         | `debug`, `picocolors`, `object-inspect`    | Check string entry, object replacements, and `false` exclusions. Check runtime as well as which file enters the bundle.                           |
+| Explicit remote assets                   | JSON, TS, TSX, `.mjs`, `.cjs`, CSS, WASM   | Inspect loaders, generated code, and asset bytes. Compare esbuild's extension map with the plugin's explicit loader.                              |
+| Provider transform and raw path failures | Agents, MCP SDK, OpenTelemetry             | Use small probes alongside the original full Agents fixtures.                                                                                     |
+
+A case passes only if its checks pass. An expected export denial must match the specific error, not just any build failure. A known issue note does not turn a failure into a pass or skip the case. The command runs all selected cases before exiting nonzero on any failure. This matrix is opt-in and does not add a required live CI check.

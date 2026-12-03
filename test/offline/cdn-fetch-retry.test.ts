@@ -13,8 +13,8 @@ const manifest = cdnManifest(`${root}/package.json`, {
   main: "./index.js",
 });
 
-function status(url: string, code: number, method: "GET" | "HEAD" = "GET") {
-  return { method, url, response: () => new HttpResponse(null, { status: code }) };
+function status(url: string, code: number) {
+  return { url, response: () => new HttpResponse(null, { status: code }) };
 }
 
 it.each([429, 502, 503, 504])("retries a module request that answers %i", async (code) => {
@@ -52,8 +52,7 @@ it("does not take an overloaded CDN for a missing file when it probes", async ()
     manifest,
     cdnBody(`${root}/index.js`, 'export { actual } from "./child";'),
     // Without the retry, the 503 would count as a miss and child/index.js would be loaded.
-    status(`${root}/child.js`, 503, "HEAD"),
-    { method: "HEAD", url: `${root}/child.js`, response: () => new HttpResponse(null) },
+    status(`${root}/child.js`, 503),
     cdnBody(`${root}/child.js`, "export const actual = 42;"),
   ]);
   const result = await buildCdnCase('export { actual } from "pkg";', unpkg);

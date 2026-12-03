@@ -30,18 +30,19 @@ const PROBE_SUFFIXES: Record<ImportKind, string[]> = {
   import: ".js .mjs .json /index.js /index.mjs /index.json".split(" "),
 };
 
-function head(url: string, status: number): Route {
-  return { method: "HEAD", url, response: () => new HttpResponse(null, { status }) };
+function missing(url: string): Route {
+  return { url, response: () => new HttpResponse(null, { status: 404 }) };
 }
 
-/** HEAD routes of one probe: a miss for each candidate before `hit`, then the hit. Without `hit`, every candidate misses. */
+/**
+ * Routes of one probe: a 404 for each candidate before `hit`. The probe requests the hit with
+ * GET and the loader reuses that response, so the file's own route answers it. Without `hit`,
+ * every candidate misses.
+ */
 function probeRoutes(path: string, kind: ImportKind, hit?: string): Route[] {
   const suffixes = PROBE_SUFFIXES[kind];
   const misses = hit === undefined ? suffixes : suffixes.slice(0, suffixes.indexOf(hit));
-  return [
-    ...misses.map((suffix) => head(path + suffix, 404)),
-    ...(hit === undefined ? [] : [head(path + hit, 200)]),
-  ];
+  return misses.map((suffix) => missing(path + suffix));
 }
 
 /**
@@ -617,7 +618,7 @@ describe.each(rawProviders)("published package resolution on $provider", ({ base
           "b.js": 'export { token } from "./shared";',
           "shared/index.js": "export const token = {};",
         }),
-        // The ledger allows each of these HEAD requests exactly once.
+        // The ledger allows each of these probe requests exactly once.
         ...probeRoutes(`${root}/shared`, "import", "/index.js"),
       ]);
       const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), options);
@@ -916,7 +917,7 @@ const transformedCases: {
   },
 ];
 
-// Neither path has a known extension, so a probe would show up as unserved HEAD requests.
+// Neither path has a known extension, so a probe would show up as unserved requests.
 it.each(transformedCases)(
   "requests $specifier as written from $module without a probe",
   async ({ options, entry, specifier, dependency }) => {

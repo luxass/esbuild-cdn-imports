@@ -4,20 +4,9 @@ import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
 import { selectModuleLoader } from "./module-loader-selection";
+import type { FetchedCdnFile } from "./published-file-probe";
 
-/** Downloads a `cdn-imports` module; relative imports in it resolve against the final response URL. */
-export async function loadCdnModule(
-  context: CdnImportsContext,
-  args: OnLoadArgs,
-): Promise<OnLoadResult> {
-  const { resolvedOptions, build, debugLog } = context;
-
-  debugLog("Loading:", args.path);
-
-  const moduleData = args.pluginData as CdnModuleData | undefined;
-  const requestUrl = new URL(args.path);
-
-  debugLog("Load URL:", requestUrl.href);
+async function fetchCdnFile(requestUrl: URL): Promise<FetchedCdnFile> {
   const res = await fetchFromCdn(requestUrl).catch((error: unknown) => {
     throw new Error(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
   });
@@ -27,14 +16,36 @@ export async function loadCdnModule(
     throw new Error(`failed to load ${responseUrl}: ${res.status}`);
   }
 
-  const loader = selectModuleLoader(new URL(responseUrl), res.headers.get("content-type"), {
+  return {
+    responseUrl,
+    contentType: res.headers.get("content-type"),
+    contents: new Uint8Array(await res.arrayBuffer()),
+  };
+}
+
+/** Downloads a `cdn-imports` module; relative imports in it resolve against the final response URL. */
+export async function loadCdnModule(
+  context: CdnImportsContext,
+  args: OnLoadArgs,
+): Promise<OnLoadResult> {
+  const { resolvedOptions, build, debugLog, publishedFileProbe } = context;
+
+  debugLog("Loading:", args.path);
+
+  const moduleData = args.pluginData as CdnModuleData | undefined;
+  const requestUrl = new URL(args.path);
+
+  // A probe for an omitted extension has already downloaded the file that it found.
+  const { responseUrl, contentType, contents } =
+    publishedFileProbe.takeFetchedFile(requestUrl.href) ?? (await fetchCdnFile(requestUrl));
+
+  const loader = selectModuleLoader(new URL(responseUrl), contentType, {
     configuredLoaders: build.initialOptions.loader,
     defaultLoader: resolvedOptions.defaultLoader,
   });
 
-  debugLog("Loaded file:", { url: res.url, loader });
+  debugLog("Loaded file:", { url: responseUrl, loader });
 
-  const contents = new Uint8Array(await res.arrayBuffer());
   const buildFailure = readJsdelivrBuildFailure(new URL(responseUrl), contents);
 
   return {

@@ -299,3 +299,70 @@ describe("the packageJson option", () => {
     expect(() => CDNImports({ packageJson: "/no/such/directory/package.json" })).not.toThrow();
   });
 });
+
+describe("the lockfile option", () => {
+  it.each([
+    true,
+    false,
+    "cdn-imports-lock.json",
+    "./config/versions.json",
+    "/projects/app/cdn-imports-lock.json",
+    {},
+    { path: "locks/app.json" },
+    { frozen: true },
+    { frozen: false },
+    { path: "locks/app.json", frozen: true },
+    { path: undefined, frozen: undefined },
+  ])("accepts %j", (lockfile) => {
+    expect(() => CDNImports({ lockfile })).not.toThrow();
+  });
+
+  it("accepts a present but undefined value, which means the default", () => {
+    expect(() => CDNImports({ lockfile: undefined })).not.toThrow();
+  });
+
+  it.each([
+    { name: "null", lockfile: null },
+    { name: "a number", lockfile: 1 },
+    { name: "an empty path", lockfile: "" },
+    { name: "a list of paths", lockfile: ["cdn-imports-lock.json"] },
+  ])("rejects $name and lists the values", ({ lockfile }) => {
+    expect(() => CDNImports(untyped({ lockfile }))).toThrow(
+      `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
+    );
+  });
+
+  // A misspelled "frozen" would leave a CI build free to ask the CDNs.
+  it.each([
+    { name: "a misspelled frozen", lockfile: { freeze: true }, key: "freeze" },
+    { name: "file in place of path", lockfile: { file: "lock.json", frozen: true }, key: "file" },
+  ])("rejects $name and lists the keys", ({ lockfile, key }) => {
+    expect(() => CDNImports(untyped({ lockfile }))).toThrow(
+      `Unknown key in the "lockfile" option: "${key}". Use "path", "frozen".`,
+    );
+  });
+
+  it.each([
+    { name: "an empty path", path: "" },
+    { name: "a path that is not a string", path: 1 },
+    { name: "a path that is null", path: null },
+  ])("rejects $name in the object form", ({ path }) => {
+    expect(() => CDNImports(untyped({ lockfile: { path } }))).toThrow(
+      `Unknown path in the "lockfile.path" option: ${JSON.stringify(path)}. Use the path of the lockfile, such as "cdn-imports-lock.json".`,
+    );
+  });
+
+  it.each([
+    { name: "a string", frozen: "true" },
+    { name: "a number", frozen: 1 },
+    { name: "null", frozen: null },
+  ])("rejects frozen: $name", ({ frozen }) => {
+    expect(() => CDNImports(untyped({ lockfile: { frozen } }))).toThrow(
+      `Unknown frozen setting in the "lockfile.frozen" option: ${JSON.stringify(frozen)}. Use true or false.`,
+    );
+  });
+
+  it("does not read the file when the plugin is created: a build reports a file that is not valid", () => {
+    expect(() => CDNImports({ lockfile: "/no/such/directory/lock.json" })).not.toThrow();
+  });
+});

@@ -14,22 +14,28 @@ import { getDeclaredDependency, readExactManifestVersion } from "./package-entri
 import type { PackageImporter, PackageRequestOrigin } from "./package-importer";
 import type { PackageResolveMessages } from "./package-resolve-messages";
 import type { PackageVersionLock } from "./package-version-lock";
-import { lookUpLockedPackageVersion, recordLockedPackageVersion } from "./package-version-lock";
+import {
+  createPackageVersionLock,
+  lookUpLockedPackageVersion,
+  recordLockedPackageVersion,
+} from "./package-version-lock";
 import { isExactNpmVersion, readResolvableDependencyRequest } from "./package-versions";
 
 /** The versions that one build has resolved; cleared when a build starts, like the manifest cache. */
 export interface BuildPackageVersions {
   /** By package name: each exact version in the build with its first request, in the order they were resolved. */
   resolvedVersions: Map<string, Map<string, PackageVersionUse>>;
-  /** What the CDNs answered for tags and ranges; see `PackageVersionLock`. */
+  /** The exact version of each tag and range: the entries of the lockfile, then the answers of this build; see `PackageVersionLock`. */
   versionLock: PackageVersionLock;
   /** By package name: the version request that the next request for that package waits for. */
   pendingRequests: Map<string, Promise<unknown>>;
 }
 
-/** Creates the empty version state of one build. */
-export function createBuildPackageVersions(): BuildPackageVersions {
-  return { resolvedVersions: new Map(), versionLock: new Map(), pendingRequests: new Map() };
+/** Creates the version state of one build: no resolved versions yet, and the version table that the lockfile gave, or an empty one. */
+export function createBuildPackageVersions(
+  versionLock: PackageVersionLock = createPackageVersionLock(),
+): BuildPackageVersions {
+  return { resolvedVersions: new Map(), versionLock, pendingRequests: new Map() };
 }
 
 /** One request for a package, after the pin rules chose what it asks for. */
@@ -40,8 +46,14 @@ export interface PackageVersionRequest {
   importer: PackageImporter;
 }
 
-/** Why a tag or range kept its name: the CDN gave no `package.json`, or one without an exact `version`. */
-export type UnresolvedPackageVersion = "manifest-unreadable" | "manifest-without-version";
+/**
+ * Why a tag or range kept its name: the CDN gave no `package.json`, or one without an exact
+ * `version`, or the lockfile is frozen and has no entry for it, so that no CDN was asked.
+ */
+export type UnresolvedPackageVersion =
+  | "manifest-unreadable"
+  | "manifest-without-version"
+  | "frozen-lockfile-entry-missing";
 
 /** The version that a package request gets. */
 export interface PackageVersionResolution {
@@ -90,8 +102,19 @@ async function askCdnForPackageVersion(
   requested: string,
 ): Promise<PackageVersionResolution> {
   const { versionLock } = context.buildPackageVersions;
-  const locked = lookUpLockedPackageVersion(versionLock, provider.name, packageName, requested);
-  if (locked !== undefined) return { version: locked };
+  // An entry of the lockfile, or the answer that this build already has for the same request.
+  const locked = lookUpLockedPackageVersion(versionLock, packageName, requested);
+  if (locked !== undefined) {
+    context.debugLog("Version from the version lock:", {
+      requested: `${packageName}@${requested}`,
+      version: locked,
+    });
+    return { version: locked };
+  }
+  // A frozen lockfile is complete by definition, so the CDN is not asked.
+  if (versionLock.frozenLockfile) {
+    return { version: requested, unresolved: "frozen-lockfile-entry-missing" };
+  }
 
   let manifest: CdnPackageManifest;
   try {
@@ -99,11 +122,15 @@ async function askCdnForPackageVersion(
     manifest = await context.packageManifestStores[provider.name].get(packageName, requested);
   } catch (error) {
     context.debugLog("Could not load package metadata:", error);
+    versionLock.hasFailedVersionLookup = true;
     return { version: requested, unresolved: "manifest-unreadable" };
   }
   const version = readExactManifestVersion(manifest);
-  if (version === undefined) return { version: requested, unresolved: "manifest-without-version" };
-  recordLockedPackageVersion(versionLock, provider.name, packageName, requested, version);
+  if (version === undefined) {
+    versionLock.hasFailedVersionLookup = true;
+    return { version: requested, unresolved: "manifest-without-version" };
+  }
+  recordLockedPackageVersion(versionLock, packageName, requested, version);
   return { version };
 }
 
@@ -169,7 +196,20 @@ export async function findExactPackageVersion(
     ...(context.buildPackageVersions.resolvedVersions.get(packageName)?.keys() ?? []),
   ];
   const reusable = findReusablePackageVersion(resolved, requested, importer.origin);
-  if (reusable !== undefined) return { version: reusable };
+  if (reusable !== undefined) {
+    // A range that shares a version gets an entry too. In another build the same range may be
+    // the first request for the package, and esbuild decides that order. Without an entry it
+    // would then get what the CDN answers at that time, and a frozen lockfile would fail.
+    if (!isExactNpmVersion(requested)) {
+      recordLockedPackageVersion(
+        context.buildPackageVersions.versionLock,
+        packageName,
+        requested,
+        reusable,
+      );
+    }
+    return { version: reusable };
+  }
   if (isExactNpmVersion(requested)) {
     if (importer.origin === "cdn-build-url" && resolved.length > 0) {
       const accepted = await findVersionInImporterDeclaredRange(

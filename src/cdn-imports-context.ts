@@ -1,6 +1,13 @@
 import { builtinModules } from "node:module";
 
-import type { OnResolveArgs, OnResolveResult, OnStartResult, PluginBuild } from "esbuild";
+import type {
+  BuildResult,
+  OnEndResult,
+  OnResolveArgs,
+  OnResolveResult,
+  OnStartResult,
+  PluginBuild,
+} from "esbuild";
 
 import type { DuplicatePackageReports } from "./duplicate-package-report";
 import { createDuplicatePackageReports } from "./duplicate-package-report";
@@ -8,6 +15,8 @@ import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
+import type { PackageVersionLockfile } from "./package-version-lockfile";
+import { createPackageVersionLockfile } from "./package-version-lockfile";
 import type { BuildPackageVersions } from "./package-version-resolver";
 import { createBuildPackageVersions } from "./package-version-resolver";
 import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
@@ -39,6 +48,8 @@ export interface CdnImportsContext {
   publishedFileProbe: PublishedFileProbe;
   /** Reads the project's `package.json`, which declares the versions of imports in the user's files; see the `packageJson` option. */
   projectPackageJsonReader: ProjectPackageJsonReader;
+  /** Reads and writes the file that keeps the exact version of each tag and range between builds; see the `lockfile` option. */
+  packageVersionLockfile: PackageVersionLockfile;
   /** The exact version that this build resolved for each package request, and who asked first. */
   buildPackageVersions: BuildPackageVersions;
   /** The duplicate packages that this build has reported, so that each package is reported once. */
@@ -47,10 +58,16 @@ export interface CdnImportsContext {
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
   /**
    * Starts a new build: forgets cached CDN answers, project `package.json` files, resolved
-   * versions, and the warnings and duplicates already reported. Gives a build error when the
-   * `packageJson` option names a file that cannot be read.
+   * versions, and the warnings and duplicates already reported, and reads the lockfile again.
+   * Gives a build error when the `packageJson` option names a file that cannot be read, and
+   * when the lockfile is not valid.
    */
   startBuild: () => Promise<OnStartResult>;
+  /**
+   * Ends a build: adds the versions that the build got for tags and ranges to the lockfile.
+   * Gives a build error when the lockfile cannot be written.
+   */
+  endBuild: (result: Pick<BuildResult, "errors">) => Promise<OnEndResult>;
   /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
   resolveBareImport: (
     specifier: string,
@@ -96,6 +113,7 @@ export function createCdnImportsContext(
     packageManifestStores,
     publishedFileProbe,
     projectPackageJsonReader: createProjectPackageJsonReader(resolvedOptions.packageJson, debugLog),
+    packageVersionLockfile: createPackageVersionLockfile(resolvedOptions.lockfile),
     buildPackageVersions: createBuildPackageVersions(),
     duplicatePackageReports: createDuplicatePackageReports(),
     warnOnce(text) {
@@ -110,9 +128,25 @@ export function createCdnImportsContext(
       // A rebuild resolves every tag and range again, and reports its own duplicates.
       context.buildPackageVersions = createBuildPackageVersions();
       context.duplicatePackageReports = createDuplicatePackageReports();
-      // A rebuild reads the project's `package.json` again: the user may have edited it.
+      // A rebuild reads the project's `package.json` and the lockfile again: the user, or
+      // another build, may have changed them.
       const workingDirectory = build.initialOptions.absWorkingDir ?? process.cwd();
-      const error = await context.projectPackageJsonReader.startBuild(workingDirectory);
+      const [projectError, lockfile] = await Promise.all([
+        context.projectPackageJsonReader.startBuild(workingDirectory),
+        context.packageVersionLockfile.startBuild(workingDirectory),
+      ]);
+      // The entries of the lockfile answer a tag or range before a CDN is asked.
+      context.buildPackageVersions = createBuildPackageVersions(lockfile.versionLock);
+      const errors = [projectError, lockfile.error].flatMap((text) =>
+        text === undefined ? [] : [{ text }],
+      );
+      return errors.length ? { errors } : {};
+    },
+    async endBuild(result) {
+      const error = await context.packageVersionLockfile.endBuild(
+        context.buildPackageVersions.versionLock,
+        result.errors.length > 0,
+      );
       return error === undefined ? {} : { errors: [{ text: error }] };
     },
     resolveBareImport: (specifier, kind, parent) =>

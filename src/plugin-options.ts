@@ -1,5 +1,6 @@
 import type { Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
+import { resolvePackageVersionLockfileSettings } from "./package-version-lockfile";
 import { validateCdnImportsOptions } from "./plugin-options-validation";
 
 /** The CDN that serves a package: `esm` is esm.sh, `jsdelivr` is cdn.jsdelivr.net, `unpkg` is unpkg.com. */
@@ -66,6 +67,23 @@ export interface CdnBuildOptions {
  */
 export type DuplicatesReport = "warn" | "error" | "ignore";
 
+/** The object form of the `lockfile` option, which also has `frozen`. */
+export interface LockfileOptions {
+  /**
+   * The path of the lockfile. A relative path starts at esbuild's `absWorkingDir`, or at the
+   * current directory.
+   * @default "cdn-imports-lock.json"
+   */
+  path?: string;
+
+  /**
+   * For CI: a tag or range that has no entry in the lockfile is a build error, and the plugin
+   * never writes the file.
+   * @default false
+   */
+  frozen?: boolean;
+}
+
 /** How one package is requested; each field overrides the global option of the same name. */
 export interface PackageSettings {
   /**
@@ -127,6 +145,20 @@ export interface Options {
    * @default true
    */
   packageJson?: boolean | string;
+
+  /**
+   * Records the exact version that each tag or range got, such as `"react@^19.1.0": "19.3.1"`,
+   * in a JSON file, and uses that version in later builds with no request for the tag or range.
+   * So a new release of a package does not change your bundle. `true` uses
+   * `cdn-imports-lock.json` in esbuild's `absWorkingDir`, or in the current directory. A string
+   * is the path of the file, relative to the same directory. The object form also has `frozen`,
+   * for CI: a tag or range without an entry is then a build error, and the file is never
+   * written. A `versions` pin and a version in the import win over an entry. To update a
+   * package, delete its entries or the file. The file holds no integrity hashes.
+   * Example: `lockfile: { frozen: Boolean(process.env.CI) }`.
+   * @default false
+   */
+  lockfile?: boolean | string | LockfileOptions;
 
   /**
    * Settings for single packages. A key is a package name or a pattern with `*`, such as
@@ -200,6 +232,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     ),
     duplicates,
     packageJson: options?.packageJson ?? true,
+    // `undefined` when the option is off.
+    lockfile: resolvePackageVersionLockfileSettings(options?.lockfile),
     exclude: options?.exclude || [],
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,

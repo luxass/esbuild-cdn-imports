@@ -43,6 +43,37 @@ function validateProjectPackageJsonOption(packageJson: unknown): void {
   );
 }
 
+const LOCKFILE_OPTION_KEYS = ["path", "frozen"];
+
+// A misspelled key, such as "freeze", would otherwise leave a CI build free to ask the CDNs, and
+// an empty path would name the working directory.
+function validateLockfileOption(lockfile: unknown): void {
+  if (lockfile === undefined || typeof lockfile === "boolean") return;
+  if (typeof lockfile === "string" && lockfile !== "") return;
+  if (typeof lockfile !== "object" || lockfile === null || Array.isArray(lockfile)) {
+    throw new Error(
+      `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
+    );
+  }
+  const unknownKey = Object.keys(lockfile).find((key) => !LOCKFILE_OPTION_KEYS.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(
+      `Unknown key in the "lockfile" option: ${JSON.stringify(unknownKey)}. Use ${listQuoted(LOCKFILE_OPTION_KEYS)}.`,
+    );
+  }
+  const { path, frozen } = lockfile as { path?: unknown; frozen?: unknown };
+  if (path !== undefined && (typeof path !== "string" || path === "")) {
+    throw new Error(
+      `Unknown path in the "lockfile.path" option: ${JSON.stringify(path)}. Use the path of the lockfile, such as "cdn-imports-lock.json".`,
+    );
+  }
+  if (frozen !== undefined && typeof frozen !== "boolean") {
+    throw new Error(
+      `Unknown frozen setting in the "lockfile.frozen" option: ${JSON.stringify(frozen)}. Use true or false.`,
+    );
+  }
+}
+
 function validateJsdelivrHasNoBuildOptions(cdn: unknown, build: unknown, option: string): void {
   if (cdn !== "jsdelivr" || build === undefined || build === null) return;
   // An empty object, as a config may build one, sets nothing.
@@ -74,7 +105,7 @@ function validateCdnBuildBundle(bundle: unknown, option: string): void {
   );
 }
 
-/** Rejects options that version 3 removed, unknown `cdn`, `mode`, `duplicates`, `packageJson`, and `build.target` values, and `build` on jsDelivr. */
+/** Rejects options that version 3 removed, unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, and `build.target` values, and `build` on jsDelivr. */
 export function validateCdnImportsOptions(options: Options | undefined): void {
   if (options === undefined) return;
 
@@ -95,6 +126,7 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
   validatePackageMode(options.mode, "mode");
   validateDuplicatesReport(options.duplicates);
   validateProjectPackageJsonOption(options.packageJson);
+  validateLockfileOption(options.lockfile);
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;
   validateJsdelivrHasNoBuildOptions(globalCdn, options.build, "build");

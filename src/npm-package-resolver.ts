@@ -16,6 +16,7 @@ import { describeCdnModuleImporter } from "./package-importer";
 import { planPackageRequest } from "./package-request-plan";
 import type { PackageResolveMessages } from "./package-resolve-messages";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { describeMissingFrozenLockfileEntry } from "./package-version-lock";
 import {
   findExactPackageVersion,
   findVersionInImporterDeclaredRange,
@@ -58,6 +59,13 @@ export async function resolveNpmPackage(
     provider,
     { name: parsed.name, requested: parsed.version, importer },
   );
+  // A frozen lockfile has no entry for this tag or range. The import fails, and nothing is
+  // requested for it.
+  const { frozenLockfile } = context.buildPackageVersions.versionLock;
+  if (unresolved === "frozen-lockfile-entry-missing" && frozenLockfile) {
+    const text = describeMissingFrozenLockfileEntry(frozenLockfile, parsed.name, version);
+    return addPackageResolveMessages({ errors: [{ text }] }, sharedMessages, versionMessages);
+  }
   // Published-file resolution reads the same manifest. When that cannot be read, it reports
   // so itself, with what follows for the package's entry.
   const unresolvedMessages =

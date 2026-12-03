@@ -135,10 +135,14 @@ describe("jsDelivr provider-built imports", () => {
     ]);
   });
 
-  it("fails the build with the URL and status when jsDelivr answers 404 for a subpath", async () => {
+  // In `auto` mode published files replace a build that fails: cdn-build-fallback.test.ts.
+  it('fails the build with the URL and status when jsDelivr answers 404 for a subpath with mode: "cdn-build"', async () => {
     const url = `${npm}/pkg@1.2.3/missing/+esm`;
     serve([{ url, response: () => new HttpResponse(null, { status: 404 }) }]);
-    const failed = buildCdnCase('import "pkg@1.2.3/missing";', jsdelivr);
+    const failed = buildCdnCase('import "pkg@1.2.3/missing";', {
+      ...jsdelivr,
+      mode: "cdn-build",
+    });
     await expect(failed).rejects.toThrow(url);
     await expect(failed).rejects.toThrow("404");
   });
@@ -238,7 +242,8 @@ describe("jsDelivr provider-built imports", () => {
     },
   );
 
-  it("warns once when jsDelivr answers 200 with a failed-build stub, and still bundles it", async () => {
+  // In `auto` mode published files replace the stub: cdn-build-fallback.test.ts.
+  it('warns once when jsDelivr answers 200 with a failed-build stub, and still bundles it with mode: "cdn-build"', async () => {
     const url = `${npm}/pkg@1.2.3/+esm`;
     const reason = 'the file imports an unsupported Node.js built-in module "async_hooks"';
     const failure = `Failed to bundle using Rollup v4.68.6 and esbuild v0.28.2: ${reason}.`;
@@ -259,7 +264,7 @@ describe("jsDelivr provider-built imports", () => {
       logLevel: "silent",
       metafile: true,
       write: false,
-      plugins: [CDNImports(jsdelivr)],
+      plugins: [CDNImports({ ...jsdelivr, mode: "cdn-build" })],
     });
     expect(result.warnings).toHaveLength(1);
     const warning = result.warnings[0]?.text ?? "";

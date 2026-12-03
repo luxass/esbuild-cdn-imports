@@ -6,7 +6,7 @@ import { loadCdnModule } from "./cdn-module-loader";
 import { URL_RE } from "./import-specifier";
 import type { Options } from "./plugin-options";
 import { resolveCdnImportsOptions } from "./plugin-options";
-import { DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
+import { DISABLED_MODULE_CONTENTS, DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
 import { resolveSourceImport } from "./source-import-resolver";
 
 export type {
@@ -58,7 +58,7 @@ export function CDNImports(options?: Options): Plugin {
 
       // A module that a package's browser field maps to false is an empty CommonJS module.
       build.onLoad({ filter: /.*/, namespace: DISABLED_MODULE_NAMESPACE }, () => ({
-        contents: "module.exports = {};",
+        contents: DISABLED_MODULE_CONTENTS,
         loader: "js",
       }));
 

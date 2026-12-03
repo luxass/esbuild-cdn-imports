@@ -38,13 +38,7 @@ export const jsdelivrProvider: CdnProvider = {
   readBuiltPackageUrl: readJsdelivrBuiltPackageUrl,
   readModulePackage: readJsdelivrModulePackage,
 
-  readBuildFailureWarning(responseUrl, contents) {
-    const reason = readJsdelivrBuildFailure(responseUrl, contents);
-    // The stub throws when the bundle runs, so a build that succeeds must still say so.
-    return reason === undefined
-      ? undefined
-      : `jsDelivr could not build ${responseUrl.href} as an ES module: ${reason}. The bundle contains jsDelivr's error stub. Set mode: "published" for this package in the "packages" option, or use another CDN for it.`;
-  },
+  readBuildFailure: readJsdelivrBuildFailure,
 
   readRelativeImportBase: readJsdelivrRelativeImportBase,
 

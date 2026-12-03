@@ -1,5 +1,6 @@
 import type { CdnProvider } from "../cdn-provider";
 import { isCommonJsImport } from "../package-entries";
+import { readEsmShBuildFailure } from "./esm-sh-build-failure";
 import {
   buildEsmShPackageUrl,
   ESM_SH_BUILD_TARGETS,
@@ -29,4 +30,5 @@ export const esmShProvider: CdnProvider = {
   isBuiltModuleUrl: (url) => !url.searchParams.has("raw"),
   readBuiltPackageUrl: readEsmShBuiltPackageUrl,
   readModulePackage: readEsmShModulePackage,
+  readBuildFailure: readEsmShBuildFailure,
 };

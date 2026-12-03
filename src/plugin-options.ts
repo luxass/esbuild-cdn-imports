@@ -9,8 +9,10 @@ export type CdnName = "esm" | "jsdelivr" | "unpkg";
 /**
  * How a package is requested. `cdn-build` asks the CDN to bundle the package into an ES module.
  * `published` reads the files that the author published to npm. `auto` lets the CDN's rules
- * choose, and never selects a build for a Node build. A `require()` gets published files in
- * every mode, because a build is an ES module.
+ * choose, and never selects a build for a Node build. When the CDN cannot make a build that
+ * `auto` chose, the plugin loads the published files in its place and reports a warning; with
+ * `cdn-build` the failed build stays. A `require()` gets published files in every mode, because
+ * a build is an ES module.
  */
 export type PackageMode = "auto" | "cdn-build" | "published";
 
@@ -215,7 +217,10 @@ export interface Options {
   /**
    * How packages are requested. `"auto"` uses a CDN build where the CDN can make one that
    * matches the esbuild build, and published files otherwise: for a Node build, and on UNPKG.
-   * A `require()` gets published files in every mode. Example: `mode: "published"`.
+   * A `require()` gets published files in every mode. In `"auto"` mode, published files also
+   * replace a CDN build that the CDN cannot make, with a warning. `"cdn-build"` keeps such a
+   * failure: a load error, or jsDelivr's stub that throws when the bundle runs.
+   * Example: `mode: "published"`.
    * @default "auto"
    */
   mode?: PackageMode;

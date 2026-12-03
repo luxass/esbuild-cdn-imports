@@ -29,6 +29,22 @@ export interface ModuleUrlPackage {
   version: string;
 }
 
+/** The response to a module request as a provider reads it, to tell whether the CDN could not make a build. */
+export interface CdnBuildResponse {
+  /** The URL after redirects. */
+  responseUrl: URL;
+  /** The HTTP status. A 500 here is the last of three tries. */
+  status: number;
+  /** The body, also of a response that is not OK: a CDN writes the reason of a failed build there. */
+  contents: Uint8Array;
+}
+
+/** A build that the CDN could not make, as its response says. */
+export interface CdnBuildFailure {
+  /** The CDN's own words without a final period, such as `could not resolve build entry`; absent when the CDN gives none. */
+  reason?: string;
+}
+
 /** What the plugin must know about one CDN: when it builds a package, and how to write and read its URLs. */
 export interface CdnProvider {
   /** The `cdn` option value that selects this provider. */
@@ -60,8 +76,12 @@ export interface CdnProvider {
   readBuiltPackageUrl: (url: URL, specifier: string) => BuiltPackageUrl | undefined;
   /** Reads the package that any module URL of this CDN belongs to, a build or a published file, so that a report can name the importing package. */
   readModulePackage: (url: URL) => ModuleUrlPackage | undefined;
-  /** Returns a build warning when the response is a stub that the provider served, with HTTP 200, for a build it could not make. */
-  readBuildFailureWarning?: (responseUrl: URL, contents: Uint8Array) => string | undefined;
+  /**
+   * Reads whether a response says that the CDN could not make the build that the URL names: a
+   * status such as 500 or 404 for a build URL, or a stub that jsDelivr serves with status 200.
+   * `undefined` for any other response, also for a failed request of a published file.
+   */
+  readBuildFailure: (response: CdnBuildResponse) => CdnBuildFailure | undefined;
   /** Returns the URL that relative imports of a response resolve against, when it is not the response URL. */
   readRelativeImportBase?: (responseUrl: URL) => URL | undefined;
   /** Resolves a root-relative path from the provider's own pages, such as jsDelivr's `/npm/pkg@1.0.0/+esm`, in the user's files. */

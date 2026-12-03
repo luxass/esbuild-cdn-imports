@@ -83,10 +83,12 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
     style === "unpkg-esm" ||
     style === "esm-sh" ||
     (style === "jsdelivr-esm" && !graph.requireEntry);
-  // jsDelivr builds need the manifest only to turn a tag into an exact version.
+  // jsDelivr and esm.unpkg.com builds need the manifest only to turn a tag into an exact version.
   const readsManifest = providerBuilt
-    ? style === "jsdelivr-esm" && !/^\d+\.\d+\.\d+/u.test(graph.version)
+    ? (style === "jsdelivr-esm" || style === "unpkg-esm") && !/^\d+\.\d+\.\d+/u.test(graph.version)
     : true;
+  // esm.unpkg.com builds packages; their manifests come from unpkg.com.
+  const manifestBase = style === "unpkg-esm" ? "https://unpkg.com" : provider.base;
   const providerSuffix =
     { "unpkg-esm": "?target=es2022", "jsdelivr-esm": "/+esm" }[style as string] ?? "";
   // The manifest of a tag reports this version, and the provider URL then uses it.
@@ -115,7 +117,7 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const routes: Route[] = [];
   if (readsManifest) {
     routes.push(
-      cdnManifest(`${root}/package.json`, {
+      cdnManifest(`${manifestBase}/${name}@${graph.version}/package.json`, {
         name,
         ...(pinnedVersion ? { version: pinnedVersion } : {}),
         exports: {

@@ -4,7 +4,7 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
-import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
+import { isExternalImport, isRuntimeSchemeImport, URL_RE } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
@@ -15,13 +15,18 @@ import {
   resolvePublishedModuleUrl,
 } from "./published-package-resolver";
 
-/** Uses a URL from a provider's build as written, except that a `versions` pin replaces its version. */
+/** Uses a URL from a provider's build as the plugin itself would request that package: canonical form, pinned version. */
 async function resolveProviderEmittedUrl(
   context: CdnImportsContext,
-  url: URL,
+  emittedUrl: URL,
+  specifier: string,
 ): Promise<OnResolveResult> {
   const { resolvedOptions, packageManifestStore } = context;
-  const provider = findCdnProviderByUrl(url);
+  const provider = findCdnProviderByUrl(emittedUrl);
+  const canonical =
+    provider?.canonicalizeBuiltPackageUrl?.(context, emittedUrl, specifier) ?? emittedUrl;
+  if (!(canonical instanceof URL)) return { external: true, path: canonical.externalSpecifier };
+  const url = canonical;
   const named = provider?.readBuiltPackageUrl(url);
   const pin = named && resolvedOptions.versions[named.name];
   if (!named || !pin || pin === named.requested)
@@ -60,14 +65,17 @@ export async function resolveCdnModuleImport(
   }
 
   const parent = args.pluginData as CdnModuleData | undefined;
-  if (isCdnUrlPath(args.path)) {
+  // esm.unpkg.com builds import absolute URLs; esm.sh and jsDelivr builds import root-relative paths.
+  const absolute = URL_RE.test(args.path);
+  if (absolute || isCdnUrlPath(args.path)) {
     const importerUrl = parent?.responseUrl ?? args.importer;
-    const url = resolveCdnUrlPath(args.path, importerUrl);
+    const url = absolute ? new URL(args.path) : resolveCdnUrlPath(args.path, importerUrl);
     // A provider's build names final URLs. Only published source omits extensions.
     const importer = new URL(importerUrl);
     if (findCdnProviderByUrl(importer)?.isBuiltModuleUrl(importer)) {
-      return resolveProviderEmittedUrl(context, url);
+      return resolveProviderEmittedUrl(context, url, args.path);
     }
+    if (absolute) return { path: url.href, namespace: "cdn-imports" };
     return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));
   }
 

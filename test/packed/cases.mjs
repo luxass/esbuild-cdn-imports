@@ -6,6 +6,7 @@ import { exportCases } from "./export-cases.mjs";
 import { identityCases } from "./identity-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
+import { unpkgEsmCases } from "./unpkg-esm-cases.mjs";
 
 export const providers = {
   esm: { cdn: "esm" },
@@ -13,6 +14,7 @@ export const providers = {
   "jsdelivr-raw": { cdn: "jsdelivr", useJsdelivrEsm: false },
   "unpkg-raw": { cdn: "unpkg" },
   "unpkg-provider": { cdnOptions: { cdn: "unpkg" } },
+  "unpkg-esm": { cdnOptions: { cdn: "unpkg", esm: true } },
 };
 
 export const cases = [
@@ -24,4 +26,5 @@ export const cases = [
   ...assetCases,
   ...agentsCases,
   ...identityCases,
+  ...unpkgEsmCases,
 ];

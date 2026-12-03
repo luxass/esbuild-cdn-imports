@@ -47,7 +47,7 @@ await build({
 
 The plugin turns `import "preact"` into a URL in one of two ways. Which one applies depends on whether the CDN builds the package or serves its published files.
 
-**The CDN builds the package.** This is the default on esm.sh, and for `import` on jsDelivr (`useJsdelivrEsm`, on by default). The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN chooses the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On jsDelivr, a tag or range such as `latest` or `^10` is first pinned to the exact version in `package.json`, because jsDelivr builds import exact versions.
+**The CDN builds the package.** This is the default on esm.sh, and for `import` on jsDelivr (`useJsdelivrEsm`, on by default). UNPKG builds on esm.unpkg.com when you set `cdnOptions: { cdn: "unpkg", esm: true }`. The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN chooses the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On jsDelivr and esm.unpkg.com, a tag or range such as `latest` or `^10` is first pinned to the exact version in `package.json`, because their builds import exact versions. esm.unpkg.com caches a build by its path and ignores the options of later requests. A cached build can import a package without your query, at another version than `deps` names, or by URL although `external` lists it. The plugin requests each package that a build imports with your `cdnOptions`, so that those imports and your own name the same module. It cannot change the cached build itself: `dev: true` may still return a production build.
 
 A `versions` pin also applies inside a CDN build. A library's build may import `react@>=18` or an older exact version, which would add a second React next to the one your code imports. The plugin rewrites such a package URL to the pinned version, so pin every package that must exist once. It leaves the URL alone, and reports a warning, when the build asks for another major version than the pin.
 
@@ -118,8 +118,6 @@ CDNImports({
 | `cdnOptions.deps` (esm.sh) or `cdnOptions.esm.deps` (esm.unpkg.com)         | Set versions for dependencies within the provider's transform.                                                                                 |
 
 For UNPKG, use `{ cdn: "unpkg", conditions: ["browser"] }` to request published files with a custom export condition. Set `esm: { target: "node" }` to request a transform from `esm.unpkg.com`. Raw mode is separate from build options. jsDelivr uses `useJsdelivrEsm` instead of transform query parameters.
-
-The `esm.unpkg.com` live test is opt-in. If your proxy permits that host, run `env TEST_ESM_UNPKG=1 pnpm exec vitest run test/unpkg/request-options.test.ts`. The offline suite checks its request URL without needing access to that host.
 
 ## Development and releases
 

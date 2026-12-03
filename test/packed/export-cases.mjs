@@ -50,7 +50,6 @@ function picocolorsSource(specifier = "picocolors") {
 }
 
 function rawExportCases(provider, baseUrl) {
-  const isJsdelivr = provider === "jsdelivr-raw";
   return [
     {
       id: "react-browser",
@@ -98,7 +97,6 @@ function rawExportCases(provider, baseUrl) {
       expected: { namespace: "probe:dummy", hasBrowserFormatter: true },
       inputs: [/\/debug@4\.4\.0\/src\/browser\.js$/u],
       excludedInputs: [/\/debug@4\.4\.0\/src\/node\.js$/u],
-      ...(isJsdelivr ? { issue: "Raw jsDelivr returns 404 for ms@2.1.3/index." } : {}),
     },
     {
       id: "inspect-browser",
@@ -108,9 +106,6 @@ function rawExportCases(provider, baseUrl) {
       inputs: [inspectEntry],
       excludedInputs: [inspectNodeHelper],
       externalImports: [],
-      issue: isJsdelivr
-        ? "The false browser remap is ignored; jsDelivr returns 404 for ./util.inspect."
-        : "The false browser remap is ignored; UNPKG includes ./util.inspect and leaves util external.",
     },
     {
       id: "inspect-node",
@@ -121,7 +116,6 @@ function rawExportCases(provider, baseUrl) {
       expected: "node-custom",
       inputs: [inspectEntry, inspectNodeHelper],
       externalImports: ["util"],
-      ...(isJsdelivr ? { issue: "Raw jsDelivr returns 404 for ./util.inspect." } : {}),
     },
     {
       id: "colors-browser",
@@ -130,7 +124,6 @@ function rawExportCases(provider, baseUrl) {
       expected: "probe",
       inputs: [picocolorsBrowserEntry],
       excludedInputs: [picocolorsNodeEntry],
-      issue: "The browser object remap is ignored; the Node entry needs process.",
     },
     {
       id: "colors-node",

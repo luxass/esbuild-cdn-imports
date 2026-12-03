@@ -1,6 +1,21 @@
 const EXACT_NPM_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+const NPM_ALIAS_RANGE = /^npm:((?:@[^/@]+\/)?[^/@]+)(?:@(.+))?$/u;
 
 /** Tests for one published version, as opposed to a tag such as `latest` or a range such as `^1.2.0`. */
 export function isExactNpmVersion(version: string): boolean {
   return EXACT_NPM_VERSION.test(version);
+}
+
+/** Turns a `package.json` dependency range into the package and version to request from a CDN. */
+export function readDependencyRequest(
+  name: string,
+  range: string,
+): { name: string; version: string } {
+  const alias = NPM_ALIAS_RANGE.exec(range);
+  if (alias?.[1]) return readDependencyRequest(alias[1], alias[2] ?? "latest");
+  const version = range.trim();
+  // Workspace, file, git, and URL ranges name sources that a CDN cannot serve.
+  if (version === "" || version === "*" || /[:/]/u.test(version))
+    return { name, version: "latest" };
+  return { name, version };
 }

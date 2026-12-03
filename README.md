@@ -53,7 +53,22 @@ In this mode the CDN decides which export conditions apply. esbuild's `platform`
 
 If jsDelivr cannot build a package, it answers with a stub that throws when the bundle runs. The build reports a warning that names the module and jsDelivr's reason.
 
-**The CDN serves published files.** This applies to UNPKG, to jsDelivr with `useJsdelivrEsm: false`, and to `require()` on jsDelivr. The plugin reads `package.json` and selects the entry from `exports`, `browser`, `module`, or `main`, using esbuild's `platform` and `conditions`.
+**The CDN serves published files.** This applies to UNPKG, to jsDelivr with `useJsdelivrEsm: false`, and to `require()` on jsDelivr. The plugin resolves the package the way npm and a bundler do:
+
+1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. It reads `package.json` for that version and uses the exact version it reports in every file URL. Two ranges that resolve to one version share one module.
+2. It selects the entry from `exports`, or from `browser`, `module`, and `main`, using esbuild's `platform` and `conditions`. A package with no entry field loads `index.js`.
+3. On the browser platform it applies the `browser` field object. A file or module mapped to another file is replaced. One mapped to `false` becomes an empty module.
+4. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it sends `HEAD` requests for the `.js`, `.json`, and `index` forms on the same host and uses the first that exists.
+
+An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
+
+esbuild cannot turn a `require()` of a Node builtin into an `import` in ESM output, so a Node bundle of CommonJS packages in `format: "esm"` fails at run time with `Dynamic require of "tty" is not supported`. This happens without the plugin too. Use `format: "cjs"`, or add a `createRequire` banner:
+
+```js
+banner: {
+  js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);';
+}
+```
 
 **Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL.
 

@@ -28,4 +28,6 @@ Runtime probes use dummy values. Bubblewrap runs Node in a separate network and 
 | Explicit remote assets                   | JSON, TS, TSX, `.mjs`, `.cjs`, CSS, WASM   | Inspect loaders, generated code, and asset bytes. Compare esbuild's extension map with the plugin's explicit loader.                              |
 | Provider transform and raw path failures | Agents, MCP SDK, OpenTelemetry             | Use small probes alongside the original full Agents fixtures.                                                                                     |
 
+A case with `esbuildLimitation` reports `known-limitation` when the bundle fails with that exact esbuild error, and fails if the error changes or goes away. Each one has a control case next to it that shows the documented fix.
+
 A case passes only if its checks pass. An expected export denial must match the specific error, not just any build failure. A known issue note does not turn a failure into a pass or skip the case. The command runs all selected cases before exiting nonzero on any failure. This matrix is opt-in and does not add a required live CI check.

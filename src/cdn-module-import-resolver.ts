@@ -6,49 +6,26 @@ import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { isExternalImport, isRuntimeSchemeImport, URL_RE } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
+import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
-import { pinSatisfiesRequest } from "./package-versions";
 import {
   isBrowserBuild,
   resolveDisabledModule,
   resolvePublishedModuleUrl,
 } from "./published-package-resolver";
 
-/** Uses a URL from a provider's build as the plugin itself would request that package: canonical form, pinned version. */
-async function resolveProviderEmittedUrl(
+/** Resolves a URL that a provider's build names: a package by that package's own plan, anything else as written. */
+function resolveBuiltModuleUrlImport(
   context: CdnImportsContext,
-  emittedUrl: URL,
+  url: URL,
   specifier: string,
-): Promise<OnResolveResult> {
-  const { resolvedOptions, packageManifestStore } = context;
-  const provider = findCdnProviderByUrl(emittedUrl);
-  const canonical =
-    provider?.canonicalizeBuiltPackageUrl?.(context, emittedUrl, specifier) ?? emittedUrl;
-  if (!(canonical instanceof URL)) return { external: true, path: canonical.externalSpecifier };
-  const url = canonical;
-  const named = provider?.readBuiltPackageUrl(url);
-  const pin = named && resolvedOptions.versions[named.name];
-  if (!named || !pin || pin === named.requested)
-    return { path: url.href, namespace: "cdn-imports" };
-
-  // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
-  // React). The user's pin must win there too, or the bundle gets a second copy. Where builds
-  // name exact versions, a range pin is resolved as it was for the app's own import.
-  const pinned = provider?.buildsNameExactVersions
-    ? await packageManifestStore.resolveExactVersion(named.name, pin)
-    : pin;
-  if (pinned === named.requested) return { path: url.href, namespace: "cdn-imports" };
-  if (pinSatisfiesRequest(pinned, named.requested)) {
-    return { path: named.withVersion(pinned).href, namespace: "cdn-imports" };
-  }
-  return {
-    path: url.href,
-    namespace: "cdn-imports",
-    warnings: context.warnOnce(
-      `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${named.requested}. The bundle contains that version as well.`,
-    ),
-  };
+  kind: OnResolveArgs["kind"],
+): OnResolveResult | Promise<OnResolveResult> {
+  const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, specifier);
+  // A build output path, a published file, or a runtime substitute is a final URL.
+  if (!named) return { path: url.href, namespace: "cdn-imports" };
+  return resolveBuiltPackageUrlImport(context, named, kind);
 }
 
 /** Resolves an import found inside a downloaded module against that module's URL or package. */
@@ -73,7 +50,12 @@ export async function resolveCdnModuleImport(
     // A provider's build names final URLs. Only published source omits extensions.
     const importer = new URL(importerUrl);
     if (findCdnProviderByUrl(importer)?.isBuiltModuleUrl(importer)) {
-      return resolveProviderEmittedUrl(context, url, args.path);
+      // A relative path names a file of the same build. A root-relative path or an absolute
+      // URL may name another package, which is requested like a bare import of it.
+      const namesBuildFile = !absolute && !args.path.startsWith("/");
+      return namesBuildFile
+        ? { path: url.href, namespace: "cdn-imports" }
+        : resolveBuiltModuleUrlImport(context, url, args.path, args.kind);
     }
     if (absolute) return { path: url.href, namespace: "cdn-imports" };
     return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));

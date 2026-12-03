@@ -9,11 +9,19 @@ import { npmPackageCases } from "./npm-package-cases";
 interface ProviderFixture {
   base: string;
   options: Options;
+  /** The query that marks a published file on this provider; esm.sh needs `?raw=true`. */
+  publishedFileQuery?: string;
   /**
-   * Import kinds that the provider builds itself. For those the plugin requests the
-   * provider's package URL and leaves the entry choice to the provider.
+   * Set when the provider builds the import cases itself. For those the plugin requests the
+   * provider's package URL and leaves the entry choice to the provider. The require cases
+   * always load published files: no provider has a build for require().
    */
-  providerBuilds?: { kinds: "all" | "import"; suffix: string; pinsExactVersion: boolean };
+  providerBuilds?: {
+    suffix: string;
+    pinsExactVersion: boolean;
+    /** The query that the build URL gets in a browser build, which the import cases use. */
+    browserPlatformQuery?: string;
+  };
 }
 
 /** Runs the same import/require export graph against one provider's exact request paths. */
@@ -29,11 +37,9 @@ export function describePackageExports(
       const entry = kind === "require" ? "dist/node.cjs" : "dist/module.mjs";
       const value = `${marker}:${kind}`;
       const { providerBuilds } = fixture;
-      const providerSelectsEntry =
-        providerBuilds !== undefined && (providerBuilds.kinds === "all" || kind === "import");
-      // A provider build is always an ES module, even when the bundle reaches it with require().
+      const providerSelectsEntry = providerBuilds !== undefined && kind === "import";
       const body =
-        kind === "require" && !providerSelectsEntry
+        kind === "require"
           ? `module.exports = { value: ${JSON.stringify(value)} };`
           : `export const value = ${JSON.stringify(value)};`;
       // jsDelivr needs the manifest only to turn a tag into an exact version.
@@ -52,10 +58,11 @@ export function describePackageExports(
       let url: string;
       if (providerSelectsEntry) {
         const builtRoot = pinsFromManifest ? `${fixture.base}/${name}@4.5.6` : root;
-        url = `${builtRoot}${subpath}${providerBuilds.suffix}`;
+        const query = providerBuilds.browserPlatformQuery ?? "";
+        url = `${builtRoot}${subpath}${providerBuilds.suffix}${query}`;
         serve([...(pinsFromManifest ? [manifest] : []), cdnBody(url, body)]);
       } else {
-        url = `${root}/${entry}`;
+        url = `${root}/${entry}${fixture.publishedFileQuery ?? ""}`;
         serve([manifest, cdnBody(url, body)]);
       }
       const source =

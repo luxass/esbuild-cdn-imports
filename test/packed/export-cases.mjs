@@ -160,23 +160,4 @@ function rawExportCases(provider, baseUrl) {
 export const exportCases = [
   ...rawExportCases("jsdelivr-raw", "https://cdn.jsdelivr.net/npm/"),
   ...rawExportCases("unpkg-raw", "https://unpkg.com/"),
-  {
-    id: "unpkg-provider-react-browser",
-    provider: "unpkg-provider",
-    source: reactServerSource(),
-    versions: reactVersions,
-    // The CDN condition selects the browser renderer even when esbuild targets Node.
-    platform: "node",
-    format: "cjs",
-    buildOptions: reactProduction,
-    pluginOptions: { cdnOptions: { cdn: "unpkg", conditions: ["browser"] } },
-    expected: reactBrowserResult,
-    requiredRequests: [/\/react-dom@19\.1\.0\/server\?conditions=browser$/u],
-    inputs: [
-      /\/react-dom@19\.1\.0\/server\.browser\.js(?:\?conditions=browser)?$/u,
-      /\/react-dom@19\.1\.0\/cjs\/react-dom-server\.browser\.production\.js$/u,
-    ],
-    excludedInputs: [reactNodeEntry, reactEdgeEntry],
-    externalImports: [],
-  },
 ];

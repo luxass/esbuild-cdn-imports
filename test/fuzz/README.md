@@ -1,10 +1,10 @@
 # Provider fuzz tests
 
-`pnpm test:fuzz` runs 500 generated graphs and 400 query cases. The graph modes are esm.sh, jsDelivr raw, jsDelivr `+esm`, raw UNPKG, and esm.unpkg.com. The query modes cover transformed and raw requests for esm.sh and UNPKG. Each case runs through esbuild and the plugin. MSW checks every request. It makes no live CDN requests.
+`pnpm test:fuzz` runs 700 generated graphs and 400 query cases. The graph modes are esm.sh auto mode, esm.sh builds, jsDelivr published files, jsDelivr `+esm`, jsDelivr auto mode, UNPKG published files, and esm.unpkg.com. A graph that the app loads with `require()` uses published files in every mode. On esm.sh those files need the `?raw` mark on every request. The query modes cover CDN builds and published files for esm.sh and UNPKG. Each case runs through esbuild and the plugin. MSW checks every request. It makes no live CDN requests.
 
 The graph generator varies exports, package identifiers, versions, redirects, module formats, dependency cycles, and query strings. The test runs each bundle and checks that every reachable module contributes exactly once. An unmatched request, unused route, or unresolved output import also fails the test.
 
-The query generator varies aliases, dependency overrides, external lists, targets, conditions, and raw mode. It checks that the options affect the package request but do not change URLs returned by the provider.
+The query generator varies aliases, dependency overrides, external lists, targets, conditions, and the mode. It checks that the `build` options affect the request for a CDN build but do not change URLs returned by the provider. It also checks that they do not reach a request for a published file.
 
 For a longer run, set the number of cases per mode:
 

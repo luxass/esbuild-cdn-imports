@@ -26,7 +26,8 @@
     "url": "git+https://github.com/luxass/esbuild-cdn-imports.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "MIGRATION.md"
   ],
   "type": "module",
   "main": "./dist/index.cjs",

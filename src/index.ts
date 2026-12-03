@@ -9,10 +9,15 @@ import { resolveCdnImportsOptions } from "./plugin-options";
 import { DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
 import { resolveSourceImport } from "./source-import-resolver";
 
-export type { Options } from "./plugin-options";
-export type { CdnRequestOptions } from "./cdn-request-options";
+export type {
+  CdnBuildOptions,
+  CdnName,
+  Options,
+  PackageMode,
+  PackageSettings,
+} from "./plugin-options";
 
-/** Creates the esbuild plugin; throws here when `cdnOptions` names a different CDN than `cdn`. */
+/** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {
   const resolvedOptions = resolveCdnImportsOptions(options);
 
@@ -27,7 +32,7 @@ export function CDNImports(options?: Options): Plugin {
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
       build.onResolve({ filter: URL_RE }, (args) =>
         args.namespace === "cdn-imports"
-          ? // A URL inside a provider's build may name a package that the user pinned.
+          ? // A URL inside a provider's build may name a package, which has its own plan.
             resolveCdnModuleImport(context, args)
           : {
               // Normalised, so that this ID equals the one a relative import of the same file gets.

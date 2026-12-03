@@ -310,68 +310,70 @@ describe("browser map values that name another package", () => {
   });
 });
 
-describe("provider-selected UNPKG", () => {
-  const selected: Options = { cdnOptions: { cdn: "unpkg" } };
-  const latestDep = (fields: Record<string, unknown> = {}) =>
+// Version 3 removed the mode in which UNPKG selected the file by redirect. These cases cover the
+// same ground with `mode: "published"`, in which the plugin selects the file from the manifest.
+describe('UNPKG with mode: "published"', () => {
+  const published: Options = { cdn: "unpkg", mode: "published" };
+  const latestDep = (fields: Record<string, unknown> = { main: "./index.js" }) =>
     movingManifest(unpkgBase, "dep", "latest", "1.4.0", fields);
 
   it.each([
-    { options: selected, url: `${unpkgBase}/dep@1.4.0` },
-    {
-      options: { cdnOptions: { cdn: "unpkg", conditions: ["custom"] } },
-      url: `${unpkgBase}/dep@1.4.0?conditions=custom`,
-    },
-  ] satisfies { options: Options; url: string }[])(
-    "requests $url when the manifest for dep@latest reports 1.4.0",
-    async ({ options, url }) => {
-      serve([latestDep(), cdnBody(url, leaf("import", 42))]);
-      const result = await buildCdnCase(entrySource("import", "dep"), options);
+    { conditions: undefined, file: "default.js" },
+    { conditions: ["custom"], file: "custom.js" },
+  ])(
+    "requests $file of dep@1.4.0 for esbuild conditions $conditions, and sends no query",
+    async ({ conditions, file }) => {
+      const url = `${unpkgBase}/dep@1.4.0/${file}`;
+      serve([
+        latestDep({ exports: { custom: "./custom.js", default: "./default.js" } }),
+        cdnBody(url, leaf("import", 42)),
+      ]);
+      const result = await buildCdnCase(entrySource("import", "dep"), published, { conditions });
       expect(valueOf(result)).toBe(42);
       expectCdnInputs(result, [url]);
     },
   );
 
   it("shares one module between dep@latest in the entry and dep@^1.0.0 inside a package", async () => {
-    const dep = `${unpkgBase}/dep@1.4.0`;
-    const importer = `${unpkgBase}/a@1.0.0`;
+    const dep = `${unpkgBase}/dep@1.4.0/index.js`;
+    const importer = `${unpkgBase}/a@1.0.0/index.js`;
     serve([
       latestDep(),
       movingManifest(unpkgBase, "dep", "^1.0.0", "1.4.0"),
       cdnBody(dep, "export const token = {};"),
-      cdnManifest(`${importer}/package.json`, {
+      cdnManifest(`${unpkgBase}/a@1.0.0/package.json`, {
         name: "a",
         version: "1.0.0",
+        main: "./index.js",
         dependencies: { dep: "^1.0.0" },
       }),
       cdnBody(importer, 'export { token } from "dep";'),
     ]);
-    const result = await buildCdnCase(sameToken("dep", "a@1.0.0"), selected);
+    const result = await buildCdnCase(sameToken("dep", "a@1.0.0"), published);
     expect(valueOf(result)).toBe(true);
     expectCdnInputs(result, [dep, importer]);
   });
 
-  it("applies the package's browser map to the files that UNPKG selects", async () => {
+  it("applies the package's browser map to the files of the package", async () => {
     const dep = `${unpkgBase}/dep@1.4.0`;
     serve([
       latestDep({ main: "./index.js", browser: { "./lib/node.js": "./lib/browser.js" } }),
-      // UNPKG answers a package URL with a redirect to the entry file.
-      { url: dep, response: () => HttpResponse.redirect(`${dep}/index.js`, 302) },
       cdnBody(`${dep}/index.js`, forward("require", "./lib/node.js")),
       cdnBody(`${dep}/lib/browser.js`, leaf("require", "browser")),
     ]);
-    const result = await buildCdnCase(entrySource("require", "dep"), selected);
+    const result = await buildCdnCase(entrySource("require", "dep"), published);
     expect(valueOf(result)).toBe("browser");
-    expectCdnInputs(result, [dep, `${dep}/lib/browser.js`]);
+    expectCdnInputs(result, [`${dep}/index.js`, `${dep}/lib/browser.js`]);
   });
 
-  it("resolves a #name import in a file that UNPKG selects", async () => {
+  it("resolves a #name import in a file of the package", async () => {
     const dep = `${unpkgBase}/dep@1.4.0`;
     serve([
       latestDep({ imports: { "#impl": "./src/impl.js" } }),
       cdnBody(`${dep}/index.js`, forward("import", "#impl")),
       cdnBody(`${dep}/src/impl.js`, leaf("import", 42)),
     ]);
-    const result = await buildCdnCase(entrySource("import", "dep/index.js"), selected);
+    const result = await buildCdnCase(entrySource("import", "dep/index.js"), published);
     expect(valueOf(result)).toBe(42);
     expectCdnInputs(result, [`${dep}/index.js`, `${dep}/src/impl.js`]);
   });
@@ -379,16 +381,16 @@ describe("provider-selected UNPKG", () => {
   it("keeps the requested version in the URL when the manifest reports no version", async () => {
     const moving = `${unpkgBase}/dep@latest`;
     serve([
-      cdnManifest(`${moving}/package.json`, { name: "dep" }),
-      cdnBody(moving, leaf("import", 42)),
+      cdnManifest(`${moving}/package.json`, { name: "dep", main: "./index.js" }),
+      cdnBody(`${moving}/index.js`, leaf("import", 42)),
     ]);
-    const result = await buildCdnCase(entrySource("import", "dep"), selected);
+    const result = await buildCdnCase(entrySource("import", "dep"), published);
     expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [moving]);
+    expectCdnInputs(result, [`${moving}/index.js`]);
   });
 });
 
-describe("non-JavaScript subpaths on jsDelivr with useJsdelivrEsm on", () => {
+describe("non-JavaScript subpaths on jsDelivr in auto mode", () => {
   const jsdelivr: Options = { cdn: "jsdelivr" };
   const exact = `${jsdelivrBase}/pkg@1.2.3`;
   const stylesheet = ".fixture { color: red; }";
@@ -489,8 +491,9 @@ describe("a relative import that leaves the package root", () => {
 describe("module IDs are normalised URLs", () => {
   it("shares one esm.sh module between an app import of dep@^1 and a provider import of /dep@^1", async () => {
     // `new URL` encodes "^" the way the response URL of the request does.
-    const dep = new URL(`${esmBase}/dep@^1`).href;
-    const library = `${esmBase}/library@1.0.0`;
+    // Every esm.sh build URL names a target; es2022 is the default for a browser build.
+    const dep = new URL(`${esmBase}/dep@^1?target=es2022`).href;
+    const library = `${esmBase}/library@1.0.0?target=es2022`;
     serve([
       cdnBody(dep, "export const token = {};"),
       cdnBody(library, 'export { token } from "/dep@^1";'),
@@ -654,7 +657,7 @@ describe("packages named like Object.prototype members", () => {
       provider: "esm.sh",
       options: { cdn: "esm" },
       routes: [],
-      file: `${esmBase}/constructor@latest`,
+      file: `${esmBase}/constructor@latest?target=es2022`,
     },
   ] satisfies { provider: string; options: Options; routes: Route[]; file: string }[])(
     "resolves an import of constructor as a package at latest on $provider",

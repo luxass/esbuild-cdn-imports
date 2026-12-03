@@ -2,7 +2,7 @@ import type { Arbitrary } from "fast-check";
 import fc from "fast-check";
 import { expect, it } from "vitest";
 
-import type { CdnRequestOptions } from "../../src/index";
+import type { CdnBuildOptions, Options } from "../../src/index";
 import { buildCdnCase, readCdnCaseValue } from "../offline/build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "../offline/cdn-http";
 import { readCdnFuzzSettings } from "./fuzz-settings";
@@ -20,7 +20,7 @@ const settings = fc.record({
 });
 type QueryCase = typeof settings extends Arbitrary<infer Value> ? Value : never;
 
-type Mode = "esm" | "esm-raw" | "unpkg-raw" | "unpkg-esm";
+type Mode = "esm" | "esm-published" | "unpkg-published" | "unpkg-esm";
 
 function putList(url: URL, key: string, values: readonly string[]) {
   if (values.length > 0) url.searchParams.set(key, values.join(","));
@@ -34,7 +34,7 @@ function materializeQueryOptions(mode: Mode, input: QueryCase) {
   const deps = input.dependencies.map((id) => `@fixture/dep-${id}@${id + 1}.2.0`);
   const conditions = input.extraCondition ? ["browser", `fixture-${input.id}`] : ["browser"];
   const aliases = input.alias ? { "@fixture/source": "@fixture/target" } : undefined;
-  const external =
+  const external: CdnBuildOptions["external"] =
     input.external === "all"
       ? true
       : input.external === "some"
@@ -42,17 +42,25 @@ function materializeQueryOptions(mode: Mode, input: QueryCase) {
         : undefined;
 
   const esm = mode.startsWith("esm");
-  const raw = mode.endsWith("raw");
-  const base = esm ? "https://esm.sh" : raw ? "https://unpkg.com" : "https://esm.unpkg.com";
+  const published = mode.endsWith("published");
+  const base = esm ? "https://esm.sh" : published ? "https://unpkg.com" : "https://esm.unpkg.com";
   const star = mode === "esm" && external === true ? "*" : "";
-  const url = new URL(`${base}/${star}${suffix}/feature`);
-  let cdnOptions: CdnRequestOptions;
-  if (mode === "esm-raw") {
-    cdnOptions = { cdn: "esm", raw: true };
-    url.searchParams.set("raw", "true");
-  } else if (mode === "unpkg-raw") {
-    cdnOptions = { cdn: "unpkg", conditions };
-    putList(url, "conditions", conditions);
+  // A published file is named in full, so that no probe request is needed.
+  const url = new URL(`${base}/${star}${suffix}/feature${published ? ".mjs" : ""}`);
+  const build: CdnBuildOptions = {
+    deps,
+    alias: aliases,
+    external,
+    target: input.target,
+    conditions,
+    dev: input.development,
+    bundle: esm && input.noBundle ? "no-bundle" : undefined,
+  };
+  let pluginOptions: Options;
+  if (published) {
+    // The build settings must not reach a published file. esm.sh needs its ?raw mark.
+    pluginOptions = { cdn: esm ? "esm" : "unpkg", mode: "published", build };
+    if (esm) url.searchParams.set("raw", "true");
   } else {
     putList(url, "deps", deps);
     if (input.alias) url.searchParams.set("alias", "@fixture/source:@fixture/target");
@@ -63,34 +71,26 @@ function materializeQueryOptions(mode: Mode, input: QueryCase) {
     if (Array.isArray(external)) putList(url, "external", external);
     if (!esm && external === true) url.searchParams.set("external", "*");
     if (!esm) url.searchParams.sort();
-    cdnOptions = esm
-      ? {
-          cdn: "esm",
-          deps,
-          alias: aliases,
-          external,
-          esbuild: { target: input.target, conditions },
-          dev: input.development,
-          bundle: input.noBundle ? "no-bundle" : undefined,
-        }
-      : {
-          cdn: "unpkg",
-          conditions,
-          esm: { target: input.target, deps, alias: aliases, external, dev: input.development },
-        };
+    pluginOptions = { cdn: esm ? "esm" : "unpkg", mode: "cdn-build", build };
   }
   const child = new URL("./returned.mjs?provider=wire", url);
+  // esm.sh serves a published file only with ?raw, also for a relative import of one.
+  if (published && esm) child.searchParams.set("raw", "true");
   const routes = [
     cdnBody(url.href, 'export { actual } from "./returned.mjs?provider=wire";'),
     cdnBody(child.href, `export const actual = ${input.id};`),
   ];
-  if (raw) routes.push(cdnManifest(`${base}/${suffix}/package.json`, { name }));
-  return { routes, specifier, options: { cdnOptions, versions: { [name]: version } } };
+  if (published) routes.push(cdnManifest(`${base}/${suffix}/package.json`, { name, version }));
+  return {
+    routes,
+    specifier: published ? `${specifier}.mjs` : specifier,
+    options: { ...pluginOptions, versions: { [name]: version } },
+  };
 }
 
 const serve = useCdnHttp();
 
-it.each(["esm", "esm-raw", "unpkg-raw", "unpkg-esm"] as const)(
+it.each(["esm", "esm-published", "unpkg-published", "unpkg-esm"] as const)(
   "%s sends generated query settings only on the package request",
   { timeout: 180_000 },
   async (mode) => {

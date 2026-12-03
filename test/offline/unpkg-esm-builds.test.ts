@@ -1,7 +1,7 @@
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import type { Options } from "../../src/index";
+import type { CdnBuildOptions, Options } from "../../src/index";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -12,8 +12,8 @@ const serve = useCdnHttp();
 const esm = "https://esm.unpkg.com";
 const unpkg = "https://unpkg.com";
 
-function unpkgEsm(esmOptions: true | Record<string, unknown>, versions: Record<string, string>) {
-  return { versions, cdnOptions: { cdn: "unpkg", esm: esmOptions } } as Options;
+function unpkgEsm(build: true | CdnBuildOptions, versions: Record<string, string>): Options {
+  return { versions, cdn: "unpkg", mode: "cdn-build", build: build === true ? undefined : build };
 }
 
 function cdnInputs(result: Awaited<ReturnType<typeof buildCdnCase>>) {
@@ -74,7 +74,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
     },
   );
 
-  it.each([
+  it.each<{ option: CdnBuildOptions; query: string }>([
     { option: { target: "es2020" }, query: "?target=es2020" },
     { option: { target: "node" }, query: "?target=node" },
     { option: { dev: true }, query: "?dev=" },
@@ -96,10 +96,10 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
       cdnBody(`${esm}/preact@10.26.9?conditions=browser`, core),
       cdnBody(`${esm}/preact@10.26.9/hooks?conditions=browser`, hooks(`${esm}/preact@10.26.9`)),
     ]);
-    const result = await buildCdnCase(appSource, {
-      versions: { preact: "10.26.9" },
-      cdnOptions: { cdn: "unpkg", conditions: ["browser"], esm: true },
-    });
+    const result = await buildCdnCase(
+      appSource,
+      unpkgEsm({ conditions: ["browser"] }, { preact: "10.26.9" }),
+    );
     expect(valueOf(result)).toBe(42);
   });
 
@@ -130,6 +130,46 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining("Could not read the exact version of preact@latest from UNPKG"),
     ]);
+  });
+});
+
+describe("require() while the mode asks for an esm.unpkg.com build", () => {
+  it("loads the published files from unpkg.com, so the value is the function itself", async () => {
+    // A build is an ES module: require() of it gives a namespace, not the function.
+    serve([
+      cdnManifest(`${unpkg}/pkg@1.0.0/package.json`, {
+        name: "pkg",
+        version: "1.0.0",
+        main: "./index.js",
+      }),
+      cdnBody(`${unpkg}/pkg@1.0.0/index.js`, "module.exports = function answer() { return 42; };"),
+    ]);
+    const result = await buildCdnCase(
+      `const pkg = require("pkg");
+       export const actual = [typeof pkg, pkg()];`,
+      unpkgEsm(true, { pkg: "1.0.0" }),
+    );
+    expect(valueOf(result)).toEqual(["function", 42]);
+    expect(cdnInputs(result)).toEqual([`${unpkg}/pkg@1.0.0/index.js`]);
+  });
+
+  it("still requests the build for an import in the same bundle", async () => {
+    serve([
+      cdnBody(`${esm}/dep@2.0.0`, "export const actual = 42;"),
+      cdnManifest(`${unpkg}/pkg@1.0.0/package.json`, {
+        name: "pkg",
+        version: "1.0.0",
+        main: "./index.js",
+      }),
+      cdnBody(`${unpkg}/pkg@1.0.0/index.js`, "module.exports = (value) => value;"),
+    ]);
+    const result = await buildCdnCase(
+      `import { actual as value } from "dep";
+       export const actual = require("pkg")(value);`,
+      unpkgEsm(true, { pkg: "1.0.0", dep: "2.0.0" }),
+    );
+    expect(valueOf(result)).toBe(42);
+    expect(cdnInputs(result)).toEqual([`${esm}/dep@2.0.0`, `${unpkg}/pkg@1.0.0/index.js`]);
   });
 });
 

@@ -1,5 +1,5 @@
 // Cases for builds from esm.unpkg.com, which the plugin requests with
-// `cdnOptions: { cdn: "unpkg", esm: true }` or with `esm: { target, deps, external, dev }`.
+// `cdn: "unpkg", mode: "cdn-build"`, and with `build: { target, deps, external, dev, conditions }`.
 //
 // What the provider did on 2026-12-03:
 // - A build is one file. It imports each dependency by an absolute URL with an exact version,
@@ -20,8 +20,9 @@
 const esmUnpkg = "https://esm.unpkg.com";
 const provider = "unpkg-esm";
 
-function cdnOptions(esm, conditions) {
-  return { cdnOptions: { cdn: "unpkg", esm, ...(conditions ? { conditions } : {}) } };
+// The provider key already selects `cdn: "unpkg", mode: "cdn-build"`.
+function buildSettings(build) {
+  return { build };
 }
 
 function escapeRegExp(text) {
@@ -834,7 +835,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-target-es2022",
     provider,
-    pluginOptions: cdnOptions({ target: "es2022" }),
+    pluginOptions: buildSettings({ target: "es2022" }),
     versions: { preact: preactVersion },
     source: preactSource,
     expected: preactResult,
@@ -853,7 +854,7 @@ const optionCases = [
     id: "unpkg-esm-option-target-node",
     provider,
     ...nodeBuild,
-    pluginOptions: cdnOptions({ target: "node" }),
+    pluginOptions: buildSettings({ target: "node" }),
     versions: { preact: preactVersion },
     source: preactSource,
     expected: preactResult,
@@ -863,10 +864,15 @@ const optionCases = [
     ],
     uniqueInputs: [preactCore],
   },
+  // This control shows the provider's own graph: the cached hooks build names the core without
+  // a query. Since version 3 the Node platform gives every package the target `node`, and the
+  // plugin would request the core with it. The default target is set here, which the provider
+  // redirects to the URL without a query, so the core is requested as the build names it.
   {
     id: "unpkg-esm-option-target-node-provider-urls",
     provider,
     ...nodeBuild,
+    pluginOptions: buildSettings({ target: "es2022" }),
     source: preactUrlSource(preactVersion, "?target=node"),
     expected: preactResult,
     providerLimitation: secondPreactCore,
@@ -876,7 +882,7 @@ const optionCases = [
     id: "unpkg-esm-option-target-node-built-with-option",
     provider,
     ...nodeBuild,
-    pluginOptions: cdnOptions({ target: "node" }),
+    pluginOptions: buildSettings({ target: "node" }),
     versions: { preact: preactVersion },
     source: preactSource.replace('"preact/hooks"', '"preact/hooks/dist/hooks.mjs"'),
     expected: preactResult,
@@ -888,7 +894,7 @@ const optionCases = [
     id: "unpkg-esm-option-target-node-builtin-built-with-option",
     provider,
     ...nodeBuild,
-    pluginOptions: cdnOptions({ target: "node" }),
+    pluginOptions: buildSettings({ target: "node" }),
     versions: { "safe-buffer": "5.2.0" },
     source: safeBufferFileSource,
     expected: "AQID+g==",
@@ -901,7 +907,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-deps",
     provider,
-    pluginOptions: cdnOptions({ deps: ["react@19.1.0"] }),
+    pluginOptions: buildSettings({ deps: ["react@19.1.0"] }),
     versions: reactVersions,
     source: reactSource,
     expected: reactResult,
@@ -924,7 +930,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-deps-built-with-option",
     provider,
-    pluginOptions: cdnOptions({ deps: ["react@18.3.1"] }),
+    pluginOptions: buildSettings({ deps: ["react@18.3.1"] }),
     versions: { ...react18Versions, "use-sync-external-store": "1.4.0" },
     source: externalStoreRenderSource,
     expected: "<b>stored</b>",
@@ -940,7 +946,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-external",
     provider,
-    pluginOptions: cdnOptions({ external: ["react"] }),
+    pluginOptions: buildSettings({ external: ["react"] }),
     buildOptions: { format: "esm", external: ["react"] },
     versions: reactVersions,
     source: reactSource,
@@ -965,7 +971,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-external-built-with-option",
     provider,
-    pluginOptions: cdnOptions({ external: ["react"] }),
+    pluginOptions: buildSettings({ external: ["react"] }),
     buildOptions: { format: "esm", external: ["react"] },
     versions: { "use-sync-external-store": "1.5.0" },
     source: externalStoreSource,
@@ -980,7 +986,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-external-bundled-built-with-option",
     provider,
-    pluginOptions: cdnOptions({ external: ["react"] }),
+    pluginOptions: buildSettings({ external: ["react"] }),
     versions: { ...react18Versions, "use-sync-external-store": "1.5.0" },
     source: externalStoreSource,
     expected: ["function", "function"],
@@ -993,7 +999,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-dev",
     provider,
-    pluginOptions: cdnOptions({ dev: true }),
+    pluginOptions: buildSettings({ dev: true }),
     versions: react18Versions,
     source: reactDevelopmentSource,
     expected: reactDevelopmentResult,
@@ -1017,7 +1023,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-dev-built-with-option",
     provider,
-    pluginOptions: cdnOptions({ dev: true }),
+    pluginOptions: buildSettings({ dev: true }),
     versions: { react: "19.1.0" },
     source: `
       import { createElement } from "react/index.js";
@@ -1032,7 +1038,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-conditions-browser",
     provider,
-    pluginOptions: cdnOptions(true, ["browser"]),
+    pluginOptions: buildSettings({ conditions: ["browser"] }),
     versions: { preact: preactVersion },
     source: preactSource,
     expected: preactResult,
@@ -1054,7 +1060,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-conditions-browser-built-with-option",
     provider,
-    pluginOptions: cdnOptions(true, ["browser"]),
+    pluginOptions: buildSettings({ conditions: ["browser"] }),
     versions: { preact: preactVersion },
     source: devtoolsSource,
     expected: devtoolsResult,
@@ -1068,7 +1074,7 @@ const optionCases = [
   {
     id: "unpkg-esm-option-conditions-order-built-with-option",
     provider,
-    pluginOptions: cdnOptions(true, ["worker", "browser"]),
+    pluginOptions: buildSettings({ conditions: ["worker", "browser"] }),
     versions: { preact: preactVersion },
     source: devtoolsSource.replace("devtools.mjs", "devtools.module.js"),
     expected: devtoolsResult,

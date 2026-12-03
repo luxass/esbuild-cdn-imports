@@ -17,7 +17,9 @@ function status(url: string, code: number) {
   return { url, response: () => new HttpResponse(null, { status: code }) };
 }
 
-it.each([429, 502, 503, 504])("retries a module request that answers %i", async (code) => {
+// 500 is in the list because esm.sh answers "Storage error, please try again" for a build file
+// that it serves a second later.
+it.each([429, 500, 502, 503, 504])("retries a module request that answers %i", async (code) => {
   serve([
     manifest,
     status(`${root}/index.js`, code),
@@ -59,13 +61,46 @@ it("does not take an overloaded CDN for a missing file when it probes", async ()
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it.each([404, 500])("does not retry a module request that answers %i", async (code) => {
-  serve([manifest, status(`${root}/index.js`, code)]);
-  await expect(buildCdnCase('export { actual } from "pkg";', unpkg)).rejects.toThrow(String(code));
+it("retries a build file that esm.sh answers with a storage error", async () => {
+  const entry = "https://esm.sh/pkg@1.0.0?target=es2022";
+  const buildFile = "https://esm.sh/pkg@1.0.0/es2022/pkg.mjs";
+  serve([
+    cdnBody(entry, 'export * from "/pkg@1.0.0/es2022/pkg.mjs";'),
+    // esm.sh sends the text "Storage error, please try again". The route has no body, because
+    // MSW 2.15 never settles the cancellation of an intercepted response that has one.
+    status(buildFile, 500),
+    cdnBody(buildFile, "export const actual = 42;"),
+  ]);
+  const result = await buildCdnCase('export { actual } from "pkg";', {
+    cdn: "esm",
+    versions: { pkg: "1.0.0" },
+  });
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it("gives up after three attempts and reports the last status", async () => {
-  const unavailable = status(`${root}/index.js`, 503);
-  serve([manifest, unavailable, unavailable, unavailable]);
-  await expect(buildCdnCase('export { actual } from "pkg";', unpkg)).rejects.toThrow("503");
+it("retries a package.json request that answers 500", async () => {
+  serve([
+    status(`${root}/package.json`, 500),
+    cdnManifest(`${root}/package.json`, { name: "pkg", version: "1.0.0", main: "./lib/main.js" }),
+    cdnBody(`${root}/lib/main.js`, "export const actual = 42;"),
+  ]);
+  const result = await buildCdnCase('export { actual } from "pkg";', unpkg);
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
+
+it("does not retry a module request that answers 404", async () => {
+  serve([manifest, status(`${root}/index.js`, 404)]);
+  await expect(buildCdnCase('export { actual } from "pkg";', unpkg)).rejects.toThrow("404");
+});
+
+// A build that the CDN cannot make also answers 500. It costs two more requests, then fails.
+it.each([500, 503])(
+  "gives up after three attempts that answer %i and reports that status",
+  async (code) => {
+    const failing = status(`${root}/index.js`, code);
+    serve([manifest, failing, failing, failing]);
+    await expect(buildCdnCase('export { actual } from "pkg";', unpkg)).rejects.toThrow(
+      String(code),
+    );
+  },
+);

@@ -10,7 +10,11 @@ export interface GraphProvider {
   label: string;
   base: string;
   options: Options;
-  buildStyle: "raw" | "esm-sh" | "jsdelivr-esm" | "unpkg-esm";
+  /**
+   * `esm-sh` and `jsdelivr-auto` are auto mode: a build for an `import` in a browser build, and
+   * published files otherwise. The other build styles ask for the build, which an `import` gets.
+   */
+  buildStyle: "raw" | "esm-sh" | "esm-sh-build" | "jsdelivr-esm" | "jsdelivr-auto" | "unpkg-esm";
 }
 
 const graphNode = fc.record({
@@ -69,47 +73,75 @@ function generatedModule(index: number, graph: Graph, urls: URL[]): string {
   return [...imports, walk, node.commonJs ? "exports.walk = walk;" : "export { walk };"].join("\n");
 }
 
+function withPublishedFileMark(url: string): string {
+  const marked = new URL(url);
+  marked.searchParams.set("raw", "true");
+  return marked.href;
+}
+
 /** Returns exact HTTP routes and an independent arithmetic oracle for the generated bundle. */
 export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const name = `${graph.scoped ? "@fixture/" : ""}pkg-${graph.id}`;
-  const root = `${provider.base}/${name}@${graph.version}`;
   const subpath = graph.wildcard ? `/run/item-${graph.id}` : "";
   const specifier = name + (graph.version === "latest" ? "" : `@${graph.version}`) + subpath;
   const entryName = graph.wildcard ? `entry-item-${graph.id}` : "entry";
   const mode = graph.requireEntry ? "cjs" : "mjs";
   const style = provider.buildStyle;
+  const esmSh = style === "esm-sh" || style === "esm-sh-build";
+  const jsdelivrBuild = style === "jsdelivr-esm" || style === "jsdelivr-auto";
+  // No provider has a build for require(). Auto mode selects a build for a browser build only.
+  const buildsEntry = !graph.requireEntry;
+  const browserBuild = graph.platform === "browser";
   // A provider that builds the import chooses the entry, so the plugin requests its package URL.
-  const providerBuilt =
-    style === "unpkg-esm" ||
-    style === "esm-sh" ||
-    (style === "jsdelivr-esm" && !graph.requireEntry);
+  const providerBuilt = {
+    raw: false,
+    "esm-sh": buildsEntry && browserBuild,
+    "esm-sh-build": buildsEntry,
+    "jsdelivr-esm": buildsEntry,
+    "jsdelivr-auto": buildsEntry && browserBuild,
+    "unpkg-esm": buildsEntry,
+  }[style];
+  // esm.unpkg.com builds packages; their manifests and published files come from unpkg.com.
+  const publishedBase = style === "unpkg-esm" ? "https://unpkg.com" : provider.base;
+  const root = `${publishedBase}/${name}@${graph.version}`;
   // jsDelivr and esm.unpkg.com builds need the manifest only to turn a tag into an exact version.
   const readsManifest = providerBuilt
-    ? (style === "jsdelivr-esm" || style === "unpkg-esm") && !/^\d+\.\d+\.\d+/u.test(graph.version)
+    ? (jsdelivrBuild || style === "unpkg-esm") && !/^\d+\.\d+\.\d+/u.test(graph.version)
     : true;
-  // esm.unpkg.com builds packages; their manifests come from unpkg.com.
-  const manifestBase = style === "unpkg-esm" ? "https://unpkg.com" : provider.base;
-  const providerSuffix =
-    { "unpkg-esm": "?target=es2022", "jsdelivr-esm": "/+esm" }[style as string] ?? "";
+  // Every esm.sh build URL names a target, which comes from esbuild's platform.
+  const esmShQuery = graph.platform === "node" ? "?target=node" : "?target=es2022";
+  const providerSuffix = style === "unpkg-esm" ? "?target=es2022" : esmSh ? esmShQuery : "/+esm";
   // The manifest of a tag reports this version, and the provider URL then uses it.
   const pinnedVersion = providerBuilt && readsManifest ? "9.8.7" : undefined;
-  const builtRoot = pinnedVersion ? `${provider.base}/${name}@${pinnedVersion}` : root;
+  const builtRoot = providerBuilt
+    ? `${provider.base}/${name}@${pinnedVersion ?? graph.version}`
+    : root;
   const entryUrl = providerBuilt
     ? `${builtRoot}${subpath}${providerSuffix}`
     : `${root}/dist/${entryName}.${mode}`;
   const finalUrl = graph.redirect
     ? `${builtRoot}/resolved/${entryName}.${mode}?redirect=1`
     : entryUrl;
+  // esm.sh serves a published file only with ?raw. The modules name each other without it, so
+  // the plugin must add it to every file URL, also after a redirect and with another query.
+  const served = esmSh && !providerBuilt ? withPublishedFileMark : (url: string) => url;
 
+  // An esm.sh build keeps its files under a target directory, and its package URL names them by
+  // root-relative path. Any other root-relative package path in an esm.sh build is a package
+  // request, which the plugin plans again, so the chunks must be build output to stay as written.
+  const esmShBuild = esmSh && providerBuilt;
+  const chunkBase = esmShBuild ? `${builtRoot}/es2022/` : finalUrl;
   const urls = graph.nodes.map((node, index) => {
     const file = `chunk-${index}.${node.commonJs ? "cjs" : "mjs"}`;
-    const url = new URL(`./${file}`, finalUrl);
+    const url = new URL(`./${file}`, chunkBase);
     if (node.query) url.searchParams.append("flavor", `${graph.id}//${index}`);
     return url;
   });
   const firstUrl = urls[0];
   if (!firstUrl) throw new Error("Generated graph must have at least one module");
-  const firstPath = JSON.stringify(importPath(firstUrl, graph.nodes[0]?.rootRelative ?? false));
+  const firstPath = JSON.stringify(
+    importPath(firstUrl, esmShBuild || (graph.nodes[0]?.rootRelative ?? false)),
+  );
   const entryCommonJs = graph.requireEntry && !providerBuilt;
   const source = entryCommonJs
     ? `exports.walk = require(${firstPath}).walk;`
@@ -117,7 +149,7 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const routes: Route[] = [];
   if (readsManifest) {
     routes.push(
-      cdnManifest(`${manifestBase}/${name}@${graph.version}/package.json`, {
+      cdnManifest(`${root}/package.json`, {
         name,
         ...(pinnedVersion ? { version: pinnedVersion } : {}),
         exports: {
@@ -130,11 +162,14 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
     );
   }
   if (graph.redirect) {
-    routes.push({ url: entryUrl, response: () => HttpResponse.redirect(finalUrl, 302) });
+    routes.push({
+      url: served(entryUrl),
+      response: () => HttpResponse.redirect(served(finalUrl), 302),
+    });
   }
-  routes.push(cdnBody(finalUrl, source));
+  routes.push(cdnBody(served(finalUrl), source));
   for (const [index, url] of urls.entries())
-    routes.push(cdnBody(url.href, generatedModule(index, graph, urls)));
+    routes.push(cdnBody(served(url.href), generatedModule(index, graph, urls)));
   const input = graph.requireEntry
     ? `export const actual = require(${JSON.stringify(specifier)}).walk(new Set());`
     : `import { walk } from ${JSON.stringify(specifier)}; export const actual = walk(new Set());`;

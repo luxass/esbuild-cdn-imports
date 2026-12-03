@@ -39,14 +39,14 @@ describe("jsdelivr: react", () => {
     );
   });
 
-  describe("without jsdelivr esm flag", () => {
+  describe("with published files", () => {
     it("resolve react", async () => {
       const { result } = await buildWithCDN(
         "test/fixtures/react",
         {
           cdn: "jsdelivr",
           fileName: "react.tsx",
-          useJsdelivrEsm: false,
+          mode: "published",
           versions: {
             react: "19.1.0",
           },

@@ -43,14 +43,16 @@ describe("a versions pin on a package URL that a provider's build names", () => 
   it("replaces the peer range that esm.sh's build of a library imports", async () => {
     serve([
       cdnBody(
-        `${esm}/lib@1.0.0`,
+        `${esm}/lib@1.0.0?target=es2022`,
         'import { state } from "/react@>=18.0.0?target=es2022"; export const bump = () => { state.value = 42; };',
       ),
+      // Version 3 requests React by its own plan, and every esm.sh URL names its target. So the
+      // app and the library name one package URL. Version 2 requested the app's React without a
+      // query and the library's with ?target=es2022: two stubs for one build.
       cdnBody(
         `${esm}/react@19.1.0?target=es2022`,
         'export * from "/react@19.1.0/es2022/react.mjs";',
       ),
-      cdnBody(`${esm}/react@19.1.0`, 'export * from "/react@19.1.0/es2022/react.mjs";'),
       cdnBody(`${esm}/react@19.1.0/es2022/react.mjs`, core),
     ]);
     const result = await buildCdnCase(appSource, {
@@ -58,6 +60,11 @@ describe("a versions pin on a package URL that a provider's build names", () => 
       versions: { lib: "1.0.0", react: "19.1.0" },
     });
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+    expect(cdnInputs(result)).toEqual([
+      `${esm}/lib@1.0.0?target=es2022`,
+      `${esm}/react@19.1.0/es2022/react.mjs`,
+      `${esm}/react@19.1.0?target=es2022`,
+    ]);
   });
 
   it.each([
@@ -103,7 +110,8 @@ describe("a versions pin on a package URL that a provider's build names", () => 
     },
   ] as const)("leaves $name as written", async ({ provider, emitted }) => {
     const base = provider === "jsdelivr" ? npm : esm;
-    const libUrl = provider === "jsdelivr" ? `${npm}/lib@1.0.0/+esm` : `${esm}/lib@1.0.0`;
+    const libUrl =
+      provider === "jsdelivr" ? `${npm}/lib@1.0.0/+esm` : `${esm}/lib@1.0.0?target=es2022`;
     serve([
       cdnBody(libUrl, `export { actual } from "${emitted}";`),
       cdnBody(new URL(emitted, base).href, "export const actual = 42;"),
@@ -118,7 +126,10 @@ describe("a versions pin on a package URL that a provider's build names", () => 
   it("replaces a range that starts above the pin on the same major line", async () => {
     // A library that asks for react@^19.2.0 still has to share the app's React 19.1.0.
     serve([
-      cdnBody(`${esm}/lib@1.0.0`, 'export { actual } from "/react@^19.2.0?target=es2022";'),
+      cdnBody(
+        `${esm}/lib@1.0.0?target=es2022`,
+        'export { actual } from "/react@^19.2.0?target=es2022";',
+      ),
       cdnBody(`${esm}/react@19.1.0?target=es2022`, "export const actual = 42;"),
     ]);
     const result = await buildCdnCase('export { actual } from "lib";', {

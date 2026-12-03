@@ -6,7 +6,7 @@ import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
-import type { ResolvedCdnImportsOptions } from "./plugin-options";
+import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
 import type { PublishedFileProbe } from "./published-file-probe";
 import { createPublishedFileProbe } from "./published-file-probe";
 
@@ -28,7 +28,8 @@ export interface CdnImportsContext {
   externals: string[];
   /** Writes to `console.debug` only when the `debug` option is set. */
   debugLog: (...args: any[]) => void;
-  packageManifestStore: PackageManifestStore;
+  /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
+  packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
   /** Returns a warning list for a message the first time a build reports it, then nothing. */
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
@@ -60,7 +61,11 @@ export function createCdnImportsContext(
     ...builtinModules.map((it) => `node:${it}`),
   ];
 
-  const packageManifestStore = createPackageManifestStore(resolvedOptions.cdn);
+  const packageManifestStores: Record<CdnName, PackageManifestStore> = {
+    esm: createPackageManifestStore("esm"),
+    jsdelivr: createPackageManifestStore("jsdelivr"),
+    unpkg: createPackageManifestStore("unpkg"),
+  };
   // A file type the user gave a loader is a real extension, not a dotted module name.
   const publishedFileProbe = createPublishedFileProbe(
     Object.keys(build.initialOptions.loader ?? {}),
@@ -72,7 +77,7 @@ export function createCdnImportsContext(
     build,
     externals,
     debugLog,
-    packageManifestStore,
+    packageManifestStores,
     publishedFileProbe,
     warnOnce(text) {
       if (reportedWarnings.has(text)) return undefined;
@@ -80,7 +85,7 @@ export function createCdnImportsContext(
       return [{ text }];
     },
     startBuild() {
-      packageManifestStore.clear();
+      for (const store of Object.values(packageManifestStores)) store.clear();
       publishedFileProbe.clear();
       reportedWarnings.clear();
     },

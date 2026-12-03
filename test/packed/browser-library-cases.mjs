@@ -1041,7 +1041,7 @@ function libraryCases([name, library]) {
       provider: "esm",
       ...fixture,
       // esm.sh then builds each library against this version instead of the peer range.
-      pluginOptions: { cdnOptions: { cdn: "esm", deps: esmDeps } },
+      pluginOptions: { build: { deps: esmDeps } },
     });
   }
   if (jsdelivrBuiltVersions) {

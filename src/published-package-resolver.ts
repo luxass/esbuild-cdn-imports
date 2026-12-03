@@ -4,6 +4,8 @@ import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
+import type { CdnProvider } from "./cdn-provider";
+import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { findBrowserFileReplacement } from "./package-browser-map";
 import type { CdnPackageManifest } from "./package-entries";
 import { isCommonJsImport, PackageExportError, selectPackageEntry } from "./package-entries";
@@ -22,6 +24,11 @@ export function resolveDisabledModule(path: string): OnResolveResult {
   return { path, namespace: DISABLED_MODULE_NAMESPACE };
 }
 
+/** Returns the URL that serves a published file as it is; a CDN that builds file paths, as esm.sh does, needs a mark on it. */
+export function toPublishedFileUrl(url: URL): URL {
+  return findCdnProviderByUrl(url)?.toPublishedFileUrl?.(url) ?? url;
+}
+
 /** Reads the entry of a subdirectory with its own `package.json`, as `rxjs/operators` has. */
 async function readDirectoryPackageEntry(
   build: PluginBuild,
@@ -38,17 +45,20 @@ async function readDirectoryPackageEntry(
     kind,
     build.initialOptions,
   );
-  return entry ? new URL(entry.slice(1), directory) : undefined;
+  // The directory URL may carry a published-file mark, which a relative URL drops.
+  return entry ? toPublishedFileUrl(new URL(entry.slice(1), directory)) : undefined;
 }
 
-/** Resolves a bare import to a published file: exact version, entry, `browser` map, then a file probe. */
+/** Resolves a bare import to a published file on the provider's CDN: exact version, entry, `browser` map, then a file probe. */
 export async function resolvePublishedPackage(
   context: CdnImportsContext,
-  parsed: ReturnType<typeof parsePackage>,
+  provider: CdnProvider,
+  parsed: Pick<ReturnType<typeof parsePackage>, "name" | "version" | "path">,
   kind: OnResolveArgs["kind"],
 ): Promise<OnResolveResult> {
-  const { resolvedOptions, build, debugLog, packageManifestStore, publishedFileProbe } = context;
-  const { cdn } = resolvedOptions;
+  const { build, debugLog, publishedFileProbe } = context;
+  const cdn = provider.name;
+  const packageManifestStore = context.packageManifestStores[cdn];
   // "pkg/" names the package itself, not a subpath.
   const subpath = parsed.path === "/" ? undefined : parsed.path;
 
@@ -57,7 +67,9 @@ export async function resolvePublishedPackage(
     manifest = await packageManifestStore.get(parsed.name, parsed.version);
   } catch (error) {
     debugLog("Could not load package metadata:", error);
-    const path = buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`);
+    const path = toPublishedFileUrl(
+      new URL(buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`)),
+    ).href;
     return {
       path,
       namespace: "cdn-imports",
@@ -90,7 +102,7 @@ export async function resolvePublishedPackage(
   const selectedByExports = manifest.exports != null;
   if (selectedByExports) {
     return {
-      path: new URL(entry.slice(1), packageRootUrl).href,
+      path: toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl)).href,
       namespace: "cdn-imports",
       pluginData: owner,
     };
@@ -106,7 +118,8 @@ export async function resolvePublishedPackage(
     if (replacement) entry = `/${replacement.file}`;
   }
 
-  const url = new URL(entry.slice(1), packageRootUrl);
+  // The probe keeps the query of this URL on every candidate that it requests.
+  const url = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl));
   return {
     path: await publishedFileProbe.findPublishedFile(
       url,
@@ -154,7 +167,11 @@ export async function resolvePublishedModuleUrl(
   }
 
   return {
-    path: await publishedFileProbe.findPublishedFile(target, isCommonJsImport(kind)),
+    // A relative import drops the query of its importer, and with it a published-file mark.
+    path: await publishedFileProbe.findPublishedFile(
+      toPublishedFileUrl(target),
+      isCommonJsImport(kind),
+    ),
     namespace: "cdn-imports",
     pluginData,
   };

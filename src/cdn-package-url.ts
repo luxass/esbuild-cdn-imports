@@ -1,10 +1,11 @@
 import { normalize } from "node:path/posix";
 
-import type { SupportedCDNS } from "cdn-resolve";
 import { normalizeCdnUrl } from "cdn-resolve";
 
-/** Builds the absolute CDN URL for an npm path such as `name@version/file`, slash-led or not. */
-export function buildCdnPackageUrl(cdn: SupportedCDNS, path: string): string {
+import type { CdnName } from "./plugin-options";
+
+/** Builds the absolute URL of a published file for an npm path such as `name@version/file`, slash-led or not. */
+export function buildCdnPackageUrl(cdn: CdnName, path: string): string {
   // first normalize the path using posix style
   const normalized = normalize(path);
 

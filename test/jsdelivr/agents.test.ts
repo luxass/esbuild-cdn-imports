@@ -2,7 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 import { buildWithCDN } from "../__utils";
 
 describe("jsdelivr: agents", () => {
-  it("resolve agents with esm enabled", async () => {
+  it("resolve agents with the jsDelivr build", async () => {
     const { result } = await buildWithCDN(
       "test/fixtures/agents",
       {
@@ -18,13 +18,13 @@ describe("jsdelivr: agents", () => {
     expect(outputText).toContain("throw new Error('Failed to bundle");
   });
 
-  it("resolve agents without esm", async () => {
+  it("resolve agents with published files", async () => {
     const { result } = await buildWithCDN(
       "test/fixtures/agents",
       {
         cdn: "jsdelivr",
         fileName: "agents.ts",
-        useJsdelivrEsm: false,
+        mode: "published",
         allowWarnings: true,
         esbuildOptions: {
           write: false,

@@ -125,15 +125,24 @@ The `esm.unpkg.com` live test is opt-in. If your proxy permits that host, run `e
 
 The resolver is split by the question each module answers:
 
-| Question                                                   | Module                                                                                                                     |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| What does an import in my own file resolve to?             | `src/source-import-resolver.ts`                                                                                            |
-| What does an import inside a downloaded module resolve to? | `src/cdn-module-import-resolver.ts`                                                                                        |
-| Which mode handles a bare package import?                  | `src/npm-package-resolver.ts`                                                                                              |
-| How is a package requested when the CDN builds it?         | `src/provider-built-package-resolver.ts`, `src/cdn-providers.ts`                                                           |
-| How is a published package resolved to a file?             | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts` |
-| Which version does a pin, range, or tag mean?              | `src/package-versions.ts`, `src/package-manifest-store.ts`                                                                 |
-| How is a module fetched and which loader does it get?      | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                           |
+| Question                                                               | Module                                                                                                                     |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| What does an import in my own file resolve to?                         | `src/source-import-resolver.ts`                                                                                            |
+| What does an import inside a downloaded module resolve to?             | `src/cdn-module-import-resolver.ts`                                                                                        |
+| Does the CDN build this package, or do we resolve its published files? | `src/npm-package-resolver.ts`, which asks the provider                                                                     |
+| How is a published package resolved to a file?                         | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts` |
+| Which version does a pin, range, or tag mean?                          | `src/package-versions.ts`, `src/package-manifest-store.ts`                                                                 |
+| How is a module fetched and which loader does it get?                  | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                           |
+
+Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
+
+| Folder          | Holds                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `src/jsdelivr/` | When jsDelivr builds a `+esm` module, how to read its build URLs, and how to recognise its failed-build stub |
+| `src/esm-sh/`   | esm.sh package URLs, build output paths, and its `cdnOptions`                                                |
+| `src/unpkg/`    | unpkg.com and esm.unpkg.com requests and their `cdnOptions`                                                  |
+
+To support another CDN, add a folder with a provider and register it in `src/cdn-provider-registry.ts`.
 
 Run `pnpm test:offline` for fixed resolver cases and `pnpm test:fuzz` for generated cases. See [Provider fuzz tests](./test/fuzz/README.md) to run more cases or replay a failure. `pnpm test:live` runs the real CDN fixtures.
 

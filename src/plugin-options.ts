@@ -1,7 +1,7 @@
 import type { SupportedCDNS } from "cdn-resolve";
 import type { Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
-import type { CdnRequestOptions } from "./provider-requests";
+import type { CdnRequestOptions } from "./cdn-request-options";
 
 export interface Options {
   /**

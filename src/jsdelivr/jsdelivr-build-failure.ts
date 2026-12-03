@@ -6,9 +6,7 @@ export function readJsdelivrBuildFailure(
   responseUrl: URL,
   contents: Uint8Array,
 ): string | undefined {
-  if (responseUrl.hostname !== "cdn.jsdelivr.net" || !responseUrl.pathname.endsWith("/+esm")) {
-    return undefined;
-  }
+  if (!responseUrl.pathname.endsWith("/+esm")) return undefined;
   const banner = new TextDecoder().decode(contents.subarray(0, 1024));
   return JSDELIVR_BUILD_FAILURE_BANNER.exec(banner)?.[1];
 }

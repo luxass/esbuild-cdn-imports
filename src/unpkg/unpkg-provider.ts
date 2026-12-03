@@ -1,6 +1,7 @@
 import type { CdnProvider } from "../cdn-provider";
 import { isCommonJsImport } from "../package-entries";
 import { readUnpkgEsmBuildFailure } from "./unpkg-esm-build-failure";
+import { readUnpkgEsmBuildFileVariant } from "./unpkg-esm-build-variant";
 import {
   buildUnpkgEsmPackageUrl,
   readUnpkgEsmBuiltPackageUrl,
@@ -28,5 +29,6 @@ export const unpkgProvider: CdnProvider = {
   isBuiltModuleUrl: (url) => url.hostname === UNPKG_ESM_HOST && !url.searchParams.has("raw"),
   readBuiltPackageUrl: readUnpkgEsmBuiltPackageUrl,
   readModulePackage: readUnpkgModulePackage,
+  readBuildFileVariant: readUnpkgEsmBuildFileVariant,
   readBuildFailure: readUnpkgEsmBuildFailure,
 };

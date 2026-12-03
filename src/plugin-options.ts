@@ -64,8 +64,9 @@ export interface CdnBuildOptions {
 
 /**
  * What the plugin does when a build contains a package twice: as two versions of a package that
- * the app and a library must share, or as a CDN build and as published files. `warn` adds a
- * build warning, `error` fails the build, `ignore` is silent.
+ * the app and a library must share, as a CDN build and as published files, or as two CDN builds
+ * with different build settings. `warn` adds a build warning, `error` fails the build, `ignore`
+ * is silent.
  */
 export type DuplicatesReport = "warn" | "error" | "ignore";
 
@@ -293,11 +294,12 @@ export interface Options {
     | Promise<PackageResolveOverride | undefined | void>;
 
   /**
-   * What to do when the bundle contains a package twice: as two versions, or as a CDN build and
-   * as published files. Two versions are reported for a shared package only: one that your own
-   * files import, that your project's `package.json` declares, that a package declares as a
-   * peer dependency, or that `versions` pins. Each report names the package, who imports each
-   * copy, and the option that gives one copy.
+   * What to do when the bundle contains a package twice: as two versions, as a CDN build and as
+   * published files, or as two CDN builds with different build settings. Two versions and two
+   * builds are reported for a shared package only: one that your own files import, that your
+   * project's `package.json` declares, that a package declares as a peer dependency, or that
+   * `versions` pins. Each report names the package, who imports each copy, and the option that
+   * gives one copy.
    * Example: `duplicates: "error"` fails the build.
    * @default "warn"
    */

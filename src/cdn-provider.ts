@@ -45,6 +45,26 @@ export interface CdnBuildFailure {
   reason?: string;
 }
 
+/** The build that a module URL of a CDN belongs to, and the file of the package that the module holds. */
+export interface CdnBuildFileVariant {
+  name: string;
+  /** The version in the URL, decoded. */
+  version: string;
+  /**
+   * The file of the package, without what a build adds to its path and name. Two modules with
+   * one package, version, and file hold the same code, and each has its own state.
+   */
+  file: string;
+  /** The part of the URL that the build settings wrote: equal for two modules of one build, and different for two builds. */
+  key: string;
+  /** The build settings that the URL shows, for the words of a report and for the `packages` entry that it names. */
+  settings: CdnBuildOptions;
+  /** Settings in the URL that the provider cannot read, as the URL writes them. */
+  unreadSettings?: string;
+  /** Whether this is the build that the CDN makes for a browser when a request names no setting. */
+  defaultBuild: boolean;
+}
+
 /** What the plugin must know about one CDN: when it builds a package, and how to write and read its URLs. */
 export interface CdnProvider {
   /** The `cdn` option value that selects this provider. */
@@ -76,6 +96,13 @@ export interface CdnProvider {
   readBuiltPackageUrl: (url: URL, specifier: string) => BuiltPackageUrl | undefined;
   /** Reads the package that any module URL of this CDN belongs to, a build or a published file, so that a report can name the importing package. */
   readModulePackage: (url: URL) => ModuleUrlPackage | undefined;
+  /**
+   * Reads the build that a module URL belongs to, so that the plugin can report one file of a
+   * package that is in the bundle from two builds. `undefined` for a URL that holds no code of
+   * a build: a published file, and a package URL that only re-exports a build file. Absent when
+   * the CDN has one build for each file, as jsDelivr has.
+   */
+  readBuildFileVariant?: (url: URL) => CdnBuildFileVariant | undefined;
   /**
    * Reads whether a response says that the CDN could not make the build that the URL names: a
    * status such as 500 or 404 for a build URL, or a stub that jsDelivr serves with status 200.

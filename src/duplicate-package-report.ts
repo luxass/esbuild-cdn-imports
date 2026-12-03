@@ -1,12 +1,15 @@
 import semverGreaterThan from "semver/functions/gt.js";
 
 import type { CdnImportsContext } from "./cdn-imports-context";
-import type { PackageRequest } from "./cdn-provider";
+import type { CdnBuildFileVariant, PackageRequest } from "./cdn-provider";
+import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import type { CdnPackageManifest } from "./package-entries";
 import { isCommonJsImport } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
 import type { PackageResolveMessages } from "./package-resolve-messages";
+import { addPackageResolveMessages } from "./package-resolve-messages";
 import { readDependencyRequest } from "./package-versions";
+import type { CdnBuildOptions } from "./plugin-options";
 import type { ProjectPackageJson } from "./project-package-json";
 import { isPublishedAssetPath } from "./published-file-probe";
 
@@ -33,6 +36,18 @@ interface PackageModeUses {
   published?: PackageModeUse;
 }
 
+/** One CDN build of a file of `name@version` in the bundle: the first module of that build. */
+interface PackageBuildUse {
+  variant: CdnBuildFileVariant;
+  /** Who asked for the module: the importer of the package request that led to it, or the package whose build names the file by path. */
+  requester: PackageImporter;
+  /**
+   * Whether the build of another package names the file by path. That build decides which
+   * file it names, so only the package's own request can follow it.
+   */
+  namedByOtherPackage: boolean;
+}
+
 /** What one build has reported about packages that it contains twice, and what it knows about them: which are shared, and the modes it has seen for each. */
 export interface DuplicatePackageReports {
   /**
@@ -48,6 +63,12 @@ export interface DuplicatePackageReports {
   packagesWithVersionReport: Set<string>;
   /** Packages with a reported second mode. */
   packagesWithModeReport: Set<string>;
+  /** Packages with a reported second build. */
+  packagesWithBuildReport: Set<string>;
+  /** By package name, then by version and file: each CDN build that the bundle holds that file from, in the order they came. */
+  buildFileUses: Map<string, Map<string, PackageBuildUse[]>>;
+  /** By module ID: who asked for a module of a CDN build first. A file of the same package that the module names has the same requester. */
+  buildModuleRequesters: Map<string, PackageImporter>;
   /** By `name@version`: the first JavaScript request in each mode. */
   javaScriptModeUses: Map<string, PackageModeUses>;
   /**
@@ -64,6 +85,9 @@ export function createDuplicatePackageReports(): DuplicatePackageReports {
     projectFilesMarkedShared: new Set(),
     packagesWithVersionReport: new Set(),
     packagesWithModeReport: new Set(),
+    packagesWithBuildReport: new Set(),
+    buildFileUses: new Map(),
+    buildModuleRequesters: new Map(),
     javaScriptModeUses: new Map(),
     buildModulesWithPublishedFiles: new Set(),
   };
@@ -145,7 +169,172 @@ export function reportTwoVersionsOfSharedPackage(
   return first && second ? reportSecondPackageVersion(context, packageName, first, second) : {};
 }
 
-/** Records that a package is shared, and reports it when the build already has two versions of it. */
+function joinWithAnd(parts: string[]): string {
+  if (parts.length < 3) return parts.join(" and ");
+  return `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1) ?? ""}`;
+}
+
+/** Describes a build in words that a user knows from the `build` option, such as `built for node with conditions worker`. */
+function describeCdnBuildVariant({ settings, unreadSettings }: CdnBuildFileVariant): string {
+  const { target, conditions, deps, alias, dev, external } = settings;
+  const parts: string[] = [];
+  if (conditions?.length) parts.push(`conditions ${conditions.join(", ")}`);
+  if (deps?.length) parts.push(`deps ${deps.join(", ")}`);
+  if (external === true) parts.push("every dependency external");
+  else if (external?.length) parts.push(`external ${external.join(", ")}`);
+  if (alias && Object.keys(alias).length) {
+    const pairs = Object.entries(alias).map(([from, to]) => `${from}:${to}`);
+    parts.push(`alias ${pairs.join(", ")}`);
+  }
+  if (unreadSettings) parts.push(`the settings ${JSON.stringify(unreadSettings)}`);
+
+  let words = dev ? "built as a development build" : "built";
+  if (target) words += ` for ${target}`;
+  if (parts.length) words += ` with ${joinWithAnd(parts)}`;
+  return words === "built" ? "built with the default settings" : words;
+}
+
+// The value that turns a build setting off in a `packages` entry, where an absent key would
+// leave the global value in place. A target has none.
+const BUILD_SETTINGS_OFF: CdnBuildOptions = {
+  conditions: [],
+  deps: [],
+  alias: {},
+  dev: false,
+  external: [],
+};
+const BUILD_SETTING_NAMES = ["target", "conditions", "deps", "alias", "dev", "external"] as const;
+
+function writeBuildSettingValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => JSON.stringify(item)).join(", ")}]`;
+  if (typeof value === "object" && value !== null) {
+    const pairs = Object.entries(value).map(
+      ([key, item]) => `${JSON.stringify(key)}: ${JSON.stringify(item)}`,
+    );
+    return pairs.length ? `{ ${pairs.join(", ")} }` : "{}";
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Writes the `build` object of the `packages` entry that requests the build `wanted` where the
+ * package has the build `other` now, such as `{ target: "node" }`. It holds each setting in
+ * which the two builds differ. `undefined` when they differ in nothing that the options can set.
+ */
+function writeBuildSettingsToRequest(
+  wanted: CdnBuildOptions,
+  other: CdnBuildOptions,
+): string | undefined {
+  const settings: string[] = [];
+  for (const name of BUILD_SETTING_NAMES) {
+    if (JSON.stringify(wanted[name]) === JSON.stringify(other[name])) continue;
+    const value = wanted[name] ?? BUILD_SETTINGS_OFF[name];
+    if (value !== undefined) settings.push(`${name}: ${writeBuildSettingValue(value)}`);
+  }
+  return settings.length ? `{ ${settings.join(", ")} }` : undefined;
+}
+
+/**
+ * Selects the build that the package must have everywhere to be in the bundle one time. A
+ * build of another package names the file by path, and nothing can change that path. So when
+ * one of the two comes from such a build, the package's own request must follow it. When the
+ * plugin cannot know which build the user wants, it is the one that is not the CDN's default:
+ * the user set it on purpose somewhere. The answer does not depend on which build came first.
+ */
+function selectBuildToRequestEverywhere(
+  first: PackageBuildUse,
+  second: PackageBuildUse,
+): PackageBuildUse {
+  if (first.namedByOtherPackage !== second.namedByOtherPackage) {
+    return first.namedByOtherPackage ? first : second;
+  }
+  if (first.variant.defaultBuild !== second.variant.defaultBuild) {
+    return first.variant.defaultBuild ? second : first;
+  }
+  return first.variant.key < second.variant.key ? first : second;
+}
+
+function reportSecondPackageBuild(
+  context: CdnImportsContext,
+  packageName: string,
+  first: PackageBuildUse,
+  second: PackageBuildUse,
+): PackageResolveMessages {
+  const wanted = selectBuildToRequestEverywhere(first, second);
+  const other = wanted === first ? second : first;
+  const build = writeBuildSettingsToRequest(wanted.variant.settings, other.variant.settings);
+  const fix =
+    build === undefined
+      ? `To request one build everywhere, give ${packageName} the same "build" settings as the package that imports it, in the "packages" option.`
+      : `To request one build everywhere, set packages: { ${JSON.stringify(packageName)}: { build: ${build} } } in the plugin options.`;
+  const describeUse = (use: PackageBuildUse) =>
+    `${describeCdnBuildVariant(use.variant)}, which ${use.requester.label} imports`;
+  context.duplicatePackageReports.packagesWithBuildReport.add(packageName);
+  // The build that the entry requests comes last, so the text is the same in both orders.
+  return writeDuplicateReport(
+    context,
+    `Two builds of one package are in the bundle: ${packageName}@${wanted.variant.version} ${describeUse(other)}, and ${describeUse(wanted)}. A package that keeps state, as React does for hooks, fails when it is loaded twice. A CDN build names the files of its dependencies itself, with its own build settings. ${fix} If you need both builds, set duplicates: "ignore" to turn this report off.`,
+  );
+}
+
+/**
+ * Reports the first file of a package that the bundle holds from two CDN builds, with both
+ * builds in words, who imports each, and the `packages` entry that gives one build. It reports
+ * once per package and build, and only for a shared package. Called when the bundle gets a
+ * module of a build and when a package becomes shared, so that the report does not depend on
+ * which of the two comes first.
+ */
+export function reportTwoBuildsOfSharedPackage(
+  context: CdnImportsContext,
+  packageName: string,
+): PackageResolveMessages {
+  const { buildFileUses, packagesWithBuildReport } = context.duplicatePackageReports;
+  if (packagesWithBuildReport.has(packageName) || !isSharedPackage(context, packageName)) return {};
+  for (const [first, second] of buildFileUses.get(packageName)?.values() ?? []) {
+    if (first && second) return reportSecondPackageBuild(context, packageName, first, second);
+  }
+  return {};
+}
+
+/** Finds who asked first for a module of a CDN build, by its module ID. */
+export function findCdnBuildModuleRequester(
+  context: CdnImportsContext,
+  moduleId: string,
+): PackageImporter | undefined {
+  return context.duplicatePackageReports.buildModuleRequesters.get(moduleId);
+}
+
+/**
+ * Records a module of a CDN build that enters the bundle: the module of a package request, or
+ * a file that a build names by path. Reports once per package and build when the bundle then
+ * holds the same file of a shared `name@version` from two builds, as `react.mjs` built for
+ * es2022 and built for node. Different files of one build are normal, and a module that only
+ * re-exports a build file holds no state.
+ */
+export function recordCdnBuildModule(
+  context: CdnImportsContext,
+  module: { url: URL; requester: PackageImporter; namedByOtherPackage: boolean },
+): PackageResolveMessages {
+  const { buildFileUses, buildModuleRequesters } = context.duplicatePackageReports;
+  const { url, requester, namedByOtherPackage } = module;
+  if (!buildModuleRequesters.has(url.href)) buildModuleRequesters.set(url.href, requester);
+
+  const variant = findCdnProviderByUrl(url)?.readBuildFileVariant?.(url);
+  if (!variant) return {};
+  let files = buildFileUses.get(variant.name);
+  if (!files) {
+    files = new Map();
+    buildFileUses.set(variant.name, files);
+  }
+  const fileKey = `${variant.version} ${variant.file}`;
+  const uses = files.get(fileKey) ?? [];
+  files.set(fileKey, uses);
+  if (uses.some((use) => use.variant.key === variant.key)) return {};
+  uses.push({ variant, requester, namedByOtherPackage });
+  return reportTwoBuildsOfSharedPackage(context, variant.name);
+}
+
+/** Records that a package is shared, and reports it when the build already has two versions of it, or one of its files from two CDN builds. */
 export function markSharedPackage(
   context: CdnImportsContext,
   packageName: string,
@@ -153,7 +342,11 @@ export function markSharedPackage(
   const { sharedPackages } = context.duplicatePackageReports;
   if (sharedPackages.has(packageName)) return {};
   sharedPackages.add(packageName);
-  return reportTwoVersionsOfSharedPackage(context, packageName);
+  return addPackageResolveMessages(
+    {},
+    reportTwoVersionsOfSharedPackage(context, packageName),
+    reportTwoBuildsOfSharedPackage(context, packageName),
+  );
 }
 
 /** Records each peer dependency of a published package in the build as a shared package; see `markSharedPackage`. */

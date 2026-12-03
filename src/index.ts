@@ -25,11 +25,16 @@ export function CDNImports(options?: Options): Plugin {
       build.onStart(() => context.startBuild());
 
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
-      build.onResolve({ filter: URL_RE }, (args) => ({
-        // Normalised, so that this ID equals the one a relative import of the same file gets.
-        path: new URL(args.path).href,
-        namespace: "cdn-imports",
-      }));
+      build.onResolve({ filter: URL_RE }, (args) =>
+        args.namespace === "cdn-imports"
+          ? // A URL inside a provider's build may name a package that the user pinned.
+            resolveCdnModuleImport(context, args)
+          : {
+              // Normalised, so that this ID equals the one a relative import of the same file gets.
+              path: new URL(args.path).href,
+              namespace: "cdn-imports",
+            },
+      );
 
       // intercept all import paths inside downloaded files and resolve them against the original URL of the downloaded file
       build.onResolve({ filter: /.*/, namespace: "cdn-imports" }, (args) =>

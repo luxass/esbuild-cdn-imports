@@ -30,6 +30,8 @@ export interface CdnProvider {
   isBuiltModuleUrl: (url: URL) => boolean;
   /** Reads the package that a URL in a build names; a build output path or a published file names none. */
   readBuiltPackageUrl: (url: URL) => ProviderPackageUrl | undefined;
+  /** Returns the URL under which the plugin itself requests the package that an import in a build names, so that both are one module. */
+  canonicalizeBuiltPackageUrl?: (context: CdnImportsContext, url: URL, specifier: string) => URL;
   /** Returns a build warning when the response is a stub that the provider served, with HTTP 200, for a build it could not make. */
   readBuildFailureWarning?: (responseUrl: URL, contents: Uint8Array) => string | undefined;
   /** Returns the URL that relative imports of a response resolve against, when it is not the response URL. */

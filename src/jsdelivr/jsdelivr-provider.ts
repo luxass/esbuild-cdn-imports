@@ -1,7 +1,7 @@
 import { buildCdnPackageUrl } from "../cdn-package-url";
 import type { CdnProvider } from "../cdn-provider";
 import { isCommonJsImport } from "../package-entries";
-import { isExactNpmVersion } from "../package-versions";
+import { resolveProviderBuildVersion } from "../provider-build-version";
 import { isPublishedAssetPath } from "../published-file-probe";
 import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
 import {
@@ -18,7 +18,7 @@ export const jsdelivrProvider: CdnProvider = {
   buildsNameExactVersions: true,
 
   async resolveProviderPackage(context, parsed, kind) {
-    const { resolvedOptions, packageManifestStore } = context;
+    const { resolvedOptions } = context;
     // jsDelivr has no request options; `useJsdelivrEsm` is its only switch.
     if (resolvedOptions.cdnOptions) throw new Error("Unsupported CDN request options");
     if (!resolvedOptions.useJsdelivrEsm) return undefined;
@@ -28,17 +28,11 @@ export const jsdelivrProvider: CdnProvider = {
     if (isPublishedAssetPath(parsed.path ?? "")) return undefined;
 
     // The build's URL is the module ID, because jsDelivr builds import each other by it.
-    const version = await packageManifestStore.resolveExactVersion(parsed.name, parsed.version);
+    const { version, warnings } = await resolveProviderBuildVersion(context, "jsDelivr", parsed);
     return {
       path: buildCdnPackageUrl("jsdelivr", `${parsed.name}@${version}${parsed.path ?? ""}/+esm`),
       namespace: "cdn-imports",
-      warnings: isExactNpmVersion(version)
-        ? undefined
-        : [
-            {
-              text: `Could not read the exact version of ${parsed.name}@${version} from jsDelivr. If another module imports ${parsed.name} by its exact version, the bundle will contain two copies. Pin it with the "versions" option.`,
-            },
-          ],
+      warnings,
     };
   },
 

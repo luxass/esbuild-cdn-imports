@@ -42,8 +42,10 @@ it("puts esm.sh external-all in the URL path", async () => {
 
 it("uses the transformed UNPKG host and its canonical query", async () => {
   serve([
+    // esm.unpkg.com builds import each other by exact version, so the tag is resolved first.
+    cdnManifest("https://unpkg.com/pkg@latest/package.json", { name: "pkg", version: "1.2.3" }),
     cdnBody(
-      "https://esm.unpkg.com/pkg@latest/feature?conditions=custom&deps=dep%402&dev=&external=react&target=node",
+      "https://esm.unpkg.com/pkg@1.2.3/feature?conditions=custom&deps=dep%402&dev=&external=react&target=node",
       "export const actual = 42;",
     ),
   ]);

@@ -13,6 +13,7 @@ export const providers = {
   "jsdelivr-raw": { cdn: "jsdelivr", useJsdelivrEsm: false },
   "unpkg-raw": { cdn: "unpkg" },
   "unpkg-provider": { cdnOptions: { cdn: "unpkg" } },
+  "unpkg-esm": { cdnOptions: { cdn: "unpkg", esm: true } },
 };
 
 export const cases = [

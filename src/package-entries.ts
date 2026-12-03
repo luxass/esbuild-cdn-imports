@@ -15,10 +15,10 @@ export interface CdnPackageManifest {
   peerDependencies?: Record<string, string>;
 }
 
-/** An exports map did not permit the requested entry for this build. */
+/** An `exports` or `imports` map did not permit the requested entry for this build. */
 export class PackageExportError extends Error {}
 
-/** Reports whether esbuild is resolving a source CommonJS require. */
+/** Reports whether esbuild is resolving a `require()` or `require.resolve()` call. */
 export function isCommonJsImport(kind: OnResolveArgs["kind"]): boolean {
   return kind === "require-call" || kind === "require-resolve";
 }
@@ -37,10 +37,7 @@ function readPackageConditions(
   ];
 }
 
-/**
- * Resolves a `#name` import through the importing package's `imports` field.
- * Returns a package file (`./lib/x.js`) or the bare specifier of another package.
- */
+/** Resolves a `#name` import to a package file (`./lib/x.js`) or to another package's bare specifier. */
 export function selectPackageImport(
   manifest: CdnPackageManifest,
   specifier: string,
@@ -71,10 +68,10 @@ export function selectPackageEntry(
 ): string {
   const platform = options.platform ?? "browser";
   const commonJs = isCommonJsImport(kind);
-  if (Object.hasOwn(manifest, "exports")) {
+  // Node ignores "exports": null and uses the legacy fields.
+  if (manifest.exports != null) {
     const entry = subpath ? `.${subpath}` : ".";
     try {
-      if (manifest.exports == null) throw new Error("The exports map does not expose any entry");
       const target = resolveExports(manifest, entry, {
         unsafe: true,
         conditions: readPackageConditions(kind, options),
@@ -92,15 +89,15 @@ export function selectPackageEntry(
   }
   if (subpath) return subpath;
 
+  // Off the browser, esbuild reads "main" first for import as well, so that an import and a
+  // require() of one package load the same file.
   const fields =
     options.mainFields ??
     (platform === "browser"
       ? commonJs
         ? ["browser", "main", "module"]
         : ["browser", "module", "main"]
-      : commonJs
-        ? ["main", "module"]
-        : ["module", "main"]);
+      : ["main", "module"]);
   for (const field of fields) {
     const candidate = manifest[field];
     if (typeof candidate === "string" && candidate.length > 0) {
@@ -110,15 +107,30 @@ export function selectPackageEntry(
   return "";
 }
 
-/** Reads a raw parent package's declared dependency range without guessing a version. */
+function readOwnRange(ranges: Record<string, string> | undefined, name: string) {
+  if (!ranges || !Object.hasOwn(ranges, name)) return undefined;
+  const range: unknown = ranges[name];
+  return typeof range === "string" ? range : undefined;
+}
+
+/** The range a package declares for a dependency, and whether the app must provide that package. */
+export interface DeclaredDependency {
+  range: string;
+  /** A peer dependency exists once, in the version the app chose. */
+  peer: boolean;
+}
+
+/** Reads what a package declares for a dependency; its own name gives its own version. */
 export function getDeclaredDependency(
   manifest: CdnPackageManifest,
   name: string,
-): string | undefined {
-  if (manifest.name === name) return manifest.version;
-  return (
-    manifest.optionalDependencies?.[name] ??
-    manifest.dependencies?.[name] ??
-    manifest.peerDependencies?.[name]
-  );
+): DeclaredDependency | undefined {
+  if (manifest.name === name) {
+    return manifest.version === undefined ? undefined : { range: manifest.version, peer: false };
+  }
+  const range =
+    readOwnRange(manifest.optionalDependencies, name) ?? readOwnRange(manifest.dependencies, name);
+  if (range !== undefined) return { range, peer: false };
+  const peerRange = readOwnRange(manifest.peerDependencies, name);
+  return peerRange === undefined ? undefined : { range: peerRange, peer: true };
 }

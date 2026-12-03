@@ -4,25 +4,25 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 import type { CdnImportsContext } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import { isCommonJsImport } from "./package-entries";
+import { isExactNpmVersion } from "./package-versions";
 import type { ResolvedCdnImportsOptions } from "./plugin-options";
+import { isPublishedAssetPath } from "./raw-file-probe";
 
 /** Reports whether the configured provider builds this import itself, and so chooses the entry file. */
 export function providerSelectsPackageEntry(
   resolvedOptions: ResolvedCdnImportsOptions,
   kind: OnResolveArgs["kind"],
+  subpath: string | undefined,
 ): boolean {
   if (resolvedOptions.cdn === "esm") return true;
-  // jsDelivr only builds ES modules; a require() loads the published CommonJS file.
-  return (
-    resolvedOptions.cdn === "jsdelivr" && resolvedOptions.useJsdelivrEsm && !isCommonJsImport(kind)
-  );
+  if (resolvedOptions.cdn !== "jsdelivr" || !resolvedOptions.useJsdelivrEsm) return false;
+  // jsDelivr only builds ES modules. A require(), a stylesheet import, and an asset such as
+  // "pkg/style.css" load the published file.
+  if (isCommonJsImport(kind) || kind === "import-rule" || kind === "url-token") return false;
+  return !isPublishedAssetPath(subpath ?? "");
 }
 
-/**
- * Uses the provider's own package URL as the esbuild module ID.
- * A provider's build imports its dependencies through these URLs, so an app import
- * and a library's import of the same package must name the same URL to share one module.
- */
+/** Uses the provider's own package URL as the module ID, because provider builds import each other by it. */
 export async function resolveTransformedPackage(
   context: CdnImportsContext,
   parsed: ReturnType<typeof parsePackage>,
@@ -36,6 +36,13 @@ export async function resolveTransformedPackage(
     return {
       path: buildCdnPackageUrl("jsdelivr", `${parsed.name}@${version}${subpath}/+esm`),
       namespace: "cdn-imports",
+      warnings: isExactNpmVersion(version)
+        ? undefined
+        : [
+            {
+              text: `Could not read the exact version of ${parsed.name}@${version} from jsDelivr. If another module imports ${parsed.name} by its exact version, the bundle will contain two copies. Pin it with the "versions" option.`,
+            },
+          ],
     };
   }
 

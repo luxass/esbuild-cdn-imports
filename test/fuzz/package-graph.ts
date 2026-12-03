@@ -89,10 +89,15 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
     : true;
   const providerSuffix =
     { "unpkg-esm": "?target=es2022", "jsdelivr-esm": "/+esm" }[style as string] ?? "";
+  // The manifest of a tag reports this version, and the provider URL then uses it.
+  const pinnedVersion = providerBuilt && readsManifest ? "9.8.7" : undefined;
+  const builtRoot = pinnedVersion ? `${provider.base}/${name}@${pinnedVersion}` : root;
   const entryUrl = providerBuilt
-    ? `${root}${subpath}${providerSuffix}`
+    ? `${builtRoot}${subpath}${providerSuffix}`
     : `${root}/dist/${entryName}.${mode}`;
-  const finalUrl = graph.redirect ? `${root}/resolved/${entryName}.${mode}?redirect=1` : entryUrl;
+  const finalUrl = graph.redirect
+    ? `${builtRoot}/resolved/${entryName}.${mode}?redirect=1`
+    : entryUrl;
 
   const urls = graph.nodes.map((node, index) => {
     const file = `chunk-${index}.${node.commonJs ? "cjs" : "mjs"}`;
@@ -112,6 +117,7 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
     routes.push(
       cdnManifest(`${root}/package.json`, {
         name,
+        ...(pinnedVersion ? { version: pinnedVersion } : {}),
         exports: {
           [graph.wildcard ? "./run/*" : "."]: {
             import: `./dist/${graph.wildcard ? "entry-*" : "entry"}.mjs`,

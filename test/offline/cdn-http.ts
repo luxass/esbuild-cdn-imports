@@ -13,6 +13,7 @@ export function useCdnHttp() {
   const expected: string[] = [];
   const seen: string[] = [];
   const unexpected: string[] = [];
+  const queued = new Map<string, Array<() => Response>>();
   // The fallback answers with a network error, so a request that no route serves is
   // recorded and can never reach a real CDN.
   const server = setupServer(
@@ -30,6 +31,7 @@ export function useCdnHttp() {
     const routes = expected.splice(0).sort();
     const missed = unexpected.splice(0);
     server.resetHandlers();
+    queued.clear();
     expect(missed, "unmatched CDN requests").toEqual([]);
     expect(received, "CDN request ledger").toEqual(routes);
   };
@@ -40,14 +42,26 @@ export function useCdnHttp() {
     for (const route of routes) {
       const method = route.method ?? "GET";
       const url = new URL(route.url).href;
-      expected.push(`${method} ${url}`);
+      const key = `${method} ${url}`;
+      expected.push(key);
+      // Routes for one method and URL answer in the order served: a 503, then the retry's 200.
+      const responses = queued.get(key);
+      if (responses) {
+        responses.push(route.response);
+        continue;
+      }
+      const answers = [route.response];
+      queued.set(key, answers);
+      let requests = 0;
       const register = method === "HEAD" ? http.head : http.get;
       server.use(
         register(
           ({ request }) => request.url === url,
           () => {
-            seen.push(`${method} ${url}`);
-            return route.response();
+            seen.push(key);
+            const respond = answers[requests] ?? answers.at(-1);
+            requests += 1;
+            return respond?.() ?? HttpResponse.error();
           },
         ),
       );

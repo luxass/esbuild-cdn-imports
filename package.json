@@ -62,10 +62,12 @@
   },
   "dependencies": {
     "cdn-resolve": "catalog:prod",
-    "resolve.exports": "catalog:prod"
+    "resolve.exports": "catalog:prod",
+    "semver": "catalog:prod"
   },
   "devDependencies": {
     "@types/node": "catalog:dev",
+    "@types/semver": "catalog:dev",
     "esbuild": "catalog:dev",
     "fast-check": "catalog:dev",
     "msw": "catalog:dev",

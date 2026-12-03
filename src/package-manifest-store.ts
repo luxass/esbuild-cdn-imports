@@ -1,5 +1,6 @@
 import type { SupportedCDNS } from "cdn-resolve";
 
+import { fetchFromCdn } from "./cdn-fetch";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnPackageManifest } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
@@ -21,7 +22,7 @@ export function createPackageManifestStore(cdn: SupportedCDNS): PackageManifestS
   async function fetchPackageJson(packageName: string, version: string) {
     const url = buildCdnPackageUrl(cdn, `${packageName}@${version}/package.json`);
 
-    const res = await fetch(url);
+    const res = await fetchFromCdn(url);
     if (!res.ok) {
       throw new Error(`Failed to fetch package.json for ${packageName}@${version}: ${res.status}`);
     }

@@ -21,5 +21,6 @@ export function buildCdnPackageUrl(cdn: SupportedCDNS, path: string): string {
   // ensure we have exactly one leading slash
   const withLeadingSlash = normalizedPath.startsWith("/") ? normalizedPath : `/${normalizedPath}`;
 
-  return normalizeCdnUrl(cdn, withLeadingSlash);
+  // A module ID is compared as a string, so "^" must be encoded the way a response URL is.
+  return new URL(normalizeCdnUrl(cdn, withLeadingSlash)).href;
 }

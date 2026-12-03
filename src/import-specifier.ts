@@ -3,13 +3,22 @@ export const URL_RE = /^https?:\/\//;
 
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
 
-/** Returns the matching externals entry when the specifier is that entry or a subpath of it. */
-export function isExternalImport(module: string, external: string[]) {
-  if (!Array.isArray(external)) {
-    throw new TypeError("external must be an array");
-  }
+function matchesExternalPattern(pattern: string, specifier: string): boolean {
+  const [prefix = "", suffix = ""] = pattern.split("*", 2);
+  return (
+    specifier.length >= prefix.length + suffix.length &&
+    specifier.startsWith(prefix) &&
+    specifier.endsWith(suffix)
+  );
+}
 
-  return external.find((it) => it === module || module.startsWith(`${it}/`));
+/** Tests a specifier against `external` entries: an exact name, a subpath of it, or an esbuild `*` pattern. */
+export function isExternalImport(specifier: string, externals: readonly string[]): boolean {
+  return externals.some((entry) =>
+    entry.includes("*")
+      ? matchesExternalPattern(entry, specifier)
+      : entry === specifier || specifier.startsWith(`${entry}/`),
+  );
 }
 
 /** Tests for a specifier such as `node:fs` or `cloudflare:email`, which names no npm package. */

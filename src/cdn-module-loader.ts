@@ -1,5 +1,6 @@
 import type { OnLoadArgs, OnLoadResult } from "esbuild";
 
+import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
 import { selectModuleLoader } from "./module-loader-selection";
@@ -17,7 +18,7 @@ export async function loadCdnModule(
   const requestUrl = new URL(args.path);
 
   debugLog("Load URL:", requestUrl.href);
-  const res = await fetch(requestUrl).catch((error: unknown) => {
+  const res = await fetchFromCdn(requestUrl).catch((error: unknown) => {
     throw new Error(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
   });
   const responseUrl = res.url || requestUrl.href;
@@ -48,8 +49,7 @@ export async function loadCdnModule(
         ]
       : undefined,
     pluginData: {
-      packageUrl: responseUrl,
-      raw: moduleData?.raw,
+      responseUrl,
       manifest: moduleData?.manifest,
       packageRootUrl: moduleData?.packageRootUrl,
     } satisfies CdnModuleData,

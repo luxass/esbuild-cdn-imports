@@ -1,7 +1,7 @@
 import type { CdnPackageManifest } from "./package-entries";
 
-/** A `browser` field entry: a replacement, or `false` to leave the module out of browser builds. */
-export type BrowserReplacement = string | false;
+/** A `browser` field entry: a file of the declaring package, another module, or `false` for none. */
+export type BrowserReplacement = { file: string } | { module: string } | false;
 
 function readBrowserMap(manifest: CdnPackageManifest): Record<string, unknown> | undefined {
   const { browser } = manifest;
@@ -14,10 +14,15 @@ function readBrowserReplacement(
 ): BrowserReplacement | undefined {
   if (!Object.hasOwn(map, key)) return undefined;
   const replacement = map[key];
-  return replacement === false || typeof replacement === "string" ? replacement : undefined;
+  if (replacement === false) return false;
+  if (typeof replacement !== "string") return undefined;
+  // "./shim.js" is a file of the declaring package; "shim-package" names another module.
+  return /^\.{0,2}\//u.test(replacement)
+    ? { file: replacement.replace(/^\.?\/+/u, "") }
+    : { module: replacement };
 }
 
-/** Finds the `browser` replacement for a package file such as `./lib/node`, trying the forms a bundler would. */
+/** Finds the `browser` replacement for a package file such as `./lib/node`, with or without its extension. */
 export function findBrowserFileReplacement(
   manifest: CdnPackageManifest,
   packageFile: string,

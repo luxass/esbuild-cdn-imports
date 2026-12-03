@@ -1,10 +1,7 @@
 const JSDELIVR_BUILD_FAILURE_BANNER =
   /^\/\*\*\r?\n \* Failed to bundle using [^:\r\n]+: ([^\r\n]+?)\.?\r?\n/u;
 
-/**
- * Reads the reason from the stub that jsDelivr serves, with HTTP 200, when it cannot build `+esm`.
- * The stub throws at run time, so a build that includes it looks successful but is not usable.
- */
+/** Reads jsDelivr's reason from the throwing stub it serves, with HTTP 200, when it cannot build `+esm`. */
 export function readJsdelivrBuildFailure(
   responseUrl: URL,
   contents: Uint8Array,

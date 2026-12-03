@@ -27,7 +27,8 @@ export interface Options {
   versions?: Record<string, string>;
 
   /**
-   * The default loader to use for files, that doesn't have a file extension
+   * The loader to use for files, that doesn't have a known file extension.
+   * When unset, the response content type selects `json` or `css`, and anything else is `js`.
    * @default js
    */
   defaultLoader?: Loader;
@@ -69,7 +70,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     cdn,
     cdnOptions: options?.cdnOptions,
     exclude: options?.exclude || [],
-    versions: options?.versions || {},
+    // No prototype, so that a package named "constructor" does not read Object.prototype.
+    versions: Object.assign(Object.create(null) as Record<string, string>, options?.versions),
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,
     relativeImportsHandler: options?.relativeImportsHandler,

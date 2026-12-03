@@ -49,18 +49,25 @@ The plugin turns `import "preact"` into a URL in one of two ways. Which one appl
 
 **The CDN builds the package.** This is the default on esm.sh, and for `import` on jsDelivr (`useJsdelivrEsm`, on by default). The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN chooses the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On jsDelivr, a tag or range such as `latest` or `^10` is first pinned to the exact version in `package.json`, because jsDelivr builds import exact versions.
 
+A `versions` pin also applies inside a CDN build. A library's build may import `react@>=18` or an older exact version, which would add a second React next to the one your code imports. The plugin rewrites such a package URL to the pinned version, so pin every package that must exist once. It leaves the URL alone, and reports a warning, when the build asks for another major version than the pin.
+
 In this mode the CDN decides which export conditions apply. esbuild's `platform` and `conditions` do not reach it. To choose them, use `cdnOptions` on esm.sh or UNPKG, or use published files as described next.
 
 If jsDelivr cannot build a package, it answers with a stub that throws when the bundle runs. The build reports a warning that names the module and jsDelivr's reason.
 
 **The CDN serves published files.** This applies to UNPKG, to jsDelivr with `useJsdelivrEsm: false`, and to `require()` on jsDelivr. The plugin resolves the package the way npm and a bundler do:
 
-1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. It reads `package.json` for that version and uses the exact version it reports in every file URL. Two ranges that resolve to one version share one module.
-2. It selects the entry from `exports`, or from `browser`, `module`, and `main`, using esbuild's `platform` and `conditions`. A package with no entry field loads `index.js`.
+1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. A pin always applies to your own imports and to peer dependencies. For a package's regular dependency it applies when the declared range allows the pin's major version (its minor version below 1.0.0), as `^19.2.0` allows a pin of `19.1.0`. A package that needs another major version, as `^4.0.0` beside a pin of `6.2.1`, gets that version as well, with a warning. It reads `package.json` for that version and uses the exact version it reports in every file URL. Two ranges that resolve to one version share one module.
+2. It selects the entry from `exports`, or from the legacy fields, using esbuild's `platform`, `conditions`, and `mainFields`. Like esbuild, it reads `browser`, `module`, then `main` for a browser build, and `main` before `module` otherwise. A package with no entry field loads `index.js`.
 3. On the browser platform it applies the `browser` field object. A file or module mapped to another file is replaced. One mapped to `false` becomes an empty module.
-4. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it sends `HEAD` requests for the `.js`, `.json`, and `index` forms on the same host and uses the first that exists.
+4. It resolves `#name` imports through the package's `imports` field.
+5. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it sends `HEAD` requests on the same host and uses the first file that exists. For `import` it tries `.js`, `.mjs`, and `.json`; for `require()` it tries `.js`, `.json`, `.node`, and `.cjs`; then the same extensions for `index` in that directory. A subpath that is a directory with its own `package.json`, such as `rxjs/operators`, uses the entry that file names.
 
 An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
+
+Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, the name means the npm package when `versions` pins it or when the importing package declares it as a dependency. `require("events/")`, with a trailing slash, always means the npm package.
+
+On jsDelivr with `useJsdelivrEsm` on, a stylesheet or other non-JavaScript file such as `pkg/style.css` is requested as a published file, because jsDelivr only builds JavaScript.
 
 esbuild cannot turn a `require()` of a Node builtin into an `import` in ESM output, so a Node bundle of CommonJS packages in `format: "esm"` fails at run time with `Dynamic require of "tty" is not supported`. This happens without the plugin too. Use `format: "cjs"`, or add a `createRequire` banner:
 
@@ -70,7 +77,7 @@ banner: {
 }
 ```
 
-**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL.
+**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL. The plugin reads no `package.json` for it, so `browser` and `imports` maps do not apply to that file.
 
 ## Loaders
 
@@ -82,6 +89,8 @@ The plugin chooses the esbuild loader for each downloaded module from the final 
 4. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
 
 In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to.
+
+A request that fails with status 429, 502, 503, or 504, or with a connection error, is tried up to three times.
 
 ## Provider request options
 

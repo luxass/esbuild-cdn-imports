@@ -1,7 +1,8 @@
 import { builtinModules } from "node:module";
 
-import type { PluginBuild } from "esbuild";
+import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
+import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
@@ -11,10 +12,11 @@ import { createRawFileProbe } from "./raw-file-probe";
 
 /** The `pluginData` that resolve and load hooks pass along with a `cdn-imports` module. */
 export interface CdnModuleData {
-  packageUrl?: string;
-  raw?: boolean;
+  /** The module's URL after redirects; relative imports in it resolve against this URL. */
+  responseUrl?: string;
+  /** The `package.json` of the published package that the module belongs to. */
   manifest?: CdnPackageManifest;
-  /** Root URL, ending in `/`, of the raw npm package that owns the module and its `manifest`. */
+  /** Root URL, ending in `/`, of that package at its exact version; enables its browser and imports maps. */
   packageRootUrl?: string;
 }
 
@@ -28,6 +30,16 @@ export interface CdnImportsContext {
   debugLog: (...args: any[]) => void;
   packageManifestStore: PackageManifestStore;
   rawFileProbe: RawFileProbe;
+  /** Returns a warning list for a message the first time a build reports it, then nothing. */
+  warnOnce: (text: string) => Array<{ text: string }> | undefined;
+  /** Starts a new build: forgets cached CDN answers and the warnings already reported. */
+  startBuild: () => void;
+  /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
+  resolveBareImport: (
+    specifier: string,
+    kind: OnResolveArgs["kind"],
+    parent: CdnModuleData | undefined,
+  ) => Promise<OnResolveResult>;
 }
 
 /** Creates the shared hook state for one `setup` call; registers no hooks itself. */
@@ -52,12 +64,26 @@ export function createCdnImportsContext(
   // A file type the user gave a loader is a real extension, not a dotted module name.
   const rawFileProbe = createRawFileProbe(Object.keys(build.initialOptions.loader ?? {}));
 
-  return {
+  const reportedWarnings = new Set<string>();
+  const context: CdnImportsContext = {
     resolvedOptions,
     build,
     externals,
     debugLog,
     packageManifestStore,
     rawFileProbe,
+    warnOnce(text) {
+      if (reportedWarnings.has(text)) return undefined;
+      reportedWarnings.add(text);
+      return [{ text }];
+    },
+    startBuild() {
+      packageManifestStore.clear();
+      rawFileProbe.clear();
+      reportedWarnings.clear();
+    },
+    resolveBareImport: (specifier, kind, parent) =>
+      resolveBareCdnImport(context, specifier, kind, parent),
   };
+  return context;
 }

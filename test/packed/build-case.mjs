@@ -48,6 +48,7 @@ subscribe("undici:request:headers", ({ request, response }) => {
   if (request.method === "GET") getRedirects.set(record.url, record.redirect);
 });
 
+const knownLimitation = fixture.esbuildLimitation ?? fixture.providerLimitation;
 const result = await runCase();
 console.log(
   JSON.stringify({
@@ -91,6 +92,9 @@ async function runCase() {
       { text: String(error.message) },
     ];
     const warnings = (error.warnings ?? []).map(({ text }) => text);
+    if (knownLimitation && errors.some(({ text }) => knownLimitation.test(text))) {
+      return { status: "known-limitation", errors, warnings };
+    }
     if (
       fixture.deny &&
       proxyErrors().length === 0 &&
@@ -191,16 +195,15 @@ async function runCase() {
     return { ...graph, status: "graph-failure" };
   }
   const runtime = await runBundle(bundle.outputFiles, platform, format);
-  if (fixture.esbuildLimitation) {
-    // The same local build fails the same way without this plugin; a control case shows the fix.
-    const observed = runtime.error !== undefined && fixture.esbuildLimitation.test(runtime.error);
+  if (knownLimitation) {
+    // The failure belongs to esbuild or to the provider's own build, and a control case or an
+    // explicit URL import shows the same result without this plugin's resolution.
+    const observed = runtime.error !== undefined && knownLimitation.test(runtime.error);
     return {
       ...graph,
       ...runtime,
       status: observed && !graphErrors.length ? "known-limitation" : "runtime-failure",
-      ...(observed
-        ? {}
-        : { error: `Expected esbuild limitation ${fixture.esbuildLimitation} did not occur` }),
+      ...(observed ? {} : { error: `Expected limitation ${knownLimitation} did not occur` }),
     };
   }
   return {

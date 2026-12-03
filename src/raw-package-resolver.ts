@@ -1,6 +1,7 @@
 import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
+import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import { findBrowserFileReplacement } from "./package-browser-map";
@@ -21,15 +22,26 @@ export function resolveDisabledModule(path: string): OnResolveResult {
   return { path, namespace: DISABLED_MODULE_NAMESPACE };
 }
 
-function toPackageFile(replacement: string): string {
-  return replacement.replace(/^\.?\/+/u, "");
+/** Reads the entry of a subdirectory with its own `package.json`, as `rxjs/operators` has. */
+async function readDirectoryPackageEntry(
+  build: PluginBuild,
+  directory: URL,
+  kind: OnResolveArgs["kind"],
+): Promise<URL | undefined> {
+  const response = await fetchFromCdn(new URL("package.json", directory));
+  if (!response.ok) return undefined;
+  const nested = (await response.json()) as Partial<CdnPackageManifest>;
+  // Such a file only points at an entry; exports belong to the package's root manifest.
+  const entry = selectPackageEntry(
+    { ...nested, name: nested.name ?? "", exports: undefined },
+    undefined,
+    kind,
+    build.initialOptions,
+  );
+  return entry ? new URL(entry.slice(1), directory) : undefined;
 }
 
-/**
- * Resolves a bare import to a published file, the way npm and a bundler would:
- * exact version first, then `exports` or the legacy entry fields, the `browser` map,
- * and a probe for an omitted extension or a directory index.
- */
+/** Resolves a bare import to a published file: exact version, entry, `browser` map, then a file probe. */
 export async function resolveRawPackage(
   context: CdnImportsContext,
   parsed: ReturnType<typeof parsePackage>,
@@ -37,59 +49,77 @@ export async function resolveRawPackage(
 ): Promise<OnResolveResult> {
   const { resolvedOptions, build, debugLog, packageManifestStore, rawFileProbe } = context;
   const { cdn } = resolvedOptions;
+  // "pkg/" names the package itself, not a subpath.
+  const subpath = parsed.path === "/" ? undefined : parsed.path;
 
   let manifest: CdnPackageManifest;
   try {
     manifest = await packageManifestStore.get(parsed.name, parsed.version);
   } catch (error) {
     debugLog("Could not load package metadata:", error);
+    const path = buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`);
     return {
-      path: buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${parsed.path ?? ""}`),
+      path,
       namespace: "cdn-imports",
+      warnings: context.warnOnce(
+        `Could not read package.json of ${parsed.name}@${parsed.version} (${error instanceof Error ? error.message : String(error)}). The plugin requests ${path} as written, without the package's entry fields or dependency versions.`,
+      ),
     };
   }
 
   // Every file URL uses the exact version, so two ranges that resolve to it share one module.
-  const version =
+  const exactVersion =
     typeof manifest.version === "string" && isExactNpmVersion(manifest.version)
       ? manifest.version
-      : parsed.version;
-  const packageRootUrl = new URL(`${buildCdnPackageUrl(cdn, `${parsed.name}@${version}`)}/`).href;
+      : undefined;
+  const version = exactVersion ?? parsed.version;
+  const packageRootUrl = `${buildCdnPackageUrl(cdn, `${parsed.name}@${version}`)}/`;
+  // Without an exact version a CDN may redirect out of this root, so files cannot be matched to it.
+  const owner: CdnModuleData = { manifest, packageRootUrl: exactVersion && packageRootUrl };
 
   let entry: string;
   try {
-    entry = selectPackageEntry(manifest, parsed.path, kind, build.initialOptions);
+    entry = selectPackageEntry(manifest, subpath, kind, build.initialOptions);
   } catch (error) {
     if (!(error instanceof PackageExportError)) throw error;
     return { errors: [{ text: error.message }] };
   }
 
-  // An exports target is a complete file path. Legacy fields and subpaths follow
-  // CommonJS rules: the browser map applies, and the extension or index may be omitted.
-  const selectedByExports = Object.hasOwn(manifest, "exports");
-  if (!selectedByExports) {
-    if (entry === "") entry = "/index";
-    if (isBrowserBuild(build)) {
-      const replacement = findBrowserFileReplacement(manifest, `.${entry}`);
-      if (replacement === false) return resolveDisabledModule(packageRootUrl + entry.slice(1));
-      if (replacement !== undefined) entry = `/${toPackageFile(replacement)}`;
+  // An exports target is a complete file path. Legacy fields and subpaths follow CommonJS
+  // rules: the browser map applies, and the extension or directory index may be omitted.
+  const selectedByExports = manifest.exports != null;
+  if (selectedByExports) {
+    return {
+      path: new URL(entry.slice(1), packageRootUrl).href,
+      namespace: "cdn-imports",
+      pluginData: owner,
+    };
+  }
+
+  if (entry === "") entry = "/index";
+  if (isBrowserBuild(build)) {
+    const replacement = findBrowserFileReplacement(manifest, `.${entry}`);
+    if (replacement === false) return resolveDisabledModule(packageRootUrl + entry.slice(1));
+    if (replacement && "module" in replacement) {
+      return context.resolveBareImport(replacement.module, kind, owner);
     }
+    if (replacement) entry = `/${replacement.file}`;
   }
 
   const url = new URL(entry.slice(1), packageRootUrl);
   return {
-    path: selectedByExports
-      ? url.href
-      : await rawFileProbe.findPublishedFile(url, isCommonJsImport(kind)),
+    path: await rawFileProbe.findPublishedFile(
+      url,
+      isCommonJsImport(kind),
+      // Only a subpath import can name a directory that has its own package.json.
+      subpath ? (directory) => readDirectoryPackageEntry(build, directory, kind) : undefined,
+    ),
     namespace: "cdn-imports",
-    pluginData: { manifest, packageRootUrl } satisfies CdnModuleData,
+    pluginData: owner,
   };
 }
 
-/**
- * Resolves a relative or root-relative import of a module that holds published source,
- * either a raw package file or an explicit URL.
- */
+/** Resolves a relative or root-relative import of published source: a package file or an explicit URL. */
 export async function resolveRawModuleUrl(
   context: CdnImportsContext,
   url: URL,
@@ -101,20 +131,26 @@ export async function resolveRawModuleUrl(
   const packageRootUrl = parent?.packageRootUrl;
   const manifest = parent?.manifest;
   let target = url;
-  let pluginData: CdnModuleData = {
-    raw: parent?.raw,
-    manifest: rootRelative ? undefined : manifest,
-  };
+  let pluginData: CdnModuleData;
 
-  if (packageRootUrl && manifest && target.href.startsWith(packageRootUrl)) {
+  if (!packageRootUrl) {
+    // The package root is unknown. A relative import most likely stays in the package.
+    pluginData = { manifest: rootRelative ? undefined : manifest };
+  } else if (manifest && target.href.startsWith(packageRootUrl)) {
     if (isBrowserBuild(build)) {
       const packageFile = `./${target.pathname.slice(new URL(packageRootUrl).pathname.length)}`;
       const replacement = findBrowserFileReplacement(manifest, packageFile);
       if (replacement === false) return resolveDisabledModule(target.href);
-      if (replacement !== undefined) target = new URL(toPackageFile(replacement), packageRootUrl);
+      if (replacement && "module" in replacement) {
+        return context.resolveBareImport(replacement.module, kind, parent);
+      }
+      if (replacement) target = new URL(replacement.file, packageRootUrl);
     }
     // The file stays in its package, so its own imports use the same manifest.
-    pluginData = { raw: parent.raw, manifest, packageRootUrl };
+    pluginData = { manifest, packageRootUrl };
+  } else {
+    // The import left the package, so the importer's manifest says nothing about the target.
+    pluginData = {};
   }
 
   return {

@@ -1,7 +1,7 @@
 import type { UnpkgESMOptions } from "cdn-resolve";
 import { buildUnpkgUrl } from "cdn-resolve";
 
-import type { BuiltPackageUrl } from "../cdn-provider";
+import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 import { URL_RE } from "../import-specifier";
 import type { CdnBuildOptions } from "../plugin-options";
 
@@ -51,4 +51,10 @@ export function readUnpkgEsmBuiltPackageUrl(
   const [, name, version, subpath = ""] = UNPKG_ESM_PACKAGE.exec(url.pathname) ?? [];
   if (!name || !version || name === UNPKG_ESM_NODE_SUBSTITUTES) return undefined;
   return { name, requested: decodeURIComponent(version), subpath };
+}
+
+/** Reads the package of any unpkg.com or esm.unpkg.com URL: a build or a published file. */
+export function readUnpkgModulePackage(url: URL): ModuleUrlPackage | undefined {
+  const [, name, version] = UNPKG_ESM_PACKAGE.exec(url.pathname) ?? [];
+  return name && version ? { name, version: decodeURIComponent(version) } : undefined;
 }

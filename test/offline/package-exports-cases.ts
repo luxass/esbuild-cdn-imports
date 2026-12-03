@@ -18,7 +18,6 @@ interface ProviderFixture {
    */
   providerBuilds?: {
     suffix: string;
-    pinsExactVersion: boolean;
     /** The query that the build URL gets in a browser build, which the import cases use. */
     browserPlatformQuery?: string;
   };
@@ -33,7 +32,11 @@ export function describePackageExports(
   describe(label, () => {
     it.each(npmPackageCases())("resolves $kind $specifier", async (testCase) => {
       const { name, version, kind, subpath, marker, specifier } = testCase;
-      const root = `${fixture.base}/${name}@${version}`;
+      // Every request gets its exact version first: a tag is read from the manifest, which the
+      // CDN serves at the tag's own path, and every module ID names that exact version.
+      const floating = !/^\d+\.\d+\.\d+/u.test(version);
+      const exactVersion = floating ? "4.5.6" : version;
+      const root = `${fixture.base}/${name}@${exactVersion}`;
       const entry = kind === "require" ? "dist/node.cjs" : "dist/module.mjs";
       const value = `${marker}:${kind}`;
       const { providerBuilds } = fixture;
@@ -42,12 +45,9 @@ export function describePackageExports(
         kind === "require"
           ? `module.exports = { value: ${JSON.stringify(value)} };`
           : `export const value = ${JSON.stringify(value)};`;
-      // jsDelivr needs the manifest only to turn a tag into an exact version.
-      const pinsFromManifest =
-        providerSelectsEntry && providerBuilds.pinsExactVersion && !/^\d+\.\d+\.\d+/u.test(version);
-      const manifest = cdnManifest(`${root}/package.json`, {
+      const manifest = cdnManifest(`${fixture.base}/${name}@${version}/package.json`, {
         name,
-        ...(pinsFromManifest ? { version: "4.5.6" } : {}),
+        version: exactVersion,
         exports: {
           [subpath ? `.${subpath}` : "."]: {
             import: "./dist/module.mjs",
@@ -57,11 +57,12 @@ export function describePackageExports(
       });
       let url: string;
       if (providerSelectsEntry) {
-        const builtRoot = pinsFromManifest ? `${fixture.base}/${name}@4.5.6` : root;
         const query = providerBuilds.browserPlatformQuery ?? "";
-        url = `${builtRoot}${subpath}${providerBuilds.suffix}${query}`;
-        serve([...(pinsFromManifest ? [manifest] : []), cdnBody(url, body)]);
+        url = `${root}${subpath}${providerBuilds.suffix}${query}`;
+        // A build needs the manifest only to turn a tag into an exact version.
+        serve([...(floating ? [manifest] : []), cdnBody(url, body)]);
       } else {
+        // The manifest that answers a tag is kept for the exact version too: one request.
         url = `${root}/${entry}${fixture.publishedFileQuery ?? ""}`;
         serve([manifest, cdnBody(url, body)]);
       }

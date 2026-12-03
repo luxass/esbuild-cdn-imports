@@ -3,6 +3,7 @@ import { isCommonJsImport } from "../package-entries";
 import {
   buildUnpkgEsmPackageUrl,
   readUnpkgEsmBuiltPackageUrl,
+  readUnpkgModulePackage,
   UNPKG_ESM_BUILD_TARGETS,
   UNPKG_ESM_HOST,
 } from "./unpkg-esm-package-url";
@@ -12,8 +13,6 @@ export const unpkgProvider: CdnProvider = {
   name: "unpkg",
   label: "UNPKG",
   hosts: ["unpkg.com", UNPKG_ESM_HOST],
-  // A build imports https://esm.unpkg.com/preact@10.26.9, never a tag or range.
-  buildsNameExactVersions: true,
   buildTargets: UNPKG_ESM_BUILD_TARGETS,
 
   // esm.unpkg.com caches a build by its path and ignores the options of later requests, so a
@@ -27,4 +26,5 @@ export const unpkgProvider: CdnProvider = {
 
   isBuiltModuleUrl: (url) => url.hostname === UNPKG_ESM_HOST && !url.searchParams.has("raw"),
   readBuiltPackageUrl: readUnpkgEsmBuiltPackageUrl,
+  readModulePackage: readUnpkgModulePackage,
 };

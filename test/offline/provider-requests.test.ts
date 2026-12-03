@@ -36,16 +36,23 @@ it("uses esm.sh build settings as query parameters on the npm subpath without re
 it('requests a standalone esm.sh build for bundle: "bundle"', async () => {
   serve([
     cdnBody(
-      "https://esm.sh/pkg@latest/feature?standalone=true&target=es2022",
+      "https://esm.sh/pkg@1.2.3/feature?standalone=true&target=es2022",
       "export const actual = 42;",
     ),
   ]);
-  const result = await buildCdnCase(moduleSource, { build: { bundle: "bundle" } });
+  const result = await buildCdnCase(moduleSource, {
+    versions: { pkg: "1.2.3" },
+    build: { bundle: "bundle" },
+  });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
 it("puts esm.sh external-all in the URL path", async () => {
-  serve([cdnBody("https://esm.sh/*pkg@latest/feature?target=es2022", "export const actual = 42;")]);
+  serve([
+    // The manifest request has no build settings: neither the "*" mark nor a query.
+    cdnManifest("https://esm.sh/pkg@latest/package.json", { name: "pkg", version: "1.2.3" }),
+    cdnBody("https://esm.sh/*pkg@1.2.3/feature?target=es2022", "export const actual = 42;"),
+  ]);
   const result = await buildCdnCase(moduleSource, { cdn: "esm", build: { external: true } });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
@@ -118,13 +125,13 @@ it("requests published esm.sh files with ?raw and the manifest without it", asyn
 it("keeps plugin exclusions and esbuild externals separate from CDN external settings", async () => {
   serve([
     cdnBody(
-      "https://esm.sh/pkg@latest/feature?target=es2022&external=react",
+      "https://esm.sh/pkg@1.2.3/feature?target=es2022&external=react",
       'export { useState } from "react";',
     ),
   ]);
   const result = await buildCdnCase(
     'export * from "pkg/feature"; export * from "local/feature";',
-    { exclude: ["local"], cdn: "esm", build: { external: ["react"] } },
+    { exclude: ["local"], cdn: "esm", versions: { pkg: "1.2.3" }, build: { external: ["react"] } },
     { format: "esm", external: ["react", "local"] },
   );
   expect(Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports)).toEqual(

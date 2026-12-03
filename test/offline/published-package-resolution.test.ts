@@ -102,7 +102,8 @@ function outputImports(result: { metafile?: Metafile }) {
   return Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
 }
 
-describe.each(rawProviders)("published package resolution on $provider", ({ base, options }) => {
+describe.each(rawProviders)("published package resolution on $provider", (rawProvider) => {
+  const { provider, base, options } = rawProvider;
   const root = `${base}/pkg@1.0.0`;
   const rawPackage = (
     id: string,
@@ -127,15 +128,19 @@ describe.each(rawProviders)("published package resolution on $provider", ({ base
       expectCdnInputs(result, [`${exact}/index.js`, `${exact}/child.js`]);
     });
 
-    it("keeps the selected version when the manifest reports no version", async () => {
+    it("keeps the selected version and warns when the manifest reports no version", async () => {
       const moving = `${base}/pkg@latest`;
       serve([
         cdnManifest(`${moving}/package.json`, { name: "pkg", main: "./index.js" }),
         cdnBody(`${moving}/index.js`, leaf("import", 42)),
       ]);
-      const result = await buildCdnCase(entrySource("import", "pkg"), options);
+      const result = await buildCdnCaseWithWarnings(entrySource("import", "pkg"), options);
       expect(valueOf(result)).toBe(42);
       expectCdnInputs(result, [`${moving}/index.js`]);
+      // The module ID holds a tag, which the plugin now reports on every CDN and in both modes.
+      expect(result.warnings.map(({ text }) => text)).toEqual([
+        expect.stringContaining(`Could not read the exact version of pkg@latest from ${provider}`),
+      ]);
     });
 
     it("requests the manifest once for two imports of one package and version", async () => {
@@ -322,21 +327,31 @@ describe.each(rawProviders)("published package resolution on $provider", ({ base
       expectCdnInputs(result, [`${base}/pkg@1.4.0/index.js`, `${base}/pkg@1.4.0/feature.js`]);
     });
 
-    it("loads one dependency file for two ranges that resolve to the same version", async () => {
+    it("loads one dependency file, and asks the CDN once, for two ranges that share a version", async () => {
       const dependency = { name: "dep", version: "1.4.0", main: "./index.js" };
-      const importer = { "index.js": 'export { token } from "dep";' };
-      const declares = (range: string) => ({ main: "./index.js", dependencies: { dep: range } });
+      const declares = (dependencies: Record<string, string>) => ({
+        main: "./index.js",
+        dependencies,
+      });
       serve([
-        ...rawPackage("a@1.0.0", importer, declares("^1.0.0")),
-        ...rawPackage("b@1.0.0", importer, declares("^1.2.0")),
-        // Each distinct range costs one manifest GET. `new URL` encodes `^` as the plugin's fetch does.
+        // "a" imports "b", so its own request for dep@^1.0.0 is the first one in every run.
+        ...rawPackage(
+          "a@1.0.0",
+          { "index.js": 'export { token as first } from "dep"; export { second } from "b";' },
+          declares({ dep: "^1.0.0", b: "1.0.0" }),
+        ),
+        ...rawPackage(
+          "b@1.0.0",
+          { "index.js": 'export { token as second } from "dep";' },
+          declares({ dep: "^1.2.0" }),
+        ),
+        // The first range costs one manifest GET. `new URL` encodes `^` as the plugin's fetch does.
+        // The second range allows the version that the build already has, so it costs nothing.
         cdnManifest(new URL(`${base}/dep@^1.0.0/package.json`).href, dependency),
-        cdnManifest(new URL(`${base}/dep@^1.2.0/package.json`).href, dependency),
         cdnBody(`${base}/dep@1.4.0/index.js`, "export const token = {};"),
       ]);
       const result = await buildCdnCase(
-        `import { token as first } from "a@1.0.0";
-         import { token as second } from "b@1.0.0";
+        `import { first, second } from "a@1.0.0";
          export const actual = first === second;`,
         options,
       );

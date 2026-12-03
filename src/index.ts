@@ -12,6 +12,7 @@ import { resolveSourceImport } from "./source-import-resolver";
 export type {
   CdnBuildOptions,
   CdnName,
+  DuplicatesReport,
   Options,
   PackageMode,
   PackageSettings,

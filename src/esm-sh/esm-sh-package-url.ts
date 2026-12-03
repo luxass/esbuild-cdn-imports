@@ -1,9 +1,10 @@
 import type { ESMOptions } from "cdn-resolve";
 import { buildESMUrl } from "cdn-resolve";
 
-import type { BuiltPackageUrl } from "../cdn-provider";
+import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 import type { CdnBuildOptions } from "../plugin-options";
 
+// A leading "*" marks a build that leaves every dependency external.
 const ESM_SH_PACKAGE = /^\/\*?((?:@[^/@]+\/)?[^/@*]+)@([^/]+)(\/.*)?$/u;
 // esm.sh build output lives under a target segment: /react@19.1.0/es2022/react.mjs.
 const ESM_SH_BUILD_OUTPUT = /^\/(?:es\d{4}|esnext|deno|denonext|node|X-[\w-]+)\//u;
@@ -64,4 +65,10 @@ export function readEsmShBuiltPackageUrl(url: URL): BuiltPackageUrl | undefined 
   // A file that was requested as published is no build, whoever names it.
   if (url.searchParams.has("raw")) return undefined;
   return { name, requested: decodeURIComponent(version), subpath };
+}
+
+/** Reads the package of any esm.sh module URL: a package URL, a build output path, or a published file. */
+export function readEsmShModulePackage(url: URL): ModuleUrlPackage | undefined {
+  const [, name, version] = ESM_SH_PACKAGE.exec(url.pathname) ?? [];
+  return name && version ? { name, version: decodeURIComponent(version) } : undefined;
 }

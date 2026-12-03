@@ -88,7 +88,6 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const mode = graph.requireEntry ? "cjs" : "mjs";
   const style = provider.buildStyle;
   const esmSh = style === "esm-sh" || style === "esm-sh-build";
-  const jsdelivrBuild = style === "jsdelivr-esm" || style === "jsdelivr-auto";
   // No provider has a build for require(). Auto mode selects a build for a browser build only.
   const buildsEntry = !graph.requireEntry;
   const browserBuild = graph.platform === "browser";
@@ -103,19 +102,18 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   }[style];
   // esm.unpkg.com builds packages; their manifests and published files come from unpkg.com.
   const publishedBase = style === "unpkg-esm" ? "https://unpkg.com" : provider.base;
-  const root = `${publishedBase}/${name}@${graph.version}`;
-  // jsDelivr and esm.unpkg.com builds need the manifest only to turn a tag into an exact version.
-  const readsManifest = providerBuilt
-    ? (jsdelivrBuild || style === "unpkg-esm") && !/^\d+\.\d+\.\d+/u.test(graph.version)
-    : true;
+  // Every request gets its exact version first. The manifest of a tag reports this version, at
+  // the tag's own path, and every module ID then names it: a build URL and a published file.
+  const floating = !/^\d+\.\d+\.\d+/u.test(graph.version);
+  const exactVersion = floating ? "9.8.7" : graph.version;
+  const root = `${publishedBase}/${name}@${exactVersion}`;
+  // A build needs the manifest only to turn a tag into an exact version. Published files need
+  // it for the entry too, and the answer to a tag also serves the exact version: one request.
+  const readsManifest = providerBuilt ? floating : true;
   // Every esm.sh build URL names a target, which comes from esbuild's platform.
   const esmShQuery = graph.platform === "node" ? "?target=node" : "?target=es2022";
   const providerSuffix = style === "unpkg-esm" ? "?target=es2022" : esmSh ? esmShQuery : "/+esm";
-  // The manifest of a tag reports this version, and the provider URL then uses it.
-  const pinnedVersion = providerBuilt && readsManifest ? "9.8.7" : undefined;
-  const builtRoot = providerBuilt
-    ? `${provider.base}/${name}@${pinnedVersion ?? graph.version}`
-    : root;
+  const builtRoot = providerBuilt ? `${provider.base}/${name}@${exactVersion}` : root;
   const entryUrl = providerBuilt
     ? `${builtRoot}${subpath}${providerSuffix}`
     : `${root}/dist/${entryName}.${mode}`;
@@ -149,9 +147,9 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const routes: Route[] = [];
   if (readsManifest) {
     routes.push(
-      cdnManifest(`${root}/package.json`, {
+      cdnManifest(`${publishedBase}/${name}@${graph.version}/package.json`, {
         name,
-        ...(pinnedVersion ? { version: pinnedVersion } : {}),
+        version: exactVersion,
         exports: {
           [graph.wildcard ? "./run/*" : "."]: {
             import: `./dist/${graph.wildcard ? "entry-*" : "entry"}.mjs`,

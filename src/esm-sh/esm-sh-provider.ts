@@ -4,6 +4,7 @@ import {
   buildEsmShPackageUrl,
   ESM_SH_BUILD_TARGETS,
   readEsmShBuiltPackageUrl,
+  readEsmShModulePackage,
   toEsmShPublishedFileUrl,
 } from "./esm-sh-package-url";
 
@@ -12,8 +13,6 @@ export const esmShProvider: CdnProvider = {
   name: "esm",
   label: "esm.sh",
   hosts: ["esm.sh"],
-  // A package URL may name a range; esm.sh resolves it and answers with exact build paths.
-  buildsNameExactVersions: false,
   buildTargets: ESM_SH_BUILD_TARGETS,
 
   // A build accepts conditions, so it can match a browser build with custom conditions. It is
@@ -29,4 +28,5 @@ export const esmShProvider: CdnProvider = {
 
   isBuiltModuleUrl: (url) => !url.searchParams.has("raw"),
   readBuiltPackageUrl: readEsmShBuiltPackageUrl,
+  readModulePackage: readEsmShModulePackage,
 };

@@ -2,6 +2,8 @@ import type { BuildOptions, OnResolveArgs } from "esbuild";
 import type { Exports } from "resolve.exports";
 import { exports as resolveExports, imports as resolveImports } from "resolve.exports";
 
+import { isExactNpmVersion } from "./package-versions";
+
 export interface CdnPackageManifest {
   [field: string]: unknown;
   name: string;
@@ -13,6 +15,12 @@ export interface CdnPackageManifest {
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+}
+
+/** Reads the `version` of a manifest when it names one published version; a CDN may answer a tag or range with any JSON. */
+export function readExactManifestVersion(manifest: CdnPackageManifest): string | undefined {
+  const version: unknown = manifest.version;
+  return typeof version === "string" && isExactNpmVersion(version) ? version : undefined;
 }
 
 /** An `exports` or `imports` map did not permit the requested entry for this build. */

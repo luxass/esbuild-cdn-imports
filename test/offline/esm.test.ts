@@ -13,7 +13,6 @@ describePackageExports(
       // Every esm.sh build URL names a target: es2022 for the import cases, which build for
       // the browser. The require cases load published files, which esm.sh serves with ?raw.
       suffix: "",
-      pinsExactVersion: false,
       browserPlatformQuery: "?target=es2022",
     },
   },

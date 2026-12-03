@@ -193,19 +193,28 @@ describe("a versions pin that an importer's own range excludes", () => {
       provider: "jsdelivr",
       lib: `${npm}/lib@1.0.0/+esm`,
       emitted: "/npm/styles@4.3.0/+esm",
+      manifests: [],
       requested: `${npm}/styles@4.3.0/+esm`,
     },
     {
       provider: "esm",
       lib: `${esm}/lib@1.0.0?target=es2022`,
       emitted: "/styles@^4.0.0?target=es2022",
-      requested: new URL(`${esm}/styles@^4.0.0?target=es2022`).href,
+      // The range keeps its major version, and the module ID names the exact version in it.
+      manifests: [
+        cdnManifest(new URL(`${esm}/styles@^4.0.0/package.json`).href, {
+          name: "styles",
+          version: "4.3.0",
+        }),
+      ],
+      requested: `${esm}/styles@4.3.0?target=es2022`,
     },
   ] as const)(
     "keeps the version of $emitted in a $provider build and warns",
-    async ({ provider, lib, emitted, requested }) => {
+    async ({ provider, lib, emitted, manifests, requested }) => {
       serve([
         cdnBody(lib, `export { actual } from "${emitted}";`),
+        ...manifests,
         cdnBody(requested, "export const actual = 42;"),
       ]);
       const result = await buildCdnCaseWithWarnings('export { actual } from "lib";', {

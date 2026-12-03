@@ -21,11 +21,12 @@ function resolveBuiltModuleUrlImport(
   url: URL,
   specifier: string,
   kind: OnResolveArgs["kind"],
+  importerUrl: string,
 ): OnResolveResult | Promise<OnResolveResult> {
   const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, specifier);
   // A build output path, a published file, or a runtime substitute is a final URL.
   if (!named) return { path: url.href, namespace: "cdn-imports" };
-  return resolveBuiltPackageUrlImport(context, named, kind);
+  return resolveBuiltPackageUrlImport(context, named, kind, importerUrl);
 }
 
 /** Resolves an import found inside a downloaded module against that module's URL or package. */
@@ -55,7 +56,7 @@ export async function resolveCdnModuleImport(
       const namesBuildFile = !absolute && !args.path.startsWith("/");
       return namesBuildFile
         ? { path: url.href, namespace: "cdn-imports" }
-        : resolveBuiltModuleUrlImport(context, url, args.path, args.kind);
+        : resolveBuiltModuleUrlImport(context, url, args.path, args.kind, importerUrl);
     }
     if (absolute) return { path: url.href, namespace: "cdn-imports" };
     return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));

@@ -193,7 +193,15 @@ describe("a versions pin that an importer's own range excludes", () => {
       provider: "jsdelivr",
       lib: `${npm}/lib@1.0.0/+esm`,
       emitted: "/npm/styles@4.3.0/+esm",
-      manifests: [],
+      // jsDelivr's URL names an exact version on another major line than the pin, so the plugin
+      // asks what the library declares. Its range excludes the pinned version.
+      manifests: [
+        cdnManifest(`${npm}/lib@1.0.0/package.json`, {
+          name: "lib",
+          version: "1.0.0",
+          dependencies: { styles: "^4.0.0" },
+        }),
+      ],
       requested: `${npm}/styles@4.3.0/+esm`,
     },
     {

@@ -12,18 +12,30 @@ export function isExactNpmVersion(version: string): boolean {
   return EXACT_NPM_VERSION.test(version);
 }
 
-/** Turns a `package.json` dependency range into the package and version to request from a CDN. */
-export function readDependencyRequest(
+/**
+ * Turns a `package.json` dependency range into the package and version to request from a CDN,
+ * or `undefined` when a CDN cannot resolve the range: a workspace, catalog, file, link, git, or
+ * URL range, `*`, or an empty string. An `npm:` alias always names its package; a range behind
+ * it that a CDN cannot resolve means `latest`.
+ */
+export function readResolvableDependencyRequest(
   name: string,
   range: string,
-): { name: string; version: string } {
+): { name: string; version: string } | undefined {
   const alias = NPM_ALIAS_RANGE.exec(range);
   if (alias?.[1]) return readDependencyRequest(alias[1], alias[2] ?? "latest");
   const version = range.trim();
   // Workspace, file, git, and URL ranges name sources that a CDN cannot serve.
-  if (version === "" || version === "*" || /[:/]/u.test(version))
-    return { name, version: "latest" };
+  if (version === "" || version === "*" || /[:/]/u.test(version)) return undefined;
   return { name, version };
+}
+
+/** Turns a `package.json` dependency range into the package and version to request from a CDN; a range that a CDN cannot resolve means `latest`. */
+export function readDependencyRequest(
+  name: string,
+  range: string,
+): { name: string; version: string } {
+  return readResolvableDependencyRequest(name, range) ?? { name, version: "latest" };
 }
 
 /**

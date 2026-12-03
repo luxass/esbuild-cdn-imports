@@ -109,9 +109,24 @@ export interface Options {
 
   /**
    * Versions to use for certain packages: an exact version, a range, or a tag.
-   * Example: `{ react: "19.1.0" }`. A package without an entry uses `latest`.
+   * Example: `{ react: "19.1.0" }`. For an import in your own files, a package without an entry
+   * uses the version in the import, then the range in your project's `package.json` (see
+   * `packageJson`), then `latest`.
    */
   versions?: Record<string, string>;
+
+  /**
+   * Reads the versions of your own imports from your project's `package.json`. An import with
+   * no version and no `versions` pin requests the range that the file declares for the package
+   * in `dependencies`, `devDependencies`, `optionalDependencies`, or `peerDependencies`, in that
+   * order. `true` uses the nearest `package.json` at or above the directory of the importing
+   * file. A string is the path of a `package.json`, or of the directory that holds it, relative
+   * to esbuild's `absWorkingDir` or the current directory; the build fails when that file
+   * cannot be read. `false` reads no file. `overrides` and `resolutions` are not read.
+   * Example: `packageJson: "./packages/app"`.
+   * @default true
+   */
+  packageJson?: boolean | string;
 
   /**
    * Settings for single packages. A key is a package name or a pattern with `*`, such as
@@ -123,8 +138,9 @@ export interface Options {
   /**
    * What to do when the bundle contains a package twice: as two versions, or as a CDN build and
    * as published files. Two versions are reported for a shared package only: one that your own
-   * files import, that a package declares as a peer dependency, or that `versions` pins. Each
-   * report names the package, who imports each copy, and the option that gives one copy.
+   * files import, that your project's `package.json` declares, that a package declares as a
+   * peer dependency, or that `versions` pins. Each report names the package, who imports each
+   * copy, and the option that gives one copy.
    * Example: `duplicates: "error"` fails the build.
    * @default "warn"
    */
@@ -183,6 +199,7 @@ export function resolveCdnImportsOptions(options?: Options) {
       options?.packages,
     ),
     duplicates,
+    packageJson: options?.packageJson ?? true,
     exclude: options?.exclude || [],
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,

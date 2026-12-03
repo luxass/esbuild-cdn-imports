@@ -4,6 +4,8 @@ import type { OnResolveArgs, PluginBuild } from "esbuild";
 
 import type { CdnModuleData } from "./cdn-imports-context";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
+import { isExactNpmVersion } from "./package-versions";
+import type { CdnName } from "./plugin-options";
 
 /**
  * Where a package request is written: in a file of the user, as a bare import in a downloaded
@@ -17,6 +19,12 @@ export interface PackageImporter {
   origin: PackageRequestOrigin;
   /** A file of the user relative to the working directory, or `name@version` of the importing package; a URL when neither is known. */
   label: string;
+  /**
+   * The package that the URL of the importing CDN module names, and the CDN that serves it. Set
+   * when that URL names an exact version, so that the version rule can read what this exact
+   * package declares for a package that its build names by URL.
+   */
+  cdnModulePackage?: { cdn: CdnName; name: string; version: string };
 }
 
 /** Describes a file of the user as the importer of a package, by its path relative to esbuild's working directory. */
@@ -45,6 +53,11 @@ export function describeCdnModuleImporter(
   }
   if (!importer?.responseUrl) return { origin, label: "a CDN module" };
   const url = new URL(importer.responseUrl);
-  const named = findCdnProviderByUrl(url)?.readModulePackage(url);
-  return { origin, label: named ? `${named.name}@${named.version}` : url.href };
+  const provider = findCdnProviderByUrl(url);
+  const named = provider?.readModulePackage(url);
+  if (!provider || !named) return { origin, label: url.href };
+  const label = `${named.name}@${named.version}`;
+  // A URL that the user wrote can name a tag or a range, which names no one `package.json`.
+  if (!isExactNpmVersion(named.version)) return { origin, label };
+  return { origin, label, cdnModulePackage: { cdn: provider.name, ...named } };
 }

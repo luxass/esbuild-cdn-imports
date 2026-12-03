@@ -20,6 +20,7 @@ import {
   cdnModuleIds,
   syntheticCdnModes,
   syntheticCdns,
+  syntheticImporterManifest,
   syntheticLibrary,
   syntheticManifest,
   syntheticModuleId,
@@ -303,6 +304,8 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
       ...dependency(app),
       ...dependency(built),
       ...libraryBuiltAgainst(built),
+      // The plugin asks what the library declares. Its range excludes the app's version.
+      syntheticImporterManifest(cdn, "lib@1.0.0", { dependencies: { dep: `^${built}` } }),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
     expect(valueOf(result)).toEqual([app, built, 0]);
@@ -354,6 +357,262 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
     expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("dep@1.4.0/index.js"), libraryId].sort());
   });
 });
+
+// A build URL carries the exact version that the CDN chose, and no range. Where that version is
+// on another major line than the version in the bundle, the plugin asks the importing package
+// what it declares, before the bundle gets a second major version. The ledger is strict, so a
+// test that serves no `package.json` of the library proves that the plugin did not ask.
+describe.each(syntheticCdns)(
+  "an exact version on another major line that a build of $label names",
+  (cdn) => {
+    const options: Options = { ...cdn.options, mode: "cdn-build" };
+    const dependency = (version: string) =>
+      syntheticPackage(cdn, "cdn-build", `dep@${version}`, dependencyBody(version));
+    const dependencyId = (version: string) => cdn.buildUrl(`dep@${version}`);
+    const libraryId = cdn.buildUrl("lib@1.0.0");
+    /** A build of lib that the CDN made against dep@2.1.0. */
+    const libraryBuiltAgainstNextMajor = () =>
+      syntheticLibrary(
+        cdn,
+        "cdn-build",
+        "lib@1.0.0",
+        { name: "dep", requested: "2.1.0" },
+        libraryBody,
+      );
+    /** The app gets dep@1.4.0 for `latest`. */
+    const appDependency = () => [
+      syntheticManifest(cdn, "dep", "latest", "1.4.0"),
+      ...dependency("1.4.0"),
+    ];
+    const twoVersions = expect.stringContaining(
+      "Two versions of one package are in the bundle: dep@1.4.0, which <stdin> imports as dep@latest, and dep@2.1.0, which lib@1.0.0 imports.",
+    );
+
+    it.each(["dependencies", "optionalDependencies", "peerDependencies"])(
+      "gives way to the app's version when the library's %s accept it",
+      async (field) => {
+        serve([
+          ...appDependency(),
+          ...libraryBuiltAgainstNextMajor(),
+          syntheticImporterManifest(cdn, "lib@1.0.0", { [field]: { dep: ">=1.0.0" } }),
+          // No route serves dep@2.1.0: the bundle does not get it.
+        ]);
+        const result = await buildCdnCase(appSource("dep"), options);
+        expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+        expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0"), libraryId].sort());
+      },
+    );
+
+    it.each([
+      { name: "a range for the next major line", fields: { dependencies: { dep: "^2.0.0" } } },
+      // As @preact/signals@1.3.2 declares preact 10.x, which Preact 11 does not satisfy.
+      { name: "a peer range for one major line", fields: { peerDependencies: { dep: "2.x" } } },
+      { name: "an exact version", fields: { dependencies: { dep: "2.1.0" } } },
+      { name: "a tag", fields: { dependencies: { dep: "next" } } },
+      {
+        name: "a range that a CDN cannot resolve",
+        fields: { dependencies: { dep: "file:../dep" } },
+      },
+      {
+        name: "an npm: alias of another package",
+        fields: { dependencies: { dep: "npm:other@>=1.0.0" } },
+      },
+      { name: "nothing for the package", fields: { dependencies: { other: ">=1.0.0" } } },
+      { name: "no dependencies at all", fields: {} },
+    ])("stays, as a second version, when the library declares $name", async ({ fields }) => {
+      serve([
+        ...appDependency(),
+        ...dependency("2.1.0"),
+        ...libraryBuiltAgainstNextMajor(),
+        syntheticImporterManifest(cdn, "lib@1.0.0", fields),
+      ]);
+      const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
+      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
+      expect(cdnModuleIds(result)).toEqual(
+        [dependencyId("1.4.0"), dependencyId("2.1.0"), libraryId].sort(),
+      );
+      expect(warningsOf(result)).toEqual([twoVersions]);
+    });
+
+    it.each([
+      { name: "is not found", response: () => new HttpResponse(null, { status: 404 }) },
+      { name: "is not JSON", response: () => HttpResponse.text("not json") },
+    ])(
+      "stays, as a second version, when the package.json of the library $name",
+      async ({ response }) => {
+        serve([
+          ...appDependency(),
+          ...dependency("2.1.0"),
+          ...libraryBuiltAgainstNextMajor(),
+          { url: `${cdn.base}/lib@1.0.0/package.json`, response },
+        ]);
+        const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
+        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
+        expect(warningsOf(result)).toEqual([twoVersions]);
+      },
+    );
+
+    it("stays, as a second version, when the URL of the importing build names no exact version", async () => {
+      // The user wrote the URL of the build, with a range. No one `package.json` belongs to it,
+      // so the plugin asks for none: the ledger serves no `package.json` of lib.
+      const libraryUrl = cdn.buildUrl("lib@1");
+      serve([
+        ...appDependency(),
+        ...dependency("2.1.0"),
+        {
+          url: libraryUrl,
+          response: () => HttpResponse.text(libraryBody(cdn.buildImport("dep@2.1.0"))),
+        },
+      ]);
+      const result = await buildCdnCaseWithWarnings(
+        `import { state, version } from "dep";
+         import { bump } from ${JSON.stringify(libraryUrl)};
+         export const actual = [version, bump(), state.value];`,
+        options,
+      );
+      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
+      expect(warningsOf(result)).toEqual([
+        expect.stringContaining("dep@2.1.0, which lib@1 imports."),
+      ]);
+    });
+
+    it("applies to a subpath of the package", async () => {
+      serve([
+        ...appDependency(),
+        {
+          url: libraryId,
+          response: () => HttpResponse.text(libraryBody(cdn.buildImport("dep@2.1.0/feature"))),
+        },
+        syntheticImporterManifest(cdn, "lib@1.0.0", { peerDependencies: { dep: ">=1.0.0" } }),
+        {
+          url: cdn.buildUrl("dep@1.4.0/feature"),
+          response: () =>
+            HttpResponse.text('export const state = {}; export const version = "1.4.0 feature";'),
+        },
+      ]);
+      const result = await buildCdnCase(
+        `import { version } from "dep";
+         import { bump } from "lib@1.0.0";
+         export const actual = [version, bump()];`,
+        options,
+      );
+      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0 feature"]);
+      expect(cdnModuleIds(result)).toEqual(
+        [dependencyId("1.4.0"), cdn.buildUrl("dep@1.4.0/feature"), libraryId].sort(),
+      );
+    });
+
+    it("prefers the highest version in the build that the library's range accepts", async () => {
+      serve([
+        ...dependency("1.2.0"),
+        ...dependency("1.4.0"),
+        ...dependency("3.0.0"),
+        ...libraryBuiltAgainstNextMajor(),
+        syntheticImporterManifest(cdn, "lib@1.0.0", { dependencies: { dep: ">=1.0.0 <3.0.0" } }),
+      ]);
+      const result = await buildCdnCase(
+        `import { version as low } from "dep@1.2.0";
+         import { version as middle } from "dep@1.4.0";
+         import { version as high } from "dep@3.0.0";
+         import { bump } from "lib@1.0.0";
+         export const actual = [low, middle, high, bump()];`,
+        { ...options, duplicates: "ignore" },
+      );
+      expect(valueOf(result)).toEqual(["1.2.0", "1.4.0", "3.0.0", "1.4.0"]);
+    });
+
+    it("asks nothing of the library when the build has no version of the package yet", async () => {
+      // No `package.json` of lib is served.
+      serve([...dependency("2.1.0"), ...libraryBuiltAgainstNextMajor()]);
+      const result = await buildCdnCase(
+        'import { bump } from "lib@1.0.0"; export const actual = bump();',
+        options,
+      );
+      expect(valueOf(result)).toBe("2.1.0");
+    });
+
+    it("asks nothing of the library when the build has a version on the same major line", async () => {
+      // No `package.json` of lib is served.
+      serve([
+        syntheticManifest(cdn, "dep", "latest", "2.6.0"),
+        ...dependency("2.6.0"),
+        ...libraryBuiltAgainstNextMajor(),
+      ]);
+      const result = await buildCdnCase(appSource("dep"), options);
+      expect(valueOf(result)).toEqual(["2.6.0", "2.6.0", 42]);
+    });
+
+    it("reads the package.json of the library once for two packages that its build names", async () => {
+      serve([
+        ...appDependency(),
+        syntheticManifest(cdn, "other", "latest", "1.7.0"),
+        ...syntheticPackage(cdn, "cdn-build", "other@1.7.0", dependencyBody("other 1.7.0")),
+        {
+          url: libraryId,
+          response: () =>
+            HttpResponse.text(
+              `export { version as libraryDep } from ${JSON.stringify(cdn.buildImport("dep@2.1.0"))};
+               export { version as libraryOther } from ${JSON.stringify(cdn.buildImport("other@3.0.0"))};`,
+            ),
+        },
+        // One route, and the ledger fails on a second request for it.
+        syntheticImporterManifest(cdn, "lib@1.0.0", {
+          peerDependencies: { dep: ">=1.0.0", other: ">=1.0.0" },
+        }),
+      ]);
+      const result = await buildCdnCase(
+        `import { version as dep } from "dep";
+         import { version as other } from "other";
+         import { libraryDep, libraryOther } from "lib@1.0.0";
+         export const actual = [dep, other, libraryDep, libraryOther];`,
+        options,
+      );
+      expect(valueOf(result)).toEqual(["1.4.0", "other 1.7.0", "1.4.0", "other 1.7.0"]);
+    });
+
+    describe("with a versions pin on another major line", () => {
+      const pinned: Options = { ...options, versions: { dep: "1.4.0" } };
+      const pinCannotApply =
+        '"versions" pins dep to 1.4.0, but a module built by the CDN imports dep@2.1.0. The bundle contains that version as well.';
+
+      it("applies the pin when the library's range accepts it", async () => {
+        serve([
+          ...dependency("1.4.0"),
+          ...libraryBuiltAgainstNextMajor(),
+          syntheticImporterManifest(cdn, "lib@1.0.0", { peerDependencies: { dep: ">=1.0.0" } }),
+        ]);
+        const result = await buildCdnCase(appSource("dep"), pinned);
+        expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+        expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0"), libraryId].sort());
+      });
+
+      it("applies the pin when the app itself does not import the package", async () => {
+        serve([
+          ...dependency("1.4.0"),
+          ...libraryBuiltAgainstNextMajor(),
+          syntheticImporterManifest(cdn, "lib@1.0.0", { dependencies: { dep: ">=1.0.0" } }),
+        ]);
+        const result = await buildCdnCase(
+          'import { bump } from "lib@1.0.0"; export const actual = bump();',
+          pinned,
+        );
+        expect(valueOf(result)).toBe("1.4.0");
+      });
+
+      it("keeps the version of the build, with the warning that names the pin, when the library's range excludes it", async () => {
+        serve([
+          ...dependency("1.4.0"),
+          ...dependency("2.1.0"),
+          ...libraryBuiltAgainstNextMajor(),
+          syntheticImporterManifest(cdn, "lib@1.0.0", { peerDependencies: { dep: "^2.0.0" } }),
+        ]);
+        const result = await buildCdnCaseWithWarnings(appSource("dep"), pinned);
+        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
+        expect(warningsOf(result)).toEqual([pinCannotApply]);
+      });
+    });
+  },
+);
 
 describe.each(syntheticCdns)("an exact version that a published file on $label names", (cdn) => {
   const options: Options = { ...cdn.options, mode: "published" };

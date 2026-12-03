@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { subscribe } from "node:diagnostics_channel";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { join } from "node:path";
 
@@ -66,10 +66,13 @@ async function runCase() {
   const platform = fixture.buildOptions?.platform ?? fixture.platform ?? "browser";
   // Use the CJS entry of the installed plugin for CJS consumer builds.
   const plugin = format === "cjs" ? commonjs.CDNImports : CDNImports;
+  const resolveDir = fixture.projectDependencies
+    ? await writeCaseProject(fixture.id, fixture.projectDependencies)
+    : process.cwd();
   let bundle;
   try {
     bundle = await build({
-      stdin: { contents: fixture.source, sourcefile: "fixture.js", resolveDir: process.cwd() },
+      stdin: { contents: fixture.source, sourcefile: "fixture.js", resolveDir },
       format,
       platform,
       target: "es2022",
@@ -219,6 +222,19 @@ async function runCase() {
     ...runtime,
     status: runtime.error ? "runtime-failure" : graphErrors.length ? "graph-failure" : "pass",
   };
+}
+
+// A case with `projectDependencies` builds from a directory of its own. The `package.json`
+// there is the nearest one to the entry, so it is the project that the plugin reads, and the
+// consumer's own `package.json` above it is not read.
+async function writeCaseProject(id, dependencies) {
+  const directory = join(process.cwd(), "case-projects", id);
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    join(directory, "package.json"),
+    JSON.stringify({ name: "packed-case-project", private: true, dependencies }, null, 2),
+  );
+  return directory;
 }
 
 function proxyErrors() {

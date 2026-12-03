@@ -10,12 +10,12 @@ import type { CdnProvider } from "./cdn-provider";
 import type { PackageVersionUse } from "./duplicate-package-report";
 import { reportTwoVersionsOfSharedPackage } from "./duplicate-package-report";
 import type { CdnPackageManifest } from "./package-entries";
-import { readExactManifestVersion } from "./package-entries";
+import { getDeclaredDependency, readExactManifestVersion } from "./package-entries";
 import type { PackageImporter, PackageRequestOrigin } from "./package-importer";
 import type { PackageResolveMessages } from "./package-resolve-messages";
 import type { PackageVersionLock } from "./package-version-lock";
 import { lookUpLockedPackageVersion, recordLockedPackageVersion } from "./package-version-lock";
-import { isExactNpmVersion } from "./package-versions";
+import { isExactNpmVersion, readResolvableDependencyRequest } from "./package-versions";
 
 /** The versions that one build has resolved; cleared when a build starts, like the manifest cache. */
 export interface BuildPackageVersions {
@@ -108,22 +108,81 @@ async function askCdnForPackageVersion(
 }
 
 /**
- * Finds the exact version for a request without recording who asked: the request itself when it
- * is exact and no CDN chose it, then a version that the build already has, then the CDN's answer.
- * A pin is read with this, because a pin that does not apply puts no version into the build.
+ * Finds the highest of `candidates` that the importing package of a CDN build accepts for
+ * `packageName`. A build URL carries the exact version that the CDN chose and no range, so the
+ * range comes from the `package.json` of the importing package: `optionalDependencies`,
+ * `dependencies`, then `peerDependencies`. `undefined` means that no candidate is accepted, or
+ * that nothing is known: the importing package is unknown, its `package.json` cannot be read,
+ * or it declares no range for the package. This costs one `package.json` request per importing
+ * package and build, so callers ask only when two major versions would enter the bundle.
+ */
+export async function findVersionInImporterDeclaredRange(
+  context: CdnImportsContext,
+  importer: Pick<PackageImporter, "cdnModulePackage">,
+  packageName: string,
+  candidates: Iterable<string>,
+): Promise<string | undefined> {
+  const importing = importer.cdnModulePackage;
+  if (!importing) return undefined;
+  let manifest: CdnPackageManifest;
+  try {
+    manifest = await context.packageManifestStores[importing.cdn].get(
+      importing.name,
+      importing.version,
+    );
+  } catch (error) {
+    context.debugLog("Could not load the package metadata of an importing CDN build:", error);
+    return undefined;
+  }
+  const declared = getDeclaredDependency(manifest, packageName);
+  const request = declared && readResolvableDependencyRequest(packageName, declared.range);
+  // An `npm:` alias range declares another package under this name.
+  if (!request || request.name !== packageName) return undefined;
+  const accepted = findReusablePackageVersion(candidates, request.version, "cdn-module");
+  if (accepted !== undefined) {
+    context.debugLog("Version from the declared range of an importing CDN build:", {
+      importer: `${importing.name}@${importing.version}`,
+      range: `${packageName}@${request.version}`,
+      version: accepted,
+    });
+  }
+  return accepted;
+}
+
+/**
+ * Finds the exact version for a request without recording who asked: a version that the build
+ * already has, then the request itself when it is exact, then the CDN's answer. A pin is read
+ * with this, because a pin that does not apply puts no version into the build.
+ *
+ * An exact version in a CDN build URL beside a version of another major line in the build is
+ * the one case that asks more: the importing package may declare a range that accepts the
+ * version in the build, and then the bundle keeps one version.
  */
 export async function findExactPackageVersion(
   context: CdnImportsContext,
   provider: CdnProvider,
   packageName: string,
   requested: string,
-  origin: PackageRequestOrigin,
+  importer: Pick<PackageImporter, "origin" | "cdnModulePackage">,
 ): Promise<PackageVersionResolution> {
-  const resolved = context.buildPackageVersions.resolvedVersions.get(packageName);
-  const reusable = findReusablePackageVersion(resolved?.keys() ?? [], requested, origin);
+  const resolved = [
+    ...(context.buildPackageVersions.resolvedVersions.get(packageName)?.keys() ?? []),
+  ];
+  const reusable = findReusablePackageVersion(resolved, requested, importer.origin);
   if (reusable !== undefined) return { version: reusable };
-  // An exact version needs no request: the CDN could only repeat it.
-  if (isExactNpmVersion(requested)) return { version: requested };
+  if (isExactNpmVersion(requested)) {
+    if (importer.origin === "cdn-build-url" && resolved.length > 0) {
+      const accepted = await findVersionInImporterDeclaredRange(
+        context,
+        importer,
+        packageName,
+        resolved,
+      );
+      if (accepted !== undefined) return { version: accepted };
+    }
+    // An exact version needs no request: the CDN could only repeat it.
+    return { version: requested };
+  }
   return askCdnForPackageVersion(context, provider, packageName, requested);
 }
 
@@ -167,13 +226,7 @@ export function resolvePackageVersion(
 
   const { pendingRequests } = context.buildPackageVersions;
   const resolution = (pendingRequests.get(name) ?? Promise.resolve()).then(async () => {
-    const found = await findExactPackageVersion(
-      context,
-      provider,
-      name,
-      requested,
-      importer.origin,
-    );
+    const found = await findExactPackageVersion(context, provider, name, requested, importer);
     if (found.unresolved) return found;
     return { ...found, ...recordResolvedPackageVersion(context, request, found.version) };
   });

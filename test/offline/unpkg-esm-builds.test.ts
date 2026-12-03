@@ -210,6 +210,12 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
     serve([
       cdnBody(`${esm}/lib@1.0.0`, lib(`${esm}/react@18.3.1`)),
       cdnBody(`${esm}/react@18.3.1`, "export const actual = 42;"),
+      // The plugin asks what the library declares. Its range excludes the pinned version.
+      cdnManifest("https://unpkg.com/lib@1.0.0/package.json", {
+        name: "lib",
+        version: "1.0.0",
+        peerDependencies: { react: "^18.0.0" },
+      }),
     ]);
     const result = await buildCdnCaseWithWarnings(
       'export { actual } from "lib";',

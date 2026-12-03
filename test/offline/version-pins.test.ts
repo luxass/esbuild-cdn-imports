@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
+import type { BuildOptions } from "esbuild";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { Options } from "../../src/index";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -237,5 +243,188 @@ describe("a versions pin on a package named like a Node builtin", () => {
       { cdn: "unpkg", versions: { safe: "1.0.0", events: "3.3.0" } },
     );
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  });
+});
+
+// An entry in the project's `package.json` says the same as a pin: in a browser build, the
+// name means the npm package. Each test writes a real `package.json` into a temporary
+// directory, which is the `resolveDir` of the source.
+describe("a project package.json entry for a package named like a Node builtin", () => {
+  const root = "https://unpkg.com/events@3.3.0";
+  /** The npm package `events`, which the project declares as `^3.0.0`. */
+  const eventsPackage = [
+    cdnManifest(new URL("https://unpkg.com/events@^3.0.0/package.json").href, {
+      name: "events",
+      version: "3.3.0",
+      main: "./events.js",
+    }),
+    cdnBody(`${root}/events.js`, "module.exports = { actual: 42 };"),
+  ];
+  const source = 'import events from "events"; export const actual = events.actual;';
+  const declared = { dependencies: { events: "^3.0.0" } };
+
+  let projectDirectory = "";
+  beforeEach(async () => {
+    projectDirectory = await mkdtemp(join(tmpdir(), "cdn-imports-builtin-name-"));
+  });
+  afterEach(async () => {
+    await rm(projectDirectory, { recursive: true, force: true });
+  });
+
+  /** Builds `contents` as a file of the project whose `package.json` is `manifest`. */
+  async function buildInProject(
+    manifest: object,
+    contents: string,
+    plugin: Options = {},
+    options: BuildOptions = {},
+  ) {
+    await writeFile(join(projectDirectory, "package.json"), JSON.stringify(manifest));
+    return buildCdnCase(
+      contents,
+      { cdn: "unpkg", ...plugin },
+      { stdin: { contents, resolveDir: join(projectDirectory, "src") }, ...options },
+    );
+  }
+
+  function importsOf(result: Awaited<ReturnType<typeof buildCdnCase>>) {
+    return Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
+  }
+
+  it.each(["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"])(
+    "loads the npm package in a browser build when %s declares it",
+    async (field) => {
+      serve(eventsPackage);
+      const result = await buildInProject({ [field]: { events: "^3.0.0" } }, source);
+      expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+      expect(cdnInputs(result)).toEqual([`${root}/events.js`]);
+    },
+  );
+
+  it.each([
+    { name: "esm.sh", cdn: "esm", url: `${esm}/events@3.3.0?target=es2022`, base: esm },
+    { name: "jsDelivr", cdn: "jsdelivr", url: `${npm}/events@3.3.0/+esm`, base: npm },
+  ] as const)("loads the CDN build of the npm package on $name", async ({ cdn, url, base }) => {
+    serve([
+      cdnManifest(new URL(`${base}/events@^3.0.0/package.json`).href, {
+        name: "events",
+        version: "3.3.0",
+      }),
+      cdnBody(url, "export default { actual: 42 };"),
+    ]);
+    const result = await buildInProject(declared, source, { cdn });
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+    expect(cdnInputs(result)).toEqual([url]);
+  });
+
+  it("loads a subpath of the npm package", async () => {
+    serve([
+      cdnManifest(new URL("https://unpkg.com/stream@^0.0.3/package.json").href, {
+        name: "stream",
+        version: "0.0.3",
+      }),
+      cdnBody("https://unpkg.com/stream@0.0.3/promises.js", "exports.actual = 42;"),
+    ]);
+    const result = await buildInProject(
+      { dependencies: { stream: "^0.0.3" } },
+      'export { actual } from "stream/promises";',
+    );
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  });
+
+  it("loads the package that an npm: alias names", async () => {
+    serve([
+      cdnManifest(new URL("https://unpkg.com/eventemitter3@^5.0.0/package.json").href, {
+        name: "eventemitter3",
+        version: "5.0.1",
+        main: "./index.js",
+      }),
+      cdnBody("https://unpkg.com/eventemitter3@5.0.1/index.js", "module.exports = { actual: 42 };"),
+    ]);
+    const result = await buildInProject(
+      { dependencies: { events: "npm:eventemitter3@^5.0.0" } },
+      source,
+    );
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  });
+
+  it("uses the file that a packageJson path names", async () => {
+    await writeFile(join(projectDirectory, "package.json"), JSON.stringify(declared));
+    serve(eventsPackage);
+    // The source comes from stdin and has no resolveDir.
+    const result = await buildCdnCase(source, { cdn: "unpkg", packageJson: projectDirectory });
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  });
+
+  it("gives way to a versions pin for the version", async () => {
+    serve([
+      cdnManifest("https://unpkg.com/events@3.1.0/package.json", {
+        name: "events",
+        version: "3.1.0",
+        main: "./events.js",
+      }),
+      cdnBody("https://unpkg.com/events@3.1.0/events.js", "module.exports = { actual: 42 };"),
+    ]);
+    const result = await buildInProject(declared, source, { versions: { events: "3.1.0" } });
+    expect(cdnInputs(result)).toEqual(["https://unpkg.com/events@3.1.0/events.js"]);
+  });
+
+  const externalCases: Array<{
+    name: string;
+    manifest: object;
+    plugin?: Options;
+    options?: BuildOptions;
+  }> = [
+    {
+      name: "when the project does not declare it",
+      manifest: { dependencies: { other: "1.0.0" } },
+    },
+    {
+      name: "when the project declares it with a range that a CDN cannot resolve",
+      manifest: { dependencies: { events: "workspace:*" } },
+    },
+    { name: "on the node platform", manifest: declared, options: { platform: "node" } },
+    { name: "on the neutral platform", manifest: declared, options: { platform: "neutral" } },
+    {
+      name: "when esbuild lists it as external",
+      manifest: declared,
+      options: { external: ["events"] },
+    },
+    { name: "with packageJson: false", manifest: declared, plugin: { packageJson: false } },
+  ];
+  it.each(externalCases)(
+    "keeps the import external $name",
+    async ({ manifest, plugin, options }) => {
+      // No route is served: a request for events would fail the ledger.
+      const result = await buildInProject(manifest, source, plugin, { format: "esm", ...options });
+      expect(importsOf(result)).toEqual([
+        { path: "events", kind: "import-statement", external: true },
+      ]);
+    },
+  );
+
+  it("keeps node:events external even when the project declares events", async () => {
+    const result = await buildInProject(
+      declared,
+      'import events from "node:events"; export const actual = events;',
+      {},
+      { format: "esm" },
+    );
+    expect(importsOf(result)).toEqual([
+      { path: "node:events", kind: "import-statement", external: true },
+    ]);
+  });
+
+  it("keeps a builtin that the project does not declare external beside one that it declares", async () => {
+    serve(eventsPackage);
+    const result = await buildInProject(
+      declared,
+      'import events from "events"; import "buffer"; export const actual = events.actual;',
+      {},
+      { format: "esm" },
+    );
+    expect(importsOf(result)).toEqual([
+      { path: "buffer", kind: "import-statement", external: true },
+    ]);
+    expect(cdnInputs(result)).toEqual([`${root}/events.js`]);
   });
 });

@@ -12,6 +12,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 import {
   cdnModuleIds,
   syntheticCdns,
+  syntheticImporterManifest,
   syntheticLibrary,
   syntheticManifest,
   syntheticPackage,
@@ -61,17 +62,24 @@ describe("the report of two versions of one package", () => {
   describe.each(syntheticCdns)("on $label, where a build names another major version", (cdn) => {
     const options: Options = { ...cdn.options, mode: "cdn-build" };
     // The app gets dep@1.4.0 for `latest`. The CDN made the library's build against dep@2.1.0.
+    const libraryBuild = syntheticLibrary(
+      cdn,
+      "cdn-build",
+      "lib@1.0.0",
+      { name: "dep", requested: "2.1.0" },
+      libraryBody,
+    );
+    // Before the bundle gets a second major version, the plugin asks what the library declares.
+    // Its range excludes the app's version.
+    const libraryManifest = syntheticImporterManifest(cdn, "lib@1.0.0", {
+      dependencies: { dep: "^2.0.0" },
+    });
     const routes = () => [
       syntheticManifest(cdn, "dep", "latest", "1.4.0"),
       ...syntheticPackage(cdn, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
       ...syntheticPackage(cdn, "cdn-build", "dep@2.1.0", dependencyBody("2.1.0")),
-      ...syntheticLibrary(
-        cdn,
-        "cdn-build",
-        "lib@1.0.0",
-        { name: "dep", requested: "2.1.0" },
-        libraryBody,
-      ),
+      ...libraryBuild,
+      libraryManifest,
     ];
 
     it("is one warning by default, with both versions, both importers, and the pin to add", async () => {
@@ -83,9 +91,13 @@ describe("the report of two versions of one package", () => {
 
     it("goes away with the pin that the report names, which gives one version", async () => {
       // A pin always applies to the app's own import, and the library's build names that version.
+      // So no second major version is in sight, and the plugin asks nothing about the library.
       serve(
         routes().filter(
-          ({ url }) => !url.includes("dep@1.4.0") && !url.includes("dep@latest/package.json"),
+          (route) =>
+            !route.url.includes("dep@1.4.0") &&
+            !route.url.includes("dep@latest/package.json") &&
+            route !== libraryManifest,
         ),
       );
       const result = await buildCdnCase(appSource, { ...options, versions: { dep: "2.1.0" } });
@@ -221,6 +233,8 @@ describe("the report of two versions of one package", () => {
             ),
             ...syntheticPackage(jsdelivr, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
             ...syntheticPackage(jsdelivr, "cdn-build", "dep@2.1.0", dependencyBody("2.1.0")),
+            // The plugin asks what "b" declares before it adds dep@2.1.0 beside dep@1.4.0.
+            syntheticImporterManifest(jsdelivr, "b@1.0.0", { dependencies: { dep: "^2.0.0" } }),
           ]);
           const result = await buildCdnCase(source, { ...jsdelivr.options, duplicates });
           expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
@@ -506,6 +520,9 @@ describe("the report of two versions of one package", () => {
           jsdelivr.buildUrl("wrap@7.0.0"),
           'export { major as libraryMajor } from "/npm/styles@4.3.0/+esm";',
         ),
+        // The plugin asks what the library declares before it gives up the pin. Its range
+        // excludes the pinned version.
+        syntheticImporterManifest(jsdelivr, "wrap@7.0.0", { dependencies: { styles: "^4.0.0" } }),
       ],
       text: '"versions" pins styles to 6.2.1, but a module built by the CDN imports styles@4.3.0. The bundle contains that version as well.',
     };

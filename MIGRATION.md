@@ -139,15 +139,45 @@ An exact version is one published version, such as `19.3.1`. A tag such as `late
 
 - **Exact versions in every URL.** The plugin now gives each package an exact version before it requests the package, on every CDN. A module ID is the URL by which esbuild knows a module, for example in the metafile and in error messages. A module ID no longer names a tag or a range. With no pin, version 2 requested `https://esm.sh/react@latest`. Version 3 requests `https://esm.sh/react@19.3.1?target=es2022`.
 - **One more request on esm.sh.** To get the exact version, the plugin requests `package.json` for each tag or range, for example `https://esm.sh/react@latest/package.json`. Version 2 did this on jsDelivr and for published files. Version 3 also does it for CDN builds on esm.sh. This is one more request for each package that has no exact version in your options or in the import. An exact pin in `versions` needs no such request.
-- **One version of a package.** A range, or an exact version that a CDN wrote into a build, now uses the version of that package that the build already has, if the major version is the same. An app that imports `react` and `zustand` gets one React with no pin. Version 2 gave such an app two copies of React on jsDelivr, unless you pinned React to the version that jsDelivr's build of zustand names.
-- **A report of duplicates.** The build now reports a warning when the bundle contains two versions of a shared package, or contains one package as a CDN build and as published files. A shared package is one that your code imports, that a package declares as a peer dependency, or that `versions` pins. Two versions of any other package are normal in a dependency tree, and the plugin does not report them. The warning names the package, who imports each copy, and the option to add. Set `duplicates: "error"` to make it a build error, or `duplicates: "ignore"` to get no report.
+- **One version of a package.** A range, or an exact version that a CDN wrote into a build, now uses the version of that package that the build already has, if the major version is the same. If a CDN wrote an exact version of another major version, the plugin reads the range that the importing package declares, and uses the version in the build if the range allows it. An app that imports `react` and `zustand` gets one React with no pin. Version 2 gave such an app two copies of React on jsDelivr, unless you pinned React to the version that jsDelivr's build of zustand names.
+- **A report of duplicates.** The build now reports a warning when the bundle contains two versions of a shared package, or contains one package as a CDN build and as published files. A shared package is one that your code imports, that your `package.json` declares, that a package declares as a peer dependency, or that `versions` pins. Two versions of any other package are normal in a dependency tree, and the plugin does not report them. The warning names the package, who imports each copy, and the option to add. Set `duplicates: "error"` to make it a build error, or `duplicates: "ignore"` to get no report.
 - **The warning for a version that the CDN does not give.** If the plugin cannot read the exact version of a tag or range, it keeps the tag or range in the URL and reports a warning. Version 2 did this on jsDelivr only. Version 3 does it on every CDN.
+
+### Versions from your `package.json`
+
+Read this if your project has a `package.json` that lists a package that your code imports through the plugin.
+
+The plugin now reads the `package.json` of your project. An import in your own files with no version and no `versions` pin requests the range that this file declares. Version 2 requested `latest`.
+
+```js
+// package.json: { "dependencies": { "react": "^18.2.0" } }
+import { createElement } from "react";
+// Version 2: react@latest, the newest React.
+// Version 3: react@^18.2.0, which is React 18.3.1.
+```
+
+- The plugin uses the nearest `package.json` at or above the file that contains the import.
+- It reads `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, in this order.
+- It ignores a range that a CDN cannot resolve, such as `workspace:*` or `catalog:`. The import then means `latest`, as before.
+- It does not read `overrides`, `resolutions`, or your lockfile.
+- A `versions` pin and a version in the import win over the range, as before.
+- A package that your `package.json` declares is a shared package for the report of duplicates.
+- If your `package.json` declares a package with the name of a Node builtin, such as `events` or `buffer`, an import of that name in a browser build now loads the npm package from the CDN. Version 2 left the import external unless `versions` pinned the package.
+
+To get the behavior of version 2, turn the option off:
+
+```js
+CDNImports({ packageJson: false });
+```
+
+The [README](./README.md#packagejson) describes the option.
 
 ## New in version 3
 
 - `mode`: one option for all CDNs. Published files now work on esm.sh too.
 - `packages`: `cdn`, `mode`, and `build` for single packages, by name or by a pattern such as `@scope/*`.
 - `duplicates`: `"warn"` (the default), `"error"`, or `"ignore"` for a package that the bundle contains twice.
+- `packageJson`: `true` (the default) reads the versions of your own imports from the nearest `package.json`. A path names the file to read. `false` reads no file.
 
 ```js
 CDNImports({

@@ -7,6 +7,7 @@ import { identityCases } from "./identity-cases.mjs";
 import { modeCases } from "./mode-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
+import { projectVersionCases } from "./project-version-cases.mjs";
 import { unpinnedCases } from "./unpinned-cases.mjs";
 import { unpkgEsmCases } from "./unpkg-esm-cases.mjs";
 
@@ -33,4 +34,5 @@ export const cases = [
   ...unpkgEsmCases,
   ...modeCases,
   ...unpinnedCases,
+  ...projectVersionCases,
 ];

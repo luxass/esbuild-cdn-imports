@@ -77,6 +77,20 @@ export function syntheticManifest(
   });
 }
 
+/**
+ * The `package.json` of the package `id`, whose build names a dependency by URL. The plugin
+ * reads it only when that URL would bring a second major version of the dependency into the
+ * bundle: the range that `fields` declares may accept the version that the bundle has.
+ */
+export function syntheticImporterManifest(
+  cdn: SyntheticCdn,
+  id: string,
+  fields: Record<string, unknown>,
+): Route {
+  const { name, version } = splitPackageId(id);
+  return syntheticManifest(cdn, name, version, version, fields);
+}
+
 /** The module ID of the entry of `name@version` in a mode: the build URL, or the published `index.js`. */
 export function syntheticModuleId(cdn: SyntheticCdn, mode: SyntheticPackageMode, id: string) {
   return mode === "cdn-build" ? cdn.buildUrl(id) : cdn.fileUrl(`${id}/index.js`);

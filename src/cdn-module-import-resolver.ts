@@ -18,6 +18,7 @@ import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
+import { resolvePackageFileUrl } from "./package-file-url";
 import { describeCdnModuleImporter } from "./package-importer";
 import type { PackageResolveMessages } from "./package-resolve-messages";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
@@ -99,8 +100,11 @@ function resolveBuiltModuleUrlImport(
   const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, args.path);
   if (named) {
     const { alias } = context.build.initialOptions;
-    const aliasTarget = applyEsbuildAlias(alias, named.name + named.subpath);
-    if (aliasTarget !== undefined) return resolveAliasedCdnModuleImport(context, args, aliasTarget);
+    const importPath = named.name + named.subpath;
+    const aliasTarget = applyEsbuildAlias(alias, importPath);
+    if (aliasTarget !== undefined) {
+      return resolveAliasedCdnModuleImport(context, args, importPath, aliasTarget);
+    }
     return resolveBuiltPackageUrlImport(context, named, args.kind, importer.responseUrl);
   }
   // A build output path, a published file, or a runtime substitute is a final URL. The path
@@ -172,7 +176,7 @@ export async function resolveCdnModuleImport(
   const aliasTarget = applyEsbuildAlias(build.initialOptions.alias, args.path);
   if (aliasTarget !== undefined) {
     debugLog("Applied esbuild's alias option:", { original: args.path, target: aliasTarget });
-    return resolveAliasedCdnModuleImport(context, args, aliasTarget);
+    return resolveAliasedCdnModuleImport(context, args, args.path, aliasTarget);
   }
 
   if (isExternalImport(args.path, build.initialOptions.external ?? [])) {
@@ -224,6 +228,8 @@ export async function resolveCdnModuleImport(
         ],
       };
     }
+    // A target of the `imports` field must be a file of the importing package.
+    const fileOwner = { name: owner.manifest.name, packageRootUrl: owner.packageRootUrl };
     try {
       specifier = selectPackageImport(owner.manifest, specifier, args.kind, build.initialOptions);
     } catch (error) {
@@ -231,7 +237,7 @@ export async function resolveCdnModuleImport(
       return { errors: [{ text: error.message }] };
     }
     if (specifier.startsWith("./")) {
-      const url = new URL(specifier.slice(2), owner.packageRootUrl);
+      const url = resolvePackageFileUrl(specifier.slice(2), fileOwner, resolvedOptions.limits);
       return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
     }
   }
@@ -241,7 +247,11 @@ export async function resolveCdnModuleImport(
     const replacement = findBrowserModuleReplacement(owner.manifest, specifier);
     if (replacement === false) return resolveDisabledModule(specifier);
     if (replacement && "file" in replacement) {
-      const url = new URL(replacement.file, owner.packageRootUrl);
+      const url = resolvePackageFileUrl(
+        replacement.file,
+        { name: owner.manifest.name, packageRootUrl: owner.packageRootUrl },
+        resolvedOptions.limits,
+      );
       return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
     }
     if (replacement) specifier = replacement.module;

@@ -115,21 +115,47 @@ export function selectPackageEntry(
   return "";
 }
 
+// Matches a file path against one pattern of a `sideEffects` list. Two stars match any text,
+// two stars and a slash any number of directories, one star any text without a slash, and "?"
+// one character that is no slash.
+//
+// The pattern and the path are both text of the package, so the match must take a time that
+// grows with the length of the two and no faster. A regular expression with one ".*" for each
+// star takes a time that grows with a power of the length. This match keeps, for each part of
+// the pattern, the set of positions in the path that the parts so far can end at.
 function matchesSideEffectsPattern(pattern: string, packageFile: string): boolean {
   // As in esbuild and webpack: a pattern with no slash matches a file in any directory.
   const path = pattern.replace(/^\.\//u, "");
   const glob = path.includes("/") ? path : `**/${path}`;
-  const source = glob
-    .split(/(\*\*\/|\*\*|\*|\?)/u)
-    .map((part) => {
-      if (part === "**/") return "(?:.*/)?";
-      if (part === "**") return ".*";
-      if (part === "*") return "[^/]*";
-      if (part === "?") return "[^/]";
-      return part.replace(/[\\^$.+()[\]{}|]/gu, "\\$&");
-    })
-    .join("");
-  return new RegExp(`^${source}$`, "u").test(packageFile);
+  const end = packageFile.length;
+  // reachable[position] says that the parts of the pattern so far match the path up to it.
+  let reachable = new Uint8Array(end + 1);
+  reachable[0] = 1;
+  for (const part of glob.split(/(\*\*\/|\*\*|\*|\?)/u)) {
+    if (part === "") continue;
+    const next = new Uint8Array(end + 1);
+    let any = false;
+    for (let position = 0; position <= end; position += 1) {
+      const atSlash = packageFile[position - 1] === "/";
+      if (part === "**") {
+        any ||= reachable[position] === 1;
+        if (any) next[position] = 1;
+      } else if (part === "**/") {
+        // No directory at all, or any text that ends with a slash.
+        if (reachable[position] === 1 || (any && atSlash)) next[position] = 1;
+        any ||= reachable[position] === 1;
+      } else if (part === "*") {
+        const extended = position > 0 && next[position - 1] === 1 && !atSlash;
+        if (reachable[position] === 1 || extended) next[position] = 1;
+      } else if (part === "?") {
+        if (position > 0 && reachable[position - 1] === 1 && !atSlash) next[position] = 1;
+      } else if (reachable[position] === 1 && packageFile.startsWith(part, position)) {
+        next[position + part.length] = 1;
+      }
+    }
+    reachable = next;
+  }
+  return reachable[end] === 1;
 }
 
 /**

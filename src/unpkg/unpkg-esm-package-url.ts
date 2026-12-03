@@ -3,6 +3,7 @@ import { buildUnpkgUrl } from "cdn-resolve";
 
 import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 import { URL_RE } from "../import-specifier";
+import { CdnImportsError } from "../plugin-error";
 import type { CdnBuildOptions } from "../plugin-options";
 
 /** The host on which UNPKG builds packages into ES modules. */
@@ -34,7 +35,7 @@ export function buildUnpkgEsmPackageUrl(specifier: string, build: CdnBuildOption
       external: build.external,
     },
   });
-  if (!url) throw new Error(`Could not build an esm.unpkg.com URL for ${specifier}`);
+  if (!url) throw new CdnImportsError(`Could not build an esm.unpkg.com URL for ${specifier}`);
   return url;
 }
 

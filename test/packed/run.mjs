@@ -69,6 +69,9 @@ async function runPackedCases(fixtures) {
   // Install from the existing store so this step cannot bypass the configured proxy.
   run("sfw", ["pnpm", "install", "--offline", "--ignore-scripts"], { cwd: consumer });
 
+  if (process.env.PACKED_NETWORK_HOSTS) {
+    console.log(`Every case builds with network.hosts: ${process.env.PACKED_NETWORK_HOSTS}`);
+  }
   const report = [];
   for (const { id, issue } of fixtures) {
     const child = spawnSync(process.execPath, ["build-case.mjs", id], {

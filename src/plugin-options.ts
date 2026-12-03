@@ -1,7 +1,11 @@
 import type { ImportKind, Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
+import type { NetworkOptions } from "./network-policy";
+import { resolveNetworkPolicy } from "./network-policy";
 import { resolvePackageVersionLockfileSettings } from "./package-version-lockfile";
 import { validateCdnImportsOptions } from "./plugin-options-validation";
+import type { LimitsOptions } from "./request-limits";
+import { resolveRequestLimits } from "./request-limits";
 
 /** The CDN that serves a package: `esm` is esm.sh, `jsdelivr` is cdn.jsdelivr.net, `unpkg` is unpkg.com. */
 export type CdnName = "esm" | "jsdelivr" | "unpkg";
@@ -339,6 +343,23 @@ export interface Options {
    * @default false
    */
   debug?: boolean;
+
+  /**
+   * Which URLs the plugin can request: `hosts` (`"any"`, `"cdn"`, or a list of host names) and
+   * `protocols`. The plugin checks each request and each step of a redirect. A refused request
+   * is a build error on the import. Set `hosts` in a service that bundles code of its users.
+   * Example: `network: { hosts: "cdn" }`.
+   * @default { hosts: "any", protocols: ["https:"] }
+   */
+  network?: NetworkOptions;
+
+  /**
+   * How much one build can spend on requests: `requestTimeout`, `buildTimeout`, `maxRequests`,
+   * `maxResponseBytes`, `maxTotalBytes`, `maxUrlLength`, `maxRedirects`, and
+   * `concurrentRequests`. A build that reaches a limit fails with an error that names the limit.
+   * Example: `limits: { maxRequests: 500, buildTimeout: 60_000 }`.
+   */
+  limits?: LimitsOptions;
 }
 
 /** Plugin options after validation, with defaults applied; `packages` is still unmerged. */
@@ -372,5 +393,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     defaultLoader: options?.defaultLoader,
     relativeImportsHandler: options?.relativeImportsHandler,
     debug: options?.debug || false,
+    // Both check their value and throw an error that names the setting.
+    network: resolveNetworkPolicy(options?.network),
+    limits: resolveRequestLimits(options?.limits),
   };
 }

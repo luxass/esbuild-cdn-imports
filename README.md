@@ -67,6 +67,8 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `defaultLoader`          | esbuild `Loader`                       | not set  | The loader for a file without a known extension.               |
 | `relativeImportsHandler` | function                               | not set  | A callback for relative imports in your own files.             |
 | `debug`                  | `boolean`                              | `false`  | Logs each resolve and load step with `console.debug`.          |
+| `network`                | object                                 | `{}`     | The hosts and protocols that the plugin can request.           |
+| `limits`                 | object                                 | `{}`     | How much one build can spend on requests.                      |
 
 The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, or `build.target`, for `build` on jsDelivr, for a `resolvePackage` that is not a function, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
 
@@ -543,6 +545,83 @@ An entry is a package name, such as `react` or `@scope/pkg`. It applies to each 
 
 [Loaders](#loaders) describes `defaultLoader`. The plugin calls `relativeImportsHandler(args, build)` for each relative import in your own files. The callback returns what an esbuild `onResolve` callback returns.
 
+### `network`
+
+`network` sets which URLs the plugin can request. A build of your own code needs no setting. Set `hosts` in a [service that bundles code from its users](#use-in-a-service-that-bundles-code-from-its-users).
+
+```js
+CDNImports({ network: { hosts: "cdn" } });
+```
+
+| Setting     | Type                         | Default      | Effect                                     |
+| ----------- | ---------------------------- | ------------ | ------------------------------------------ |
+| `hosts`     | `"any" \| "cdn" \| string[]` | `"any"`      | The hosts that the plugin can request.     |
+| `protocols` | `("https:" \| "http:")[]`    | `["https:"]` | The protocols that the plugin can request. |
+
+`hosts` has three forms:
+
+- `"any"` allows each host.
+- `"cdn"` allows the hosts of the three CDNs: `esm.sh`, `cdn.jsdelivr.net`, `unpkg.com`, and `esm.unpkg.com`.
+- A list allows the host names in it, such as `["esm.sh", "*.example.com"]`. A name must match exactly. An entry that starts with `*.` allows each name below that domain, and not the domain itself. A host name has no protocol, no port, and no path. An allowed host is allowed on each port.
+
+These rules apply:
+
+- **The plugin checks each request, not each import.** One function makes all requests of the plugin. So the rule holds for a module, a `package.json`, a file that a `package.json` or a CDN build names, a request for a file that an import names without its extension, and a `url` from the [`resolvePackage`](#resolvepackage) hook.
+- **The plugin checks each step of a redirect.** It follows a redirect itself, and checks the next URL before it requests it. A redirect from an allowed host to another host is a build error, and so is a redirect from `https:` to `http:`. [`limits.maxRedirects`](#limits) sets the number of steps.
+- **`http:` is off by default.** An import of an `http:` URL is a build error. To allow it, set `protocols: ["https:", "http:"]`.
+- **A URL with a user name or a password is refused.** The plugin sends no credentials.
+- **A refused request is a build error on the import.** The error names the URL, the host, and the setting. It contains no text of a response:
+
+```text
+Refused to request https://internal.example/config.json: the "network.hosts" option does not allow the host internal.example. It allows: esm.sh, cdn.jsdelivr.net, unpkg.com, esm.unpkg.com.
+```
+
+```text
+Refused to follow a redirect from https://esm.sh/pkg@1.0.0?target=es2022 to http://10.0.0.5:8500/v1/kv/secret.json: the "network.protocols" option does not allow http: URLs. To allow them, set network: { protocols: ["https:", "http:"] } in the plugin options.
+```
+
+The plugin does not look at IP addresses. It compares the host name in a URL with the option. It does not inspect the address that a name resolves to, and it has no rule for private or loopback addresses. With `hosts: "any"`, a URL can name `127.0.0.1`, `169.254.169.254`, or any name that resolves to such an address, and the plugin requests it. A host name in your own list is requested whatever address it has. So `hosts: "cdn"`, or a list of hosts that you trust, is the control. A service must also restrict outgoing connections at the network level, for example with a firewall rule or an egress proxy.
+
+`network` is about the requests of the plugin. It does not change what esbuild reads from disk for a relative import.
+
+`CDNImports()` throws an error for a `hosts` value that is not one of the three forms, for an entry that is not a host name, for an unknown or empty `protocols` list, and for an unknown key.
+
+### `limits`
+
+`limits` sets how much one build can spend on requests. Each setting has a default that a build of real packages does not reach. Lower them in a [service that bundles code from its users](#use-in-a-service-that-bundles-code-from-its-users).
+
+```js
+CDNImports({ limits: { maxRequests: 500, buildTimeout: 60_000 } });
+```
+
+| Setting              | Type     | Default               | Effect                                                                                                                    |
+| -------------------- | -------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `requestTimeout`     | `number` | `30000`               | The time in milliseconds for one attempt of one request: its redirects, the response headers, and the whole body.         |
+| `buildTimeout`       | `number` | no limit              | The time in milliseconds for all requests of one build. After it, each request of the build fails.                        |
+| `maxRequests`        | `number` | `10000`               | The requests of one build. Each attempt, each step of a redirect, and each request for a file that does not exist counts. |
+| `maxResponseBytes`   | `number` | `104857600` (100 MiB) | The size of one response body in bytes. The plugin stops the download when the body is larger.                            |
+| `maxTotalBytes`      | `number` | no limit              | The size of all response bodies of one build in bytes.                                                                    |
+| `maxUrlLength`       | `number` | `8192`                | The length of a URL that the plugin requests, in characters.                                                              |
+| `maxRedirects`       | `number` | `10`                  | The redirects that one request can follow. `0` follows no redirect.                                                       |
+| `concurrentRequests` | `number` | `24`                  | The requests that one build makes at the same time.                                                                       |
+
+These rules apply:
+
+- **A limit belongs to one build.** Each build starts at zero. In watch and serve mode, each rebuild starts at zero too. Two builds in one process do not share a limit, and they do not share request slots. So one build whose requests get no answer does not stop another build.
+- **A build that reaches a limit fails.** The error is a build error on the import. It names the URL, the limit, its value, and the setting that changes it:
+
+```text
+The request for https://files.example/chain/100.js reached the limit "limits.maxRequests" (100): the build has already made 100 requests. To change the limit, set "limits.maxRequests" in the plugin options.
+```
+
+- **`requestTimeout` is for one attempt.** The limit covers the time until the last byte of the body, so a response that never ends does not keep a build waiting. The plugin tries a request that takes too long one more time, and the second attempt gets the whole time again. So a host that sends nothing costs two times the limit for each URL, which is one minute with the default. A request that fails in another way gets up to three attempts, as [Loaders](#loaders) describes. All attempts of one request count together: three in all, and at most two that take too long.
+- **`buildTimeout` is the deadline for all attempts.** After it, a request that is open ends, a request that waits fails, and the plugin makes no new attempt. `buildTimeout` does not stop esbuild itself. To stop a build, use `context.cancel()` of esbuild.
+- **The plugin does not try a request again after a limit or a refused URL.** Only an overloaded CDN, a failed connection, and an attempt that takes too long get another attempt.
+- **`maxRedirects: 0` follows no redirect.** An answer that is a redirect is then a build error that names the setting. Use it only with exact versions: each CDN answers a tag or a range, such as `react@latest`, with a redirect.
+- **`maxResponseBytes` is checked while the body downloads.** A response whose `Content-Length` header names a larger body fails before the download. The size is the size after decompression.
+- **`maxUrlLength` also applies to a file path from a `package.json`.** A pattern in `exports` can make a path of a megabyte from a short import. The plugin refuses such a path before it requests anything for it.
+- **A value must be above 0.** `0`, a negative number, and a value that is not a number are errors when you call `CDNImports()`. The one exception is `maxRedirects`, which takes `0`. `Infinity` turns off `buildTimeout` and `maxTotalBytes`, which have no limit by default. The other limits take no `Infinity`. A count must be a whole number.
+
 ## Versions
 
 An exact version is one published version, such as `19.3.1`. A tag such as `latest` and a range such as `^19.0.0` are not exact: a CDN decides what they mean, and its answer changes with each release.
@@ -757,6 +836,77 @@ In watch and serve mode, each rebuild asks the CDN again what a tag such as `lat
 
 A request that fails with status 429, 500, 502, 503, or 504, or with a connection error, is tried up to three times. esm.sh sometimes answers 500 (`Storage error, please try again`) for a build file that it serves a second later.
 
+## Checks that are always on
+
+These checks have no option. They apply to each build.
+
+- **An import of a package names that package, a version, and a file of it.** A package import whose version or subpath has a `..` segment, a backslash, an encoded dot or slash (`%2e`, `%2f`, `%5c`), a `?`, a `#`, or a control character is a build error on that import. Such text can make a URL that names another package or another path on the CDN. To request a URL with a query, import the full URL. To send build settings to a CDN, use the [`build`](#build) option. The check runs in front of the [`resolvePackage`](#resolvepackage) hook, so the hook is asked only for a request that stays in its package. Two imports in your own files are no package imports, and the check does not apply to them. One is an import that esbuild maps to a [file of your project](#how-imports-resolve), such as `url(img/logo.png?v=3)` in a stylesheet. The other is a specifier with such a character in the package name itself, such as `dep?worker`: the plugin leaves it to esbuild and to the plugins after it, and requests nothing.
+
+```text
+Cannot import "react@19.1.0?dev": the version "19.1.0?dev" has a "?". An import of a package names that package, a version, and a file of it, and nothing else. To request a URL with a query, import the full URL, such as "https://esm.sh/react@19.1.0?dev". To send build settings to the CDN, use the "build" option.
+```
+
+- **An import that esbuild's `alias` option replaces stays in the target of the alias.** esbuild puts the part of an import behind the alias key behind the target as written, and it resolves the result in your working directory. For an import in a package, the plugin checks that part like the subpath of a package import. So `react/../../secret.txt` in a module from a CDN is a build error, whatever the alias of `react` is.
+- **A file that a `package.json` names is a file of that package.** A target in `exports`, `imports`, `main`, `module`, `browser`, or a nested `package.json` that leaves the package root, or that names another host, is a build error. Node rejects such a target in `exports` and `imports` too.
+- **A `package.json` is a JSON object.** If a CDN answers a `package.json` request with status 200 and a body that is not a JSON object, the import fails with an error that names the package and the URL. A request that gets no `package.json`, such as a 404, is not such an answer. The plugin then reports a warning and goes on, as [Versions](#versions-1) describes for a tag or range.
+- **Messages hold no control characters.** A warning or an error can quote text from a package or from a CDN. The plugin writes each control character in such a text as `\u{…}`, so that a terminal does not run it as an escape sequence.
+- **The lockfile holds no key with a control character.** The plugin does not store such a key, and a lockfile that has one is not valid.
+
+## Use in a service that bundles code from its users
+
+A playground, a REPL, or a "run this snippet" service bundles source that its users wrote. The source is then not trusted. The plugin runs inside the network of the service, and the bundle and the build errors go back to the user. Without the settings below, an import in that source can make the server request a host that only the server can reach, and can make it spend memory, time, and requests without a limit.
+
+This is a complete configuration:
+
+```js
+import { build } from "esbuild";
+import { CDNImports } from "esbuild-plugin-cdn-imports";
+
+export async function bundleUserCode(source) {
+  const result = await build({
+    // No resolveDir: esbuild then reads no file from disk for an import in the source.
+    stdin: { contents: source, loader: "tsx", sourcefile: "user-code.tsx" },
+    bundle: true,
+    write: false,
+    format: "esm",
+    logLevel: "silent",
+    plugins: [
+      CDNImports({
+        cdn: "esm",
+        // The package.json of the service is not the project of the user.
+        packageJson: false,
+        // Only the hosts of the three CDNs, and https: only.
+        network: { hosts: "cdn" },
+        limits: {
+          requestTimeout: 15_000,
+          buildTimeout: 60_000,
+          maxRequests: 1_000,
+          maxResponseBytes: 5 * 1024 * 1024,
+          maxTotalBytes: 50 * 1024 * 1024,
+        },
+      }),
+    ],
+  });
+  return result.outputFiles[0].text;
+}
+```
+
+These rules apply:
+
+- **Set `network.hosts`.** Use `"cdn"`, or a list of the hosts that you serve packages from. This is the control for what the server requests. The default, `"any"`, lets the source name any host. [`network`](#network) describes the option. Keep the default of `protocols`.
+- **Restrict outgoing connections at the network level too.** The plugin compares host names. It does not inspect the address that a name resolves to. A firewall rule or an egress proxy that allows only the CDN hosts covers what a host name cannot.
+- **Set `limits`.** The defaults are for a build of your own code. Choose values for the largest build that your service accepts. [`limits`](#limits) describes each setting.
+- **Set `packageJson: false`.** With the default, the plugin reads the nearest `package.json` at or above the directory of the source. In a service that is the `package.json` of the service, and its ranges then select the versions of the user's imports.
+- **Do not set `lockfile`.** The lockfile is a file that builds write. A build of one user would write entries that the build of another user reads.
+- **Give esbuild the source through `stdin` without a `resolveDir`.** The plugin leaves a relative import, and an import that is no package name, to esbuild. With a `resolveDir`, or with an entry point on disk, esbuild reads those files from the disk of the service.
+- **Do not set esbuild's `alias` to a file path.** esbuild resolves the target of an alias in the working directory of the service, also for source from `stdin`. With `alias: { config: "./config" }`, the source of a user can import `config/../../secret.txt`, and esbuild reads that file. This is esbuild's own rule, with the plugin and without it. An alias that names a package, such as `react: "preact/compat"`, is safe: the plugin checks the import.
+- **Do not use `resolvePackage` as a filter for requests.** The hook sees package requests only. A URL import, a file that a CDN build names by path, and a relative import do not reach it. `network.hosts` is the filter. If the hook returns a `url`, that URL is checked like any other request. `importer.package` is the `name` of a `package.json` that a CDN served, and the plugin does not verify it.
+- **Decide what a user sees of a build error.** esbuild quotes the line of a module that does not parse. With `hosts: "cdn"`, that line is from a CDN.
+- **Keep `debug` off.** The debug log prints each URL and each answer of the hook.
+- **Limit the build process itself.** esbuild parses each module that the plugin downloads. The options of the plugin do not limit the memory and the time of esbuild. Run the build with a limit on both, and stop a build with `context.cancel()` of esbuild.
+
+The plugin is not a sandbox. It bundles code and does not run it. The bundle is still code from the user and from npm packages, so run it only where such code can do no harm.
+
 ## Development and releases
 
 The resolver is split by the question each module answers:
@@ -780,6 +930,9 @@ The resolver is split by the question each module answers:
 | Is a name that looks like a package a file of my project?          | `src/project-file-resolver.ts`                                                                                               |
 | Which module ID does a file that esbuild emits get?                | `src/emitted-file-module-id.ts`                                                                                              |
 | How does esbuild's `alias` option apply?                           | `src/esbuild-alias-option.ts`, `src/esbuild-alias-resolver.ts`                                                               |
+| Which URLs can the plugin request, and how much can a build spend? | `src/network-policy.ts`, `src/request-limits.ts`, `src/cdn-fetch.ts`                                                         |
+| Which imports and which files of a package does the plugin refuse? | `src/package-request-check.ts`, `src/package-file-url.ts`, `src/package-manifest-response.ts`                                |
+| How does an error or a warning reach the user in a safe form?      | `src/plugin-error.ts`, `src/message-text.ts`                                                                                 |
 
 Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
 

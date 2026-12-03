@@ -119,7 +119,7 @@ export async function loadPublishedFilesInPlaceOfBuild(
     let file = context.publishedFileProbe.takeFetchedFile(fileUrl.href);
     if (!file) {
       try {
-        const response = await fetchCdnModule(fileUrl);
+        const response = await fetchCdnModule(context.cdnFetcher, fileUrl);
         if (!response.ok) {
           return failBoth(`failed to load ${response.responseUrl}: ${response.status}`);
         }

@@ -5,6 +5,7 @@ import { resolveCdnModuleImport } from "./cdn-module-import-resolver";
 import { loadCdnModule } from "./cdn-module-loader";
 import { resolveEmittedFileUnderPlainName } from "./emitted-file-module-id";
 import { isExternalImport, URL_RE } from "./import-specifier";
+import { withSafeHookMessages } from "./message-text";
 import type { Options } from "./plugin-options";
 import { resolveCdnImportsOptions } from "./plugin-options";
 import { DISABLED_MODULE_CONTENTS, DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
@@ -26,6 +27,8 @@ export type {
   PackageResolveRequest,
   PackageSettings,
 } from "./plugin-options";
+export type { NetworkOptions, NetworkProtocol } from "./network-policy";
+export type { LimitsOptions } from "./request-limits";
 
 /** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {
@@ -33,7 +36,11 @@ export function CDNImports(options?: Options): Plugin {
 
   return {
     name: "esbuild-cdn-imports",
-    setup(build) {
+    setup(esbuild) {
+      // Each hook below is registered through this object. It escapes control characters in
+      // the messages of a hook, and turns an error that the plugin wrote for the user into a
+      // build error on the import, without a stack.
+      const build = withSafeHookMessages(esbuild);
       const context = createCdnImportsContext(build, resolvedOptions);
       // A file that esbuild emits gets a module ID with no query, whichever hook resolves it.
       const emittedFile = <Result extends OnResolveResult | null | undefined>(

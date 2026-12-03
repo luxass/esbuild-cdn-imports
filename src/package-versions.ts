@@ -1,6 +1,7 @@
 import semverMajor from "semver/functions/major.js";
 import semverMinor from "semver/functions/minor.js";
 import semverSatisfies from "semver/functions/satisfies.js";
+import semverValid from "semver/functions/valid.js";
 import semverIntersects from "semver/ranges/intersects.js";
 import semverValidRange from "semver/ranges/valid.js";
 
@@ -17,7 +18,9 @@ export const ANY_PACKAGE_VERSION = "*";
 
 /** Tests for one published version, as opposed to a tag such as `latest` or a range such as `^1.2.0`. */
 export function isExactNpmVersion(version: string): boolean {
-  return EXACT_NPM_VERSION.test(version);
+  // The pattern accepts a leading zero and a number above 2^53. semver accepts neither, and its
+  // functions throw for a version that it does not accept.
+  return EXACT_NPM_VERSION.test(version) && semverValid(version) !== null;
 }
 
 /**

@@ -16,13 +16,32 @@ export function applyEsbuildAlias(
   alias: BuildOptions["alias"],
   importPath: string,
 ): string | undefined {
+  const key = findEsbuildAliasKey(alias, importPath);
+  if (key === undefined) return undefined;
+  return alias?.[key] + importPath.slice(key.length);
+}
+
+function findEsbuildAliasKey(alias: BuildOptions["alias"], importPath: string): string | undefined {
   let longestKey: string | undefined;
   for (const key of Object.keys(alias ?? {})) {
     const matches = importPath === key || importPath.startsWith(`${key}/`);
     if (matches && (longestKey === undefined || key.length > longestKey.length)) longestKey = key;
   }
-  if (longestKey === undefined) return undefined;
-  return alias?.[longestKey] + importPath.slice(longestKey.length);
+  return longestKey;
+}
+
+/**
+ * Reads the part of an import path that follows the key of the alias that matches it:
+ * `/jsx-runtime` for `react/jsx-runtime` and the key `react`, and an empty string for `react`.
+ * `undefined` means that no key matches. The key is text of the options. This part is text of
+ * the import, and esbuild's `alias` puts it behind the target as written.
+ */
+export function readAliasedSubpath(
+  alias: BuildOptions["alias"],
+  importPath: string,
+): string | undefined {
+  const key = findEsbuildAliasKey(alias, importPath);
+  return key === undefined ? undefined : importPath.slice(key.length);
 }
 
 /** Tests whether the target of an alias is a file path, which esbuild resolves, and not a package. */

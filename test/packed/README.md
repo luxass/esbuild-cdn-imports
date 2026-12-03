@@ -12,6 +12,12 @@ pnpm test:packed --match preact
 pnpm test:packed
 ```
 
+To build every case with one value of the plugin's `network.hosts` option, set `PACKED_NETWORK_HOSTS`. The value is `cdn`, `any`, or a list of host names with commas. A case that then changes its status needs a host that the value refuses, and its report names the refused request.
+
+```sh
+PACKED_NETWORK_HOSTS=cdn pnpm test:packed
+```
+
 The full run has 1007 cases and takes about fifteen minutes. Use `--match` to run one library or one provider. It prints a temporary directory with the tarball, installed project, and JSON report for each case. Each report includes HTTP requests and statuses, CDN files that contributed to output, external imports, and build or runtime errors.
 
 Runtime probes use dummy values. Bubblewrap runs Node in a separate network and mount namespace, without the host home, temporary files, or service socket directories. It passes an empty environment, mounts the test inputs read-only, and applies a timeout. Browser probes use a small set of browser globals, not a full browser. CSS and WASM probes inspect emitted files without executing them. No Worker or fixture server runs.

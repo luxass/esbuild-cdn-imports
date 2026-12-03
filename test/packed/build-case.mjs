@@ -23,6 +23,9 @@ assert(
   !fixture.resolveHook || Object.hasOwn(resolveHooks, fixture.resolveHook),
   "Unknown resolvePackage hook of a packed consumer case",
 );
+// PACKED_NETWORK_HOSTS forces the `network.hosts` option on every case: "cdn", "any", or a
+// list of host names with commas. It shows which cases need a host that the value refuses.
+const forcedNetworkHosts = readForcedNetworkHosts(process.env.PACKED_NETWORK_HOSTS);
 // What the hook was asked and what it answered, for the report of the case.
 const resolveHookCalls = [];
 const require = createRequire(import.meta.url);
@@ -107,6 +110,9 @@ async function runCase() {
           ...fixture.pluginOptions,
           ...(fixture.resolveHook ? { resolvePackage: recordResolveHookCalls } : {}),
           ...pluginOptions,
+          ...(forcedNetworkHosts === undefined
+            ? {}
+            : { network: { ...fixture.pluginOptions?.network, hosts: forcedNetworkHosts } }),
         }),
       ],
     });
@@ -330,6 +336,11 @@ async function checkCaseLockfile(directory, before) {
     }
   }
   return { lockfile: { before, after }, lockfileErrors };
+}
+
+function readForcedNetworkHosts(value) {
+  if (value === undefined || value === "") return undefined;
+  return value === "cdn" || value === "any" ? value : value.split(",");
 }
 
 // Calls the hook that the case names, and keeps the request and the answer for the report.

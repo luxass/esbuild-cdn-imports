@@ -14,6 +14,10 @@ import {
   PackageExportError,
   selectPackageEntry,
 } from "./package-entries";
+import type { CdnRequestOptions } from "./provider-requests";
+import { buildProviderRequest } from "./provider-requests";
+
+export type { CdnRequestOptions } from "./provider-requests";
 
 export interface Options {
   /**
@@ -21,6 +25,12 @@ export interface Options {
    * @default "esm"
    */
   cdn?: SupportedCDNS;
+
+  /**
+   * Optional provider-side settings for npm requests. Does not change explicit URL imports.
+   * When omitted, the plugin resolves package entries as usual.
+   */
+  cdnOptions?: CdnRequestOptions;
 
   /**
    * Exclude certain packages from being resolved by the CDN.
@@ -63,8 +73,13 @@ export interface Options {
 }
 
 function resolveOptions(options?: Options) {
+  const cdn = options?.cdn ?? options?.cdnOptions?.cdn ?? "esm";
+  if (options?.cdnOptions && options.cdnOptions.cdn !== cdn) {
+    throw new Error(`CDN request options for ${options.cdnOptions.cdn} do not match ${cdn}`);
+  }
   return {
-    cdn: options?.cdn ?? "esm",
+    cdn,
+    cdnOptions: options?.cdnOptions,
     exclude: options?.exclude || [],
     versions: options?.versions || {},
     defaultLoader: options?.defaultLoader || "js",
@@ -112,6 +127,7 @@ function normalizePath(cdn: SupportedCDNS, path: string): string {
 interface CdnModuleData {
   packageUrl?: string;
   jsdelivrEsm?: boolean;
+  raw?: boolean;
   manifest?: CdnPackageManifest;
 }
 
@@ -161,6 +177,23 @@ export function CDNImports(options?: Options): Plugin {
         kind: OnResolveArgs["kind"],
       ): Promise<OnResolveResult> {
         const packagePath = `${parsed.name}@${parsed.version}`;
+        if (resolvedOptions.cdnOptions) {
+          const { url, raw } = buildProviderRequest(
+            packagePath + (parsed.path ?? ""),
+            resolvedOptions.cdnOptions,
+          );
+          const manifest = raw
+            ? await getPackageJson(parsed.name, parsed.version).catch((error: unknown) => {
+                debugLog("Could not load raw package metadata:", error);
+                return undefined;
+              })
+            : undefined;
+          return {
+            path: url.href,
+            namespace: "cdn-imports",
+            pluginData: { raw, manifest } satisfies CdnModuleData,
+          };
+        }
         let manifest: CdnPackageManifest;
         try {
           manifest = await getPackageJson(parsed.name, parsed.version);
@@ -218,6 +251,7 @@ export function CDNImports(options?: Options): Plugin {
             path: commonJs ? await probeCommonJsUrl(url, CJS_EXTENSIONS) : url.href,
             namespace: "cdn-imports",
             pluginData: {
+              raw: parent?.raw,
               manifest: args.path.startsWith("/") ? undefined : parent?.manifest,
             } satisfies CdnModuleData,
           };
@@ -233,6 +267,11 @@ export function CDNImports(options?: Options): Plugin {
               parsed.version = resolvedOptions.versions[parsed.name] ?? dependencyVersion;
               return resolveNpmPackage(parsed, args.kind);
             }
+          }
+
+          if (resolvedOptions.cdnOptions) {
+            parsed.version = resolvedOptions.versions[parsed.name] ?? parsed.version;
+            return resolveNpmPackage(parsed, args.kind);
           }
 
           // check if this is a package with a subpath (e.g., @modelcontextprotocol/sdk/types.js)
@@ -402,7 +441,9 @@ export function CDNImports(options?: Options): Plugin {
           }
 
           debugLog("Load URL:", requestUrl.href);
-          const res = await fetch(requestUrl);
+          const res = await fetch(requestUrl).catch((error: unknown) => {
+            throw new Error(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
+          });
           const responseUrl = res.url || requestUrl.href;
 
           if (!res.ok) {
@@ -425,8 +466,11 @@ export function CDNImports(options?: Options): Plugin {
             loader,
             pluginData: {
               packageUrl: responseUrl,
+              raw: context?.raw,
               manifest:
-                hasJsdelivrEsm || resolvedOptions.cdn === "esm" ? undefined : context?.manifest,
+                context?.raw || (!hasJsdelivrEsm && resolvedOptions.cdn !== "esm")
+                  ? context?.manifest
+                  : undefined,
             } satisfies CdnModuleData,
           };
         },

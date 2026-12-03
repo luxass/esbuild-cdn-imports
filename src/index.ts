@@ -6,7 +6,7 @@ import { loadCdnModule } from "./cdn-module-loader";
 import { URL_RE } from "./import-specifier";
 import type { Options } from "./plugin-options";
 import { resolveCdnImportsOptions } from "./plugin-options";
-import { DISABLED_MODULE_NAMESPACE } from "./raw-package-resolver";
+import { DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
 import { resolveSourceImport } from "./source-import-resolver";
 
 export type { Options } from "./plugin-options";

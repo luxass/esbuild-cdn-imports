@@ -101,7 +101,7 @@ function outputImports(result: { metafile?: Metafile }) {
   return Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
 }
 
-describe.each(rawProviders)("raw npm resolution on $provider", ({ base, options }) => {
+describe.each(rawProviders)("published package resolution on $provider", ({ base, options }) => {
   const root = `${base}/pkg@1.0.0`;
   const rawPackage = (
     id: string,

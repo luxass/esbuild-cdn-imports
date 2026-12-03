@@ -42,12 +42,12 @@ async function readDirectoryPackageEntry(
 }
 
 /** Resolves a bare import to a published file: exact version, entry, `browser` map, then a file probe. */
-export async function resolveRawPackage(
+export async function resolvePublishedPackage(
   context: CdnImportsContext,
   parsed: ReturnType<typeof parsePackage>,
   kind: OnResolveArgs["kind"],
 ): Promise<OnResolveResult> {
-  const { resolvedOptions, build, debugLog, packageManifestStore, rawFileProbe } = context;
+  const { resolvedOptions, build, debugLog, packageManifestStore, publishedFileProbe } = context;
   const { cdn } = resolvedOptions;
   // "pkg/" names the package itself, not a subpath.
   const subpath = parsed.path === "/" ? undefined : parsed.path;
@@ -108,7 +108,7 @@ export async function resolveRawPackage(
 
   const url = new URL(entry.slice(1), packageRootUrl);
   return {
-    path: await rawFileProbe.findPublishedFile(
+    path: await publishedFileProbe.findPublishedFile(
       url,
       isCommonJsImport(kind),
       // Only a subpath import can name a directory that has its own package.json.
@@ -120,14 +120,14 @@ export async function resolveRawPackage(
 }
 
 /** Resolves a relative or root-relative import of published source: a package file or an explicit URL. */
-export async function resolveRawModuleUrl(
+export async function resolvePublishedModuleUrl(
   context: CdnImportsContext,
   url: URL,
   kind: OnResolveArgs["kind"],
   parent: CdnModuleData | undefined,
   rootRelative: boolean,
 ): Promise<OnResolveResult> {
-  const { build, rawFileProbe } = context;
+  const { build, publishedFileProbe } = context;
   const packageRootUrl = parent?.packageRootUrl;
   const manifest = parent?.manifest;
   let target = url;
@@ -154,7 +154,7 @@ export async function resolveRawModuleUrl(
   }
 
   return {
-    path: await rawFileProbe.findPublishedFile(target, isCommonJsImport(kind)),
+    path: await publishedFileProbe.findPublishedFile(target, isCommonJsImport(kind)),
     namespace: "cdn-imports",
     pluginData,
   };

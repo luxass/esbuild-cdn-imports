@@ -5,12 +5,12 @@ import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import type { CdnPackageManifest } from "./package-entries";
 import { getDeclaredDependency } from "./package-entries";
 import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
-import { buildProviderRequest } from "./provider-requests";
-import { resolveRawPackage } from "./raw-package-resolver";
 import {
   providerSelectsPackageEntry,
-  resolveTransformedPackage,
-} from "./transformed-package-resolver";
+  resolveProviderBuiltPackage,
+} from "./provider-built-package-resolver";
+import { buildProviderRequest } from "./provider-requests";
+import { resolvePublishedPackage } from "./published-package-resolver";
 
 /** Resolves an npm package to a `cdn-imports` URL; the caller has already applied version pins. */
 export async function resolveNpmPackage(
@@ -61,9 +61,9 @@ export async function resolveNpmPackage(
     };
   }
   if (providerSelectsPackageEntry(resolvedOptions, kind, parsed.path)) {
-    return resolveTransformedPackage(context, parsed);
+    return resolveProviderBuiltPackage(context, parsed);
   }
-  return resolveRawPackage(context, parsed, kind);
+  return resolvePublishedPackage(context, parsed, kind);
 }
 
 /** Resolves a bare specifier inside a CDN module: a pin, then its own version, then the importer's declared range. */

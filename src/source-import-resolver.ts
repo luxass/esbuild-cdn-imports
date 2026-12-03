@@ -5,7 +5,7 @@ import type { CdnImportsContext } from "./cdn-imports-context";
 import { buildCdnPackageUrl, stripJsdelivrNpmPrefix } from "./cdn-package-url";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
-import { isBrowserBuild } from "./raw-package-resolver";
+import { isBrowserBuild } from "./published-package-resolver";
 
 /** Resolves an import written in the user's own files; `null` leaves the import to esbuild. */
 export async function resolveSourceImport(

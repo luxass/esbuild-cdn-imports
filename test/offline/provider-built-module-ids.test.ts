@@ -26,7 +26,7 @@ function readBundleValue(result: BuildResult): unknown {
   return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
 }
 
-describe("jsDelivr transformed imports", () => {
+describe("jsDelivr provider-built imports", () => {
   const npm = "https://cdn.jsdelivr.net/npm";
   const jsdelivr = { cdn: "jsdelivr" } as const;
 
@@ -283,7 +283,7 @@ describe("jsDelivr transformed imports", () => {
   });
 });
 
-describe("esm.sh transformed imports", () => {
+describe("esm.sh provider-built imports", () => {
   const esm = "https://esm.sh";
 
   it.each([

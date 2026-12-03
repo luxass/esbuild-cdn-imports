@@ -9,7 +9,7 @@ import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./buil
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
-// and a request for anything else (a manifest, a HEAD probe) fails the test.
+// and a request for anything else (a manifest, a probe) fails the test.
 const serve = useCdnHttp();
 
 const answer = "export const actual = 42;";

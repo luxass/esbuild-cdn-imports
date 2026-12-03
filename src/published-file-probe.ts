@@ -35,6 +35,14 @@ const IMPORT_PROBE_EXTENSIONS = [".js", ".mjs", ".json"];
 /** Reads the entry file that a directory's own `package.json` names, if it has one. */
 export type DirectoryEntryReader = (directory: URL) => Promise<URL | undefined>;
 
+/** A response that a probe already downloaded, for the loader to use instead of a second request. */
+export interface FetchedCdnFile {
+  /** The URL after redirects. */
+  responseUrl: string;
+  contentType: string | null;
+  contents: Uint8Array;
+}
+
 export interface PublishedFileProbe {
   /** Returns the URL of the published file for an import, or the given URL if no candidate exists. */
   findPublishedFile: (
@@ -42,6 +50,8 @@ export interface PublishedFileProbe {
     commonJs: boolean,
     readDirectoryEntry?: DirectoryEntryReader,
   ) => Promise<string>;
+  /** Hands over the file that a probe found at this URL; each file can be taken once. */
+  takeFetchedFile: (url: string) => FetchedCdnFile | undefined;
   /** Forgets earlier answers, so that a rebuild sees files published since. */
   clear: () => void;
 }
@@ -51,20 +61,7 @@ export function isPublishedAssetPath(pathname: string): boolean {
   return ASSET_FILE_EXTENSIONS.includes(posix.extname(pathname));
 }
 
-async function publishedFileExists(url: URL, pathname: string): Promise<string | undefined> {
-  const candidate = new URL(url);
-  candidate.pathname = pathname;
-  try {
-    // An overloaded CDN must not look like a missing file, or the wrong candidate wins.
-    const response = await fetchFromCdn(candidate, { method: "HEAD" });
-    if (response.ok) return candidate.href;
-  } catch {
-    // A missed probe does not prevent trying another candidate.
-  }
-  return undefined;
-}
-
-/** Creates the HEAD-probe cache that finds files whose import omits the extension or names a directory. */
+/** Creates the per-build probe that finds files whose import omits the extension or names a directory. */
 export function createPublishedFileProbe(
   configuredExtensions: Iterable<string> = [],
 ): PublishedFileProbe {
@@ -76,6 +73,41 @@ export function createPublishedFileProbe(
     ...configuredExtensions,
   ]);
   const answers = new Map<string, Promise<string>>();
+  // A candidate is requested with GET, not HEAD: the file that exists is the one esbuild loads
+  // next, so its body is kept for the loader. Each candidate URL is requested once per build.
+  const candidateRequests = new Map<string, Promise<string | undefined>>();
+  const fetchedFiles = new Map<string, FetchedCdnFile>();
+
+  async function requestCandidate(candidate: URL): Promise<string | undefined> {
+    try {
+      // fetchFromCdn retries an overloaded CDN, which must not look like a missing file.
+      const response = await fetchFromCdn(candidate);
+      if (!response.ok) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      fetchedFiles.set(candidate.href, {
+        responseUrl: response.url || candidate.href,
+        contentType: response.headers.get("content-type"),
+        contents: new Uint8Array(await response.arrayBuffer()),
+      });
+      return candidate.href;
+    } catch {
+      // A missed probe does not prevent trying another candidate.
+      return undefined;
+    }
+  }
+
+  function findCandidate(url: URL, pathname: string): Promise<string | undefined> {
+    const candidate = new URL(url);
+    candidate.pathname = pathname;
+    let request = candidateRequests.get(candidate.href);
+    if (!request) {
+      request = requestCandidate(candidate);
+      candidateRequests.set(candidate.href, request);
+    }
+    return request;
+  }
 
   async function probeCandidates(
     url: URL,
@@ -87,7 +119,7 @@ export function createPublishedFileProbe(
     // Node's order: the file, then the directory's package.json, then the directory's index.
     if (!url.pathname.endsWith("/")) {
       for (const extension of extensions) {
-        const found = await publishedFileExists(url, base + extension);
+        const found = await findCandidate(url, base + extension);
         if (found) return found;
       }
     }
@@ -98,7 +130,7 @@ export function createPublishedFileProbe(
       if (entry) return findPublishedFile(entry, commonJs);
     }
     for (const extension of extensions) {
-      const found = await publishedFileExists(url, `${base}/index${extension}`);
+      const found = await findCandidate(url, `${base}/index${extension}`);
       if (found) return found;
     }
     return url.href;
@@ -123,5 +155,17 @@ export function createPublishedFileProbe(
     return answer;
   }
 
-  return { findPublishedFile, clear: () => answers.clear() };
+  return {
+    findPublishedFile,
+    takeFetchedFile(url) {
+      const file = fetchedFiles.get(url);
+      fetchedFiles.delete(url);
+      return file;
+    },
+    clear() {
+      answers.clear();
+      candidateRequests.clear();
+      fetchedFiles.clear();
+    },
+  };
 }

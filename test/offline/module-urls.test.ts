@@ -56,11 +56,10 @@ it("probes CommonJS directory indexes on the source origin", async () => {
   serve([
     cdnBody(entry, 'exports.actual = require("./child").value;'),
     ...[".js", ".json", ".node", ".cjs"].map((extension) => ({
-      method: "HEAD" as const,
       url: base + extension,
       response: () => new HttpResponse(null, { status: 404 }),
     })),
-    { method: "HEAD", url: `${base}/index.js`, response: () => new HttpResponse(null) },
+    // The probe's GET finds this file, and the loader reuses that response.
     cdnBody(`${base}/index.js`, "module.exports = { value: 42 };"),
   ]);
   const result = await buildCdnCase(

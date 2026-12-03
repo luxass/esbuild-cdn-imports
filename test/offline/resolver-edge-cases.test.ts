@@ -7,7 +7,7 @@ import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./buil
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
-// and a request for anything else (a manifest, a HEAD probe, a second copy) fails the test.
+// and a request for anything else (a manifest, a probe, a second copy) fails the test.
 const serve = useCdnHttp();
 
 type Route = Parameters<typeof serve>[0][number];
@@ -24,17 +24,13 @@ const FILE_FORMS: Record<ImportKind, string[]> = {
   require: [".js", ".json", ".node", ".cjs"],
 };
 
-function head(url: string, found: boolean): Route {
-  return {
-    method: "HEAD",
-    url,
-    response: () => new HttpResponse(null, { status: found ? 200 : 404 }),
-  };
+function missing(url: string): Route {
+  return { url, response: () => new HttpResponse(null, { status: 404 }) };
 }
 
-/** HEAD routes that answer 404 for `path` plus each suffix. */
+/** Probe routes that answer 404 for `path` plus each suffix. */
 function misses(path: string, suffixes: string[]): Route[] {
-  return suffixes.map((suffix) => head(path + suffix, false));
+  return suffixes.map((suffix) => missing(path + suffix));
 }
 
 /**
@@ -233,7 +229,6 @@ describe("dotted module names", () => {
         { [entry]: forward(kind, specifier), [file]: leaf(kind, file) },
         { main },
       ),
-      head(`${root}/${file}`, true),
     ]);
     const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), unpkg);
     expect(valueOf(result)).toBe(file);
@@ -566,10 +561,7 @@ describe('a manifest with "exports": null', () => {
     { kind: "import", file: "module.js" },
     { kind: "require", file: "main.js" },
   ] as const)("falls back to $file for $kind, as Node does", async ({ kind, file }) => {
-    serve([
-      ...packageRoutes(unpkgBase, "pkg@1.0.0", { [file]: leaf(kind, file) }, fields),
-      head(`${root}/${file}`, true),
-    ]);
+    serve([...packageRoutes(unpkgBase, "pkg@1.0.0", { [file]: leaf(kind, file) }, fields)]);
     const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), unpkg);
     expect(valueOf(result)).toBe(file);
     expectCdnInputs(result, [`${root}/${file}`]);
@@ -622,8 +614,7 @@ describe("a subpath that is a directory with its own package.json", () => {
       ...packageRoutes(unpkgBase, "pkg@1.0.0", { "operators/index.mjs": leaf("import", 42) }),
       ...misses(operators, FILE_FORMS.import),
       missingManifest,
-      head(`${operators}/index.js`, false),
-      head(`${operators}/index.mjs`, true),
+      missing(`${operators}/index.js`),
     ]);
     const result = await buildCdnCase(entrySource("import", "pkg@1.0.0/operators"), unpkg);
     expect(valueOf(result)).toBe(42);
@@ -639,7 +630,6 @@ describe("a subpath that is a directory with its own package.json", () => {
         { main: "source" },
       ),
       ...misses(`${root}/source`, FILE_FORMS.import),
-      head(`${root}/source/index.js`, true),
     ]);
     const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), unpkg);
     expect(valueOf(result)).toBe(42);

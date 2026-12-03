@@ -6,8 +6,8 @@ import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./buil
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // esm.unpkg.com builds a package into one module. A build imports other packages by absolute
-// URL and exact version: https://esm.unpkg.com/preact@10.26.9. It keeps `deps` in those URLs
-// and drops `target`, `dev`, and `conditions`.
+// URL and exact version: https://esm.unpkg.com/preact@10.26.9. It caches a build by its path
+// and ignores the options of later requests, so a cached build may lack this request's query.
 const serve = useCdnHttp();
 const esm = "https://esm.unpkg.com";
 const unpkg = "https://unpkg.com";
@@ -79,7 +79,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
     { option: { target: "node" }, query: "?target=node" },
     { option: { dev: true }, query: "?dev=" },
   ])(
-    "requests the core with $query although the hooks build drops it",
+    "requests the core with $query although the cached hooks build lacks it",
     async ({ option, query }) => {
       serve([
         cdnBody(`${esm}/preact@10.26.9${query}`, core),
@@ -91,7 +91,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
     },
   );
 
-  it("requests the core with the conditions option although the hooks build drops it", async () => {
+  it("requests the core with the conditions option although the cached hooks build lacks it", async () => {
     serve([
       cdnBody(`${esm}/preact@10.26.9?conditions=browser`, core),
       cdnBody(`${esm}/preact@10.26.9/hooks?conditions=browser`, hooks(`${esm}/preact@10.26.9`)),
@@ -178,6 +178,38 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
     expect(valueOf(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining('"versions" pins react to 19.1.0, but a module built by the CDN'),
+    ]);
+  });
+
+  it("requests a dependency at the version that the deps option names", async () => {
+    const query = "?deps=react%4019.1.0";
+    serve([
+      // The cached build of lib was made without `deps` and names the newest React.
+      cdnBody(`${esm}/lib@1.0.0${query}`, lib(`${esm}/react@19.3.1`)),
+      cdnBody(`${esm}/react@19.1.0${query}`, "export const actual = 42;"),
+    ]);
+    const result = await buildCdnCase(
+      'export { actual } from "lib";',
+      unpkgEsm({ deps: ["react@19.1.0"] }, { lib: "1.0.0" }),
+    );
+    expect(valueOf(result)).toBe(42);
+  });
+
+  it("keeps a package external that the external option and esbuild both list", async () => {
+    serve([
+      // The cached build of lib was made without `external` and imports React by URL.
+      cdnBody(`${esm}/lib@1.0.0?external=react`, lib(`${esm}/react@19.3.1/jsx-runtime`)),
+    ]);
+    const result = await buildCdnCase(
+      'export { actual } from "lib";',
+      unpkgEsm({ external: ["react"] }, { lib: "1.0.0" }),
+      { format: "esm", external: ["react"] },
+    );
+    const imports = Object.values(result.metafile?.outputs ?? {}).flatMap(
+      (output) => output.imports,
+    );
+    expect(imports).toEqual([
+      { path: "react/jsx-runtime", kind: "import-statement", external: true },
     ]);
   });
 

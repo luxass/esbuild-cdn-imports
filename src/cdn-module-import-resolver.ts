@@ -23,7 +23,10 @@ async function resolveProviderEmittedUrl(
 ): Promise<OnResolveResult> {
   const { resolvedOptions, packageManifestStore } = context;
   const provider = findCdnProviderByUrl(emittedUrl);
-  const url = provider?.canonicalizeBuiltPackageUrl?.(context, emittedUrl, specifier) ?? emittedUrl;
+  const canonical =
+    provider?.canonicalizeBuiltPackageUrl?.(context, emittedUrl, specifier) ?? emittedUrl;
+  if (!(canonical instanceof URL)) return { external: true, path: canonical.externalSpecifier };
+  const url = canonical;
   const named = provider?.readBuiltPackageUrl(url);
   const pin = named && resolvedOptions.versions[named.name];
   if (!named || !pin || pin === named.requested)

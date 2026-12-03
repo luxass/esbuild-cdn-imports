@@ -6,6 +6,7 @@ import { exportCases } from "./export-cases.mjs";
 import { identityCases } from "./identity-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
+import { unpkgEsmCases } from "./unpkg-esm-cases.mjs";
 
 export const providers = {
   esm: { cdn: "esm" },
@@ -25,4 +26,5 @@ export const cases = [
   ...assetCases,
   ...agentsCases,
   ...identityCases,
+  ...unpkgEsmCases,
 ];

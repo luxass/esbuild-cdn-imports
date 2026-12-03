@@ -12,7 +12,7 @@ pnpm test:packed --match preact
 pnpm test:packed
 ```
 
-The full run has 400 cases and takes about ten minutes. Use `--match` to run one library or one provider. It prints a temporary directory with the tarball, installed project, and JSON report for each case. Each report includes HTTP requests and statuses, CDN files that contributed to output, external imports, and build or runtime errors.
+The full run has 455 cases and takes about twelve minutes. Use `--match` to run one library or one provider. It prints a temporary directory with the tarball, installed project, and JSON report for each case. Each report includes HTTP requests and statuses, CDN files that contributed to output, external imports, and build or runtime errors.
 
 Runtime probes use dummy values. Bubblewrap runs Node in a separate network and mount namespace, without the host home, temporary files, or service socket directories. It passes an empty environment, mounts the test inputs read-only, and applies a timeout. Browser probes use a small set of browser globals, not a full browser. CSS and WASM probes inspect emitted files without executing them. No Worker or fixture server runs.
 
@@ -30,6 +30,7 @@ Runtime probes use dummy values. Bubblewrap runs Node in a separate network and 
 | One instance shared by an app and a library | Preact with `@preact/signals`, React with `react-dom`, Vue with `@vue/reactivity`             | Run behaviour that breaks with two copies; assert one module ID for the shared core.                                                                      |
 | Popular browser libraries                   | 28 libraries, among them zustand, swr, lit, axios, rxjs, d3-scale, three, and readable-stream | Run each on esm.sh, jsDelivr `+esm`, raw jsDelivr, and raw UNPKG with the same probe; assert that no file comes from another version of a pinned package. |
 | Popular Node libraries                      | 43 groups, among them semver, ajv, graphql, node-fetch, yaml, chalk 5, and fp-ts              | Run each on raw jsDelivr and raw UNPKG, as CommonJS and as ESM; each matches a local esbuild build of the same pins.                                      |
+| Builds from esm.unpkg.com                   | Preact, React with zustand, swr, and jotai, rxjs, and each `cdnOptions.esm` option            | Assert one module for a package that the app and a build both import, with pins, tags, ranges, and each option. Controls import the provider's own URLs.  |
 
 A case with `esbuildLimitation` or `providerLimitation` reports `known-limitation` when the build or the bundle fails with that exact error, and fails if the error changes or goes away. An esbuild limitation has a control case next to it that shows the documented fix. A provider limitation is one that an import of the provider's own URL reproduces, so no resolver can avoid it.
 

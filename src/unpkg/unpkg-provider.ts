@@ -1,9 +1,12 @@
 import type { CdnProvider } from "../cdn-provider";
-import { URL_RE } from "../import-specifier";
+import { isExternalImport, URL_RE } from "../import-specifier";
 import { resolveProviderBuildVersion } from "../provider-build-version";
 import { resolveProviderSelectedFile } from "../provider-selected-file-resolver";
 import { readUnpkgEsmPackageUrl, UNPKG_ESM_HOST } from "./unpkg-esm-package-url";
 import { buildUnpkgRequest } from "./unpkg-request-options";
+
+// The package of esm.unpkg.com's substitutes for Node builtins, such as /@jspm/core@2.1.0/nodelibs/process.
+const UNPKG_ESM_NODE_SUBSTITUTES = "@jspm/core";
 
 /** unpkg.com serves published files. esm.unpkg.com builds a package when `cdnOptions.esm` asks for it. */
 export const unpkgProvider: CdnProvider = {
@@ -30,16 +33,27 @@ export const unpkgProvider: CdnProvider = {
   readBuiltPackageUrl: readUnpkgEsmPackageUrl,
 
   canonicalizeBuiltPackageUrl(context, url, specifier) {
-    const { cdnOptions } = context.resolvedOptions;
+    const { resolvedOptions, build } = context;
+    const { cdnOptions } = resolvedOptions;
     // A build names another package by absolute URL. Any other path is a file of the build.
     const named = URL_RE.test(specifier) ? readUnpkgEsmPackageUrl(url) : undefined;
-    if (!named || cdnOptions?.cdn !== "unpkg") return url;
-    // A build keeps `deps` in the URLs it emits but drops `target`, `dev`, and `conditions`.
-    // The app's own import has them, so both must be requested in the same way.
-    const request = buildUnpkgRequest(
-      `${named.name}@${named.requested}${named.subpath}`,
-      cdnOptions,
-    );
-    return request.raw ? url : request.url;
+    if (!named || cdnOptions?.cdn !== "unpkg" || !cdnOptions.esm) return url;
+    const esm = cdnOptions.esm === true ? {} : cdnOptions.esm;
+    // Builds name the substitutes for Node builtins without any option.
+    if (esm.raw === true || named.name === UNPKG_ESM_NODE_SUBSTITUTES) return url;
+
+    // esm.unpkg.com caches a build by its path and ignores the options of later requests. A
+    // cached build can import a package by URL although `external` lists it, at another
+    // version than `deps` names, and without the query of this request. The plugin requests
+    // the package the way a build made with these options names it.
+    const bareSpecifier = named.name + named.subpath;
+    const listedExternal =
+      esm.external === true || (Array.isArray(esm.external) && esm.external.includes(named.name));
+    if (listedExternal && isExternalImport(bareSpecifier, build.initialOptions.external ?? [])) {
+      return { externalSpecifier: bareSpecifier };
+    }
+    const dependency = esm.deps?.find((entry) => entry.startsWith(`${named.name}@`));
+    const version = dependency?.slice(named.name.length + 1) ?? named.requested;
+    return buildUnpkgRequest(`${named.name}@${version}${named.subpath}`, cdnOptions).url;
   },
 };

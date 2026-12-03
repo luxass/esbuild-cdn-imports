@@ -61,13 +61,14 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `packageJson`            | `boolean \| string`                    | `true`   | The versions of your own imports, from your `package.json`.    |
 | `lockfile`               | `boolean \| string \| object`          | `false`  | A file that keeps the exact version of each tag and range.     |
 | `packages`               | `Record<string, PackageSettings>`      | `{}`     | `cdn`, `mode`, and `build` for single packages.                |
+| `resolvePackage`         | function                               | not set  | A function that can change each package request.               |
 | `duplicates`             | `"warn" \| "error" \| "ignore"`        | `"warn"` | What the plugin does when the bundle contains a package twice. |
 | `exclude`                | `string[]`                             | `[]`     | Packages that the plugin leaves to esbuild.                    |
 | `defaultLoader`          | esbuild `Loader`                       | not set  | The loader for a file without a known extension.               |
 | `relativeImportsHandler` | function                               | not set  | A callback for relative imports in your own files.             |
 | `debug`                  | `boolean`                              | `false`  | Logs each resolve and load step with `console.debug`.          |
 
-The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, or `build.target`, for `build` on jsDelivr, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
+The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, or `build.target`, for `build` on jsDelivr, for a `resolvePackage` that is not a function, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
 
 ### `cdn`
 
@@ -271,7 +272,102 @@ CDNImports({
 
 One entry applies to a package. An exact name wins over a pattern. If more than one pattern matches, the longest pattern wins. If two patterns have the same length, the first one wins.
 
-The settings of a package apply to every import of it: in your own files, in published files, and in URLs that a CDN build names. The file that imports a package does not change how the plugin requests it. One exception exists: a `require()` always loads published files. [How imports resolve](#how-imports-resolve) describes it.
+The settings of a package apply to every import of it: in your own files, in published files, and in URLs that a CDN build names. The file that imports a package does not change how the plugin requests it. One exception exists: a `require()` always loads published files. [How imports resolve](#how-imports-resolve) describes it. To request a package in a way that depends on the importer, use [`resolvePackage`](#resolvepackage).
+
+### `resolvePackage`
+
+`resolvePackage` is a hook: a function that the plugin calls for each package request. A package request is one import of an npm package. The hook gets the request and can change it. Use the hook for a decision that `versions` and `packages` cannot make, such as a decision that depends on the importer.
+
+```js
+CDNImports({
+  cdn: "esm",
+  // Request each package of one scope from jsDelivr.
+  resolvePackage(request) {
+    if (request.name.startsWith("@scope/")) {
+      return { cdn: "jsdelivr" };
+    }
+  },
+});
+```
+
+The plugin calls the hook for three kinds of request:
+
+- An import of a package in your own files.
+- An import of a package name in a module that the plugin loaded from a CDN, such as a published file.
+- A URL in a CDN build that names a package, such as `/npm/react@19.0.0/+esm`.
+
+The hook runs before the plugin selects the exact version and makes the plan. The plan is the CDN, the mode, and the build settings of one request. This is the order for one request:
+
+1. `exclude`, for an import in your own files, and esbuild's `external` option. An import that one of them matches does not reach the hook.
+2. The requested version: a `versions` pin, the version in the import, the range that the importer declares, then `latest`. [Versions](#versions-1) and [How imports resolve](#how-imports-resolve) describe this step for each kind of request.
+3. The hook.
+4. The exact version. [Versions](#versions-1) describes how the plugin selects it.
+5. The plan, and then the request to the CDN.
+
+What the hook returns wins over `packages`, `versions`, and the range in your `package.json`. If the hook returns nothing, the request stays as it is. The hook can be an `async` function. The plugin does not keep an answer of the hook. It calls the hook for each request, also when the build already has a version of the package.
+
+The hook gets one object with these fields:
+
+| Field      | Type                   | Value                                                                                                                                                 |
+| ---------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`     | `string`               | The name of the package, such as `"react"`. For an `npm:` alias, this is the real package.                                                            |
+| `version`  | `string`               | The requested version after step 2: an exact version, a range, or a tag such as `"latest"`.                                                           |
+| `subpath`  | `string`               | The path after the package name, such as `"/hooks"`. The value is `""` for the package itself.                                                        |
+| `kind`     | `string`               | The kind of the import, as esbuild names it: `"import-statement"`, `"require-call"`, `"dynamic-import"`, `"import-rule"`, and others.                 |
+| `importer` | object                 | Who imports the package. The two forms are below.                                                                                                     |
+| `settings` | `{ cdn, mode, build }` | The plan without the hook: the global options with the `packages` entry of the package. `mode` is the value that you set, so `"auto"` stays `"auto"`. |
+
+`importer` has one of two forms:
+
+- `{ type: "user-file", path }` is a file of yours. `path` is the name that esbuild has for the file. For a file on disk, it is the absolute path.
+- `{ type: "cdn-module", url, package }` is a module from a CDN. `url` is the URL of the module. `package` is `{ name, version }` of the package that the module belongs to. The plugin reads it from the `package.json` of published files, or from the URL of the module. `package` is not set when the plugin does not know the package, as for a module on another host.
+
+The hook returns an object with these fields. Each field is optional:
+
+| Field      | Type                                   | Effect                                                                                                                                                                                                                                  |
+| ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`  | `string`                               | The version to request: an exact version, a range, or a tag. The plugin then selects the exact version as for any request. It applies no `versions` pin to it, and it uses an exact version as written.                                 |
+| `cdn`      | `"esm" \| "jsdelivr" \| "unpkg"`       | The CDN for this request.                                                                                                                                                                                                               |
+| `mode`     | `"auto" \| "cdn-build" \| "published"` | The mode for this request. A `require()` still gets published files.                                                                                                                                                                    |
+| `build`    | object                                 | [Build settings](#build) for this request. The plugin merges them with `settings.build`, one setting at a time.                                                                                                                         |
+| `url`      | `string`                               | The module is this URL, as written. It must be an absolute `http:` or `https:` URL, and it can name any host. The plugin selects no version, makes no plan, and reads no other field.                                                   |
+| `external` | `boolean`                              | `true` leaves the import in the bundle as an external import, with the specifier as written. For a URL in a CDN build, the specifier is the package name and the subpath, such as `react/jsx-runtime`. The plugin reads no other field. |
+
+This hook pins a package only when one library imports it:
+
+```js
+CDNImports({
+  resolvePackage(request) {
+    const { importer } = request;
+    if (
+      request.name === "react" &&
+      importer.type === "cdn-module" &&
+      importer.package?.name === "legacy-widgets"
+    ) {
+      return { version: "18.3.1" };
+    }
+  },
+});
+```
+
+The hook has a cost. With `packages`, one package has one plan, so the bundle contains the package one time. The hook sees the importer, so it can request one package in two ways. The hook above gives the bundle two versions of React when your code imports React 19. The plugin does not prevent this. It reports two versions of a shared package, and one version that is in the bundle as a CDN build and as published files, as [`duplicates`](#duplicates) describes. It does not report one package that comes from two CDNs.
+
+The plugin checks what the hook returns with the rules of the options. These values are errors: a value that is not an object, an unknown `cdn` or `mode`, `build` for a request on jsDelivr, an unknown `build.target` or `build.bundle`, a `url` that is not an absolute `http:` or `https:` URL, and `url` together with `external: true`. Such a value is a build error on the import. An error that the hook throws is a build error on the import too:
+
+```text
+The "resolvePackage" hook returned an invalid value for react@latest: Unknown CDN name in the "cdn" field: "skypack". Use one of "esm", "jsdelivr", "unpkg".
+```
+
+```text
+The "resolvePackage" hook threw an error for react@latest: the registry did not answer
+```
+
+These rules apply:
+
+- **A `require()` gets published files.** This applies also when the hook returns `mode: "cdn-build"`.
+- **The hook sees package requests only.** An import of a full URL in your own files is not a package request. A CDN build can also name a file of another package, and not the package. esm.sh's build of `react-dom` names React as `/react@19.1.0/es2022/react.mjs`. The plugin uses such a URL as written and does not call the hook for it.
+- **The pin rules run before the hook.** For a URL in a CDN build, a `versions` pin can cause a request in step 2: for the exact version of a pin that is a tag or a range, or for the `package.json` of the importing package. [How imports resolve](#how-imports-resolve) describes when. The plugin makes that request also when the hook then returns a `url`.
+- **The request object is a copy.** A change that the hook makes to it has no effect. Only the returned object counts.
 
 ### `duplicates`
 
@@ -332,6 +428,8 @@ import { h } from "preact@10.26.9"; // preact@10.26.9, from the import
 import { createElement } from "react"; // react@^18.2.0, from package.json
 import { z } from "zod"; // zod@latest
 ```
+
+The [`resolvePackage`](#resolvepackage) hook can replace what an import requests. A `version` that it returns wins over this order.
 
 What an import requests can be a tag or a range. The plugin then selects the exact version of each request, also of a request in a package, in this order:
 
@@ -464,6 +562,7 @@ The resolver is split by the question each module answers:
 | Which options exist, and which values are valid?                   | `src/plugin-options.ts`, `src/plugin-options-validation.ts`                                                                  |
 | Which CDN, mode, and build settings does a package get?            | `src/package-request-plan.ts`, which asks the provider                                                                       |
 | Which URL does a package request become?                           | `src/npm-package-resolver.ts`                                                                                                |
+| How is the `resolvePackage` hook asked, and its answer checked?    | `src/package-resolve-hook.ts`, `src/plugin-options-validation.ts`                                                            |
 | How is a published package resolved to a file?                     | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts`   |
 | Which exact version does a package request get?                    | `src/package-version-resolver.ts`, `src/package-versions.ts`, `src/package-manifest-store.ts`, `src/package-version-lock.ts` |
 | How is the lockfile read, checked, and written?                    | `src/package-version-lockfile.ts`                                                                                            |

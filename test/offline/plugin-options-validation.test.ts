@@ -366,3 +366,42 @@ describe("the lockfile option", () => {
     expect(() => CDNImports({ lockfile: "/no/such/directory/lock.json" })).not.toThrow();
   });
 });
+
+describe("the resolvePackage option", () => {
+  it.each<{ name: string; resolvePackage: NonNullable<Options["resolvePackage"]> }>([
+    { name: "a function", resolvePackage: () => undefined },
+    { name: "an async function", resolvePackage: async () => ({ cdn: "jsdelivr" }) },
+    {
+      name: "a function that returns an override",
+      resolvePackage: (request) => (request.name === "react" ? { version: "19.1.0" } : undefined),
+    },
+  ])("accepts $name", ({ resolvePackage }) => {
+    expect(() => CDNImports({ resolvePackage })).not.toThrow();
+  });
+
+  it("accepts a present but undefined value, which means no hook", () => {
+    expect(() => CDNImports({ resolvePackage: undefined })).not.toThrow();
+  });
+
+  it.each([
+    { name: "a mode", resolvePackage: "published" },
+    { name: "a boolean", resolvePackage: true },
+    { name: "null", resolvePackage: null },
+    { name: "an override", resolvePackage: { cdn: "jsdelivr" } },
+    { name: "a list of functions", resolvePackage: [] },
+  ])("rejects $name, which is no function", ({ resolvePackage }) => {
+    expect(() => CDNImports(untyped({ resolvePackage }))).toThrow(
+      `Unknown resolvePackage setting in the "resolvePackage" option: ${JSON.stringify(resolvePackage)}. Use a function that takes a package request and returns an override, or nothing.`,
+    );
+  });
+
+  it("does not call the function when the plugin is created", () => {
+    let calls = 0;
+    CDNImports({
+      resolvePackage() {
+        calls += 1;
+      },
+    });
+    expect(calls).toBe(0);
+  });
+});

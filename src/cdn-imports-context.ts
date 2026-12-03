@@ -68,11 +68,12 @@ export interface CdnImportsContext {
    * Gives a build error when the lockfile cannot be written.
    */
   endBuild: (result: Pick<BuildResult, "errors">) => Promise<OnEndResult>;
-  /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
+  /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges, and `importerUrl` is the URL of that module. */
   resolveBareImport: (
     specifier: string,
     kind: OnResolveArgs["kind"],
     parent: CdnModuleData | undefined,
+    importerUrl: string,
   ) => Promise<OnResolveResult>;
 }
 
@@ -149,8 +150,8 @@ export function createCdnImportsContext(
       );
       return error === undefined ? {} : { errors: [{ text: error }] };
     },
-    resolveBareImport: (specifier, kind, parent) =>
-      resolveBareCdnImport(context, specifier, kind, parent),
+    resolveBareImport: (specifier, kind, parent, importerUrl) =>
+      resolveBareCdnImport(context, specifier, kind, parent, importerUrl),
   };
   return context;
 }

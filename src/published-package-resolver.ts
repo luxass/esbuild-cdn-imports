@@ -137,7 +137,9 @@ async function resolvePublishedPackageFile(
     const replacement = findBrowserFileReplacement(manifest, `.${entry}`);
     if (replacement === false) return resolveDisabledModule(packageRootUrl + entry.slice(1));
     if (replacement && "module" in replacement) {
-      return context.resolveBareImport(replacement.module, kind, owner);
+      // The entry file is never loaded. Its URL still says who asks for the module in its place.
+      const replacedEntryUrl = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl)).href;
+      return context.resolveBareImport(replacement.module, kind, owner, replacedEntryUrl);
     }
     if (replacement) entry = `/${replacement.file}`;
   }
@@ -179,7 +181,9 @@ export async function resolvePublishedModuleUrl(
       const replacement = findBrowserFileReplacement(manifest, packageFile);
       if (replacement === false) return resolveDisabledModule(target.href);
       if (replacement && "module" in replacement) {
-        return context.resolveBareImport(replacement.module, kind, parent);
+        // The module that wrote the import asks, or else the file that the map replaces.
+        const importerUrl = parent.responseUrl ?? target.href;
+        return context.resolveBareImport(replacement.module, kind, parent, importerUrl);
       }
       if (replacement) target = new URL(replacement.file, packageRootUrl);
     }

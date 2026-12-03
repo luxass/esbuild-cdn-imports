@@ -61,15 +61,42 @@ export function deriveCdnBuildDefaults(
   };
 }
 
-/** Plans one package request from the package's own settings; the importer has no influence, so one package has one module ID. */
+/** The `cdn`, `mode`, and `build` that the options give one package: the global options with the package's `packages` entry applied. */
+export interface ConfiguredPackageSettings {
+  cdn: CdnName;
+  /** As configured: `auto` is not yet resolved to a build or to published files. */
+  mode: PackageMode;
+  /** Without the defaults that esbuild's `platform` and `conditions` give a plan. */
+  build: CdnBuildOptions;
+}
+
+/** Reads the settings that the options give a package, before the `resolvePackage` hook and before a plan resolves `auto`; `build` is a new object on each call. */
+export function readConfiguredPackageSettings(
+  settings: PackageRequestSettings,
+  packageName: string,
+): ConfiguredPackageSettings {
+  const entry = findPackageSettings(settings.packages, packageName);
+  return {
+    cdn: entry?.cdn ?? settings.cdn,
+    mode: entry?.mode ?? settings.mode,
+    build: mergeCdnBuildOptions(settings.build, entry?.build),
+  };
+}
+
+/**
+ * Plans one package request from the package's own settings; the importer has no influence, so
+ * one package has one module ID. `hookOverride` is what the `resolvePackage` hook returned for
+ * this request: it wins over the settings, and only it can give one package two plans.
+ */
 export function planPackageRequest(
   settings: PackageRequestSettings,
   esbuildOptions: Pick<BuildOptions, "platform" | "conditions">,
   request: PackageRequest,
+  hookOverride?: PackageSettings,
 ): PackageRequestPlan {
-  const override = findPackageSettings(settings.packages, request.name);
-  const provider = cdnProviders[override?.cdn ?? settings.cdn];
-  const requestedMode = override?.mode ?? settings.mode;
+  const configured = readConfiguredPackageSettings(settings, request.name);
+  const provider = cdnProviders[hookOverride?.cdn ?? configured.cdn];
+  const requestedMode = hookOverride?.mode ?? configured.mode;
 
   let mode: ResolvedPackageMode;
   // A CDN cannot build every import, whatever the mode asks for: a build is an ES module, so no
@@ -78,7 +105,7 @@ export function planPackageRequest(
   else if (requestedMode === "auto") mode = provider.selectAutoMode(request, esbuildOptions);
   else mode = "cdn-build";
 
-  const build = mergeCdnBuildOptions(settings.build, override?.build);
+  const build = mergeCdnBuildOptions(configured.build, hookOverride?.build);
   const derived = deriveCdnBuildDefaults(esbuildOptions);
   return {
     provider,

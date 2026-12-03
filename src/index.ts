@@ -16,6 +16,8 @@ export type {
   LockfileOptions,
   Options,
   PackageMode,
+  PackageResolveOverride,
+  PackageResolveRequest,
   PackageSettings,
 } from "./plugin-options";
 

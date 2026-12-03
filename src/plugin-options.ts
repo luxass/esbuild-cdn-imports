@@ -1,4 +1,4 @@
-import type { Loader, OnResolveArgs, PluginBuild } from "esbuild";
+import type { ImportKind, Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
 import { resolvePackageVersionLockfileSettings } from "./package-version-lockfile";
 import { validateCdnImportsOptions } from "./plugin-options-validation";
@@ -104,6 +104,107 @@ export interface PackageSettings {
   build?: CdnBuildOptions;
 }
 
+/**
+ * One package request as the `resolvePackage` hook sees it, before the plugin selects the exact
+ * version and makes the plan. Each call gets an object of its own.
+ */
+export interface PackageResolveRequest {
+  /**
+   * The name of the package on npm, such as `"react"` or `"@scope/name"`. For an `npm:` alias
+   * this is the package that the alias names.
+   */
+  name: string;
+
+  /**
+   * The requested version after `versions` pins and the range of your project's `package.json`:
+   * an exact version, a range, or a tag, such as `"19.1.0"`, `"^19.0.0"`, or `"latest"`. It is
+   * not yet the exact version that the build gets.
+   */
+  version: string;
+
+  /** The path after the package name with its leading slash, such as `"/hooks"`; `""` for the package itself. */
+  subpath: string;
+
+  /** How the import is written, as esbuild names it: `"import-statement"`, `"require-call"`, `"dynamic-import"`, `"import-rule"`, and so on. */
+  kind: ImportKind;
+
+  /** Who imports the package: a file of yours, or a module that the plugin loaded from a CDN. */
+  importer:
+    | {
+        type: "user-file";
+        /**
+         * The file as esbuild names it for plugins: an absolute path for a file on disk. Source
+         * from esbuild's `stdin` option is named `"<stdin>"`, or by its `sourcefile` value.
+         */
+        path: string;
+      }
+    | {
+        type: "cdn-module";
+        /** The URL of the importing module, after redirects. */
+        url: string;
+        /**
+         * The package that the importing module belongs to, when the plugin knows it: from the
+         * `package.json` of published files, or else from the URL of the module. A URL that you
+         * wrote yourself can name a tag or a range as the version.
+         */
+        package?: { name: string; version: string };
+      };
+
+  /**
+   * What the plan uses if the hook returns nothing: the global `cdn`, `mode`, and `build`
+   * options with the matching `packages` entry applied. `mode` is the configured value, so
+   * `"auto"` is still `"auto"`, and `build` has no defaults from esbuild's options.
+   */
+  settings: { cdn: CdnName; mode: PackageMode; build: CdnBuildOptions };
+}
+
+/**
+ * What the `resolvePackage` hook returns to change one package request. Each field wins over
+ * the `packages` and `versions` options and over the range of your project's `package.json`.
+ * `url` and `external` end the request, so the plugin reads no other field beside them.
+ */
+export interface PackageResolveOverride {
+  /**
+   * The version to request in place of `request.version`: an exact version, a range, or a tag.
+   * The plugin then selects the exact version as for any request, and applies no `versions`
+   * pin to it. An exact version is used as written, also for a URL in a CDN build, where an
+   * exact version otherwise gives way to a version that the build already has.
+   */
+  version?: string;
+
+  /**
+   * The CDN for this request.
+   * @default `request.settings.cdn`
+   */
+  cdn?: CdnName;
+
+  /**
+   * The mode for this request.
+   * @default `request.settings.mode`
+   */
+  mode?: PackageMode;
+
+  /**
+   * Build settings for this request. They are merged key by key over `request.settings.build`.
+   * Not allowed when the CDN of the request is jsDelivr.
+   */
+  build?: CdnBuildOptions;
+
+  /**
+   * Use this URL as the module, as written, such as `"https://example.com/react.js"`. It must
+   * be an absolute `http:` or `https:` URL, on any host. The plugin selects no version and
+   * makes no plan. Not allowed together with `external: true`.
+   */
+  url?: string;
+
+  /**
+   * `true` leaves the import in the bundle as an external import, with the specifier as
+   * written. For a URL in a CDN build, the specifier is the package name and subpath.
+   * @default false
+   */
+  external?: boolean;
+}
+
 export interface Options {
   /**
    * The CDN to use for resolving imports.
@@ -166,6 +267,25 @@ export interface Options {
    * Example: `{ "react-dom": { mode: "published" } }`.
    */
   packages?: Record<string, PackageSettings>;
+
+  /**
+   * A function that the plugin calls for every package request, before it selects the exact
+   * version and makes the plan: for an import in your own files, for an import in a module from
+   * a CDN, and for a package URL in a CDN build. What it returns wins over `packages`,
+   * `versions`, and the range of your project's `package.json`. Return nothing to leave the
+   * request as it is. The function can be `async`, and its calls can then overlap. No answer
+   * is kept: each request calls it again. It sees the importer, so it can request one package
+   * in two ways; the `duplicates` report then says so. An import that `exclude` or esbuild's
+   * `external` option matches does not reach it.
+   * Example: `(request) => request.name.startsWith("@scope/") ? { cdn: "unpkg" } : undefined`.
+   */
+  resolvePackage?: (
+    request: PackageResolveRequest,
+  ) =>
+    | PackageResolveOverride
+    | undefined
+    | void
+    | Promise<PackageResolveOverride | undefined | void>;
 
   /**
    * What to do when the bundle contains a package twice: as two versions, or as a CDN build and
@@ -234,6 +354,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     packageJson: options?.packageJson ?? true,
     // `undefined` when the option is off.
     lockfile: resolvePackageVersionLockfileSettings(options?.lockfile),
+    // `undefined` when there is no hook, so that a request without one takes no extra step.
+    resolvePackage: options?.resolvePackage,
     exclude: options?.exclude || [],
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,

@@ -125,6 +125,10 @@ export async function resolveSourceImport(
   parsed.version = pin || declared?.version || parsed.version;
 
   const importer = describeUserFileImporter(build, args);
-  const result = await resolveNpmPackage(context, parsed, args.kind, importer);
+  // `exclude`, esbuild's `external` option, and the pin rules above run in front of the
+  // `resolvePackage` hook, which this call asks. An external import keeps the specifier as written.
+  const result = await resolveNpmPackage(context, parsed, args.kind, importer, {
+    specifier: args.path,
+  });
   return addPackageResolveMessages(result, ...sharedMessages);
 }

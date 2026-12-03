@@ -21,6 +21,7 @@ import { createPackageVersionLockfile } from "./package-version-lockfile";
 import type { BuildPackageVersions } from "./package-version-resolver";
 import { createBuildPackageVersions } from "./package-version-resolver";
 import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
+import type { ProjectFileQuestions } from "./project-file-resolver";
 import type { ProjectPackageJsonReader } from "./project-package-json";
 import { createProjectPackageJsonReader } from "./project-package-json";
 import type { PublishedFileProbe } from "./published-file-probe";
@@ -49,6 +50,12 @@ export interface PublishedFallbackRequest {
 export interface CdnModuleData {
   /** The module's URL after redirects; relative imports in it resolve against this URL. */
   responseUrl?: string;
+  /**
+   * The URL that the loader requests, when it is not the module ID. Set on the resolve result
+   * of a file that esbuild emits or inlines: its module ID has no query, because esbuild names
+   * the emitted file, and reads the type of a data URL, from the extension of the module ID.
+   */
+  requestUrl?: string;
   /** The `package.json` of the published package that the module belongs to. */
   manifest?: CdnPackageManifest;
   /** Root URL, ending in `/`, of that package at its exact version; enables its browser and imports maps. */
@@ -73,6 +80,8 @@ export interface CdnImportsContext {
   /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
   packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
+  /** The imports for which the plugin waits for an answer of esbuild's own resolver; see `findProjectFile`. */
+  projectFileQuestions: ProjectFileQuestions;
   /** Reads the project's `package.json`, which declares the versions of imports in the user's files; see the `packageJson` option. */
   projectPackageJsonReader: ProjectPackageJsonReader;
   /** Reads and writes the file that keeps the exact version of each tag and range between builds; see the `lockfile` option. */
@@ -140,6 +149,7 @@ export function createCdnImportsContext(
     debugLog,
     packageManifestStores,
     publishedFileProbe,
+    projectFileQuestions: new Set(),
     projectPackageJsonReader: createProjectPackageJsonReader(resolvedOptions.packageJson, debugLog),
     packageVersionLockfile: createPackageVersionLockfile(resolvedOptions.lockfile),
     buildPackageVersions: createBuildPackageVersions(),

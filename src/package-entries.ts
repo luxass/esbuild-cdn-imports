@@ -115,6 +115,38 @@ export function selectPackageEntry(
   return "";
 }
 
+function matchesSideEffectsPattern(pattern: string, packageFile: string): boolean {
+  // As in esbuild and webpack: a pattern with no slash matches a file in any directory.
+  const path = pattern.replace(/^\.\//u, "");
+  const glob = path.includes("/") ? path : `**/${path}`;
+  const source = glob
+    .split(/(\*\*\/|\*\*|\*|\?)/u)
+    .map((part) => {
+      if (part === "**/") return "(?:.*/)?";
+      if (part === "**") return ".*";
+      if (part === "*") return "[^/]*";
+      if (part === "?") return "[^/]";
+      return part.replace(/[\\^$.+()[\]{}|]/gu, "\\$&");
+    })
+    .join("");
+  return new RegExp(`^${source}$`, "u").test(packageFile);
+}
+
+/**
+ * Reads the `sideEffects` field of a package for one of its files, such as `lib/index.js`:
+ * `true` when the field says that the file has no side effects. The field is `false` for the
+ * whole package, or a list of the files that do have side effects. A pattern in the list can
+ * have `*`, `**`, and `?`. Any other value says nothing.
+ */
+export function declaresNoSideEffects(manifest: CdnPackageManifest, packageFile: string): boolean {
+  const sideEffects: unknown = manifest.sideEffects;
+  if (sideEffects === false) return true;
+  if (!Array.isArray(sideEffects)) return false;
+  return !sideEffects.some(
+    (pattern) => typeof pattern === "string" && matchesSideEffectsPattern(pattern, packageFile),
+  );
+}
+
 function readOwnRange(ranges: Record<string, string> | undefined, name: string) {
   if (!ranges || !Object.hasOwn(ranges, name)) return undefined;
   const range: unknown = ranges[name];

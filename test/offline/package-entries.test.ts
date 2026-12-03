@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { declaresNoSideEffects } from "../../src/package-entries";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -112,4 +113,39 @@ it("uses the raw parent manifest's dependency version even through a relative ch
     cdn: "unpkg",
   });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+});
+
+describe("declaresNoSideEffects", () => {
+  const manifest = (sideEffects: unknown) => ({ name: "pkg", sideEffects });
+
+  it.each([
+    { sideEffects: false, file: "lib/index.js", expected: true },
+    { sideEffects: true, file: "lib/index.js", expected: false },
+    { sideEffects: undefined, file: "lib/index.js", expected: false },
+    { sideEffects: "lib/index.js", file: "lib/index.js", expected: false },
+    { sideEffects: [], file: "lib/index.js", expected: true },
+    { sideEffects: ["./lib/index.js"], file: "lib/index.js", expected: false },
+    { sideEffects: ["lib/index.js"], file: "lib/index.js", expected: false },
+    { sideEffects: ["./lib/index.js"], file: "lib/other.js", expected: true },
+    // An entry with no slash matches a file of that name in any directory.
+    { sideEffects: ["index.js"], file: "lib/deep/index.js", expected: false },
+    { sideEffects: ["*.css"], file: "dist/style.css", expected: false },
+    { sideEffects: ["*.css"], file: "dist/style.js", expected: true },
+    // "*" stays in one directory, and "**" crosses directories.
+    { sideEffects: ["./lib/*.js"], file: "lib/a.js", expected: false },
+    { sideEffects: ["./lib/*.js"], file: "lib/deep/a.js", expected: true },
+    { sideEffects: ["./lib/**/*.js"], file: "lib/a.js", expected: false },
+    { sideEffects: ["./lib/**/*.js"], file: "lib/deep/er/a.js", expected: false },
+    { sideEffects: ["./lib/**"], file: "lib/deep/a.js", expected: false },
+    { sideEffects: ["./lib/?.js"], file: "lib/a.js", expected: false },
+    { sideEffects: ["./lib/?.js"], file: "lib/ab.js", expected: true },
+    // A dot in an entry is a dot, and an entry that is no string says nothing.
+    { sideEffects: ["./lib/a.js"], file: "lib/aXjs", expected: true },
+    { sideEffects: [42, null], file: "lib/a.js", expected: true },
+  ])(
+    "reads sideEffects: $sideEffects for $file as $expected",
+    ({ sideEffects, file, expected }) => {
+      expect(declaresNoSideEffects(manifest(sideEffects), file)).toBe(expected);
+    },
+  );
 });

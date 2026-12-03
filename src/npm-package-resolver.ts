@@ -76,7 +76,9 @@ export async function resolveNpmPackage(
   written: WrittenPackageImport,
 ): Promise<OnResolveResult> {
   const { resolvedOptions } = context;
-  const subpath = parsed.path ?? "";
+  // "pkg/" names the package itself. With the slash in it, the URL of a CDN build would be a
+  // second module ID for the package.
+  const subpath = parsed.path === "/" ? "" : (parsed.path ?? "");
   const request = { name: parsed.name, subpath, kind };
 
   // The hook decides first, also for a request that the state of this build would answer: it
@@ -88,8 +90,7 @@ export async function resolveNpmPackage(
       {
         name: parsed.name,
         version: parsed.version,
-        // "pkg/" names the package itself.
-        subpath: subpath === "/" ? "" : subpath,
+        subpath,
         kind,
         importer: importer.resolveRequestImporter,
       },

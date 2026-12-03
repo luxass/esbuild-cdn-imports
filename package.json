@@ -78,7 +78,7 @@
     "esbuild": ">=0.20.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "packageManager": "pnpm@12.24.0"
 }

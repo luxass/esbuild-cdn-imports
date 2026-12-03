@@ -464,6 +464,11 @@ export function CDNImports(options?: Options): Plugin {
           };
         }
 
+        // cdn-resolve v3 only parses npm names; runtime schemes can still be external.
+        if (/^[a-z][a-z\d+.-]*:/iu.test(args.path) && isExternal(args.path, externals)) {
+          return { external: true, path: args.path };
+        }
+
         try {
           const parsed = parsePackage(args.path);
 

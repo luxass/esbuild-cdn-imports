@@ -2,6 +2,7 @@ import type { BuildOptions } from "esbuild";
 
 import type { CdnProvider, PackageRequest, ResolvedPackageMode } from "./cdn-provider";
 import { cdnProviders } from "./cdn-provider-registry";
+import { isCommonJsImport } from "./package-entries";
 import type { CdnBuildOptions, CdnName, PackageMode, PackageSettings } from "./plugin-options";
 
 /** The global `cdn`, `mode`, and `build` options and the `packages` overrides that a plan is made from. */
@@ -105,7 +106,8 @@ export function planPackageRequest(
 
   let mode: ResolvedPackageMode;
   // A CDN cannot build every import, whatever the mode asks for: a build is an ES module, so no
-  // CDN has one for require(), and jsDelivr has none for a stylesheet.
+  // CDN has one for require(), and jsDelivr has none for a stylesheet. A require() of a shared
+  // package still uses a build: see `planCdnBuildThatImportGets`.
   if (requestedMode === "published" || !provider.buildsImport(request)) mode = "published";
   else if (requestedMode === "auto") mode = provider.selectAutoMode(request, esbuildOptions);
   else mode = "cdn-build";
@@ -122,4 +124,28 @@ export function planPackageRequest(
       conditions: build.conditions ?? derived.conditions,
     },
   };
+}
+
+/**
+ * Plans the `import` of the package and subpath that a `require()` names, and returns that plan
+ * when it is a CDN build: the build that the app and every CDN build get for the package. A
+ * `require()` of a shared package gets a CommonJS view of that build, so that the bundle holds
+ * one instance. `undefined` for a request that is no `require()`, and where an `import` gets
+ * published files too: with `mode: "published"`, in a Node build in `auto` mode, and for a path
+ * that the CDN does not build. `hookOverride` applies as for the request itself.
+ */
+export function planCdnBuildThatImportGets(
+  settings: PackageRequestSettings,
+  esbuildOptions: Pick<BuildOptions, "platform" | "conditions">,
+  request: PackageRequest,
+  hookOverride?: PackageSettings,
+): PackageRequestPlan | undefined {
+  if (!isCommonJsImport(request.kind)) return undefined;
+  const importPlan = planPackageRequest(
+    settings,
+    esbuildOptions,
+    { ...request, kind: "import-statement" },
+    hookOverride,
+  );
+  return importPlan.mode === "cdn-build" ? importPlan : undefined;
 }

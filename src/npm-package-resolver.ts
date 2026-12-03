@@ -9,6 +9,7 @@ import type {
 import type { BuiltPackageUrl } from "./cdn-provider";
 import {
   isJavaScriptPackageRequest,
+  isSharedPackage,
   markSharedPackage,
   recordCdnBuildModule,
   recordJavaScriptPackageMode,
@@ -18,7 +19,11 @@ import { isExternalImport } from "./import-specifier";
 import { getDeclaredDependency } from "./package-entries";
 import type { PackageImporter, PackageRequestImporter } from "./package-importer";
 import { describeCdnModuleImporter } from "./package-importer";
-import { planPackageRequest, readConfiguredPackageSettings } from "./package-request-plan";
+import {
+  planCdnBuildThatImportGets,
+  planPackageRequest,
+  readConfiguredPackageSettings,
+} from "./package-request-plan";
 import { askPackageResolveHook } from "./package-resolve-hook";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
 import { describeMissingFrozenLockfileEntry } from "./package-version-lock";
@@ -32,6 +37,7 @@ import { isExactNpmVersion } from "./package-versions";
 import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
 import type { CdnBuildOptions, PackageResolveOverride } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
+import { resolveSharedPackageCommonJsView } from "./shared-package-commonjs-view";
 
 /** How a package request is written at its import: what the steps after the `resolvePackage` hook need besides the package and its importer. */
 export interface WrittenPackageImport {
@@ -51,6 +57,10 @@ export interface WrittenPackageImport {
  * `parsed.version` is what the request asks for: an exact version, a range, or a tag. This is
  * the one place that calls the hook, for each of the three kinds of request: an import in a
  * file of the user, a bare import in a CDN module, and a package URL in a CDN build.
+ *
+ * A `require()` gets published files, with one exception. When the package is shared, and an
+ * `import` of the same package and subpath gets a CDN build, the `require()` gets a CommonJS
+ * view of that build, so that the bundle holds one instance of the package.
  */
 export async function resolveNpmPackage(
   context: CdnImportsContext,
@@ -105,12 +115,14 @@ export async function resolveNpmPackage(
       : undefined;
   if (hasPackageResolveErrors(pinConflict)) return addPackageResolveMessages({}, pinConflict);
 
-  const { provider, mode, modeChosenByAuto, build } = planPackageRequest(
+  const requestPlan = planPackageRequest(
     resolvedOptions,
     context.build.initialOptions,
     request,
     hookOverride,
   );
+  // The CDN is the same for a require() and for an import of the package.
+  const { provider } = requestPlan;
 
   // A package that a file of the user imports is shared: the app and a library must use one
   // instance of it. Known before the version, so that a request that waits behind this one sees it.
@@ -144,6 +156,25 @@ export async function resolveNpmPackage(
       pinConflict,
     );
   }
+
+  // A require() of a shared package uses the CDN build that an import of the package gets, by
+  // a CommonJS view of it. Published files would be a second instance beside that build. The
+  // plan and the shared packages decide, not the requests that came before. A peer dependency
+  // of the requiring package is always known here: the `package.json` that declares it was
+  // read before a file of that package was loaded. Decided after the version, so that a
+  // package that became shared while this request waited for the CDN counts too. A path that
+  // is not JavaScript holds no state, so it keeps its published file.
+  const viewedBuildPlan =
+    isJavaScriptPackageRequest(request) && isSharedPackage(context, parsed.name)
+      ? planCdnBuildThatImportGets(
+          resolvedOptions,
+          context.build.initialOptions,
+          request,
+          hookOverride,
+        )
+      : undefined;
+  const { mode, modeChosenByAuto, build } = viewedBuildPlan ?? requestPlan;
+
   // Published-file resolution reads the same manifest. When that cannot be read, it reports
   // so itself, with what follows for the package's entry.
   const unresolvedMessages =
@@ -186,10 +217,30 @@ export async function resolveNpmPackage(
     return addPackageResolveMessages(result, ...messages);
   }
   // The `auto` mode chose the build, so the loader may choose again when the CDN cannot make
-  // it: it resolves this request as published files. A `cdn-build` mode is a firm choice.
+  // it: it resolves this request as published files. A `cdn-build` mode is a firm choice. The
+  // module of a build serves every import of the package, so the replacement of a build that
+  // a view asks for first is the published entry of an import too.
   const publishedFallback: PublishedFallbackRequest | undefined = modeChosenByAuto
-    ? { cdn: provider.name, name: parsed.name, version, path: parsed.path, kind, importer }
+    ? {
+        cdn: provider.name,
+        name: parsed.name,
+        version,
+        path: parsed.path,
+        kind: viewedBuildPlan ? "import-statement" : kind,
+        importer,
+      }
     : undefined;
+  if (viewedBuildPlan) {
+    context.debugLog("CommonJS view of a CDN build for a require() of a shared package:", {
+      requested: `${parsed.name}@${version}${subpath}`,
+      importer: importer.label,
+      build: buildModuleId,
+    });
+    return addPackageResolveMessages(
+      resolveSharedPackageCommonJsView(buildModuleId, { publishedFallback }),
+      ...messages,
+    );
+  }
   const result: OnResolveResult = {
     path: buildModuleId,
     namespace: "cdn-imports",

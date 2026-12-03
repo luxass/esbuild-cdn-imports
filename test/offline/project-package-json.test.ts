@@ -363,15 +363,31 @@ describe("the version order for an import in a file of the user", () => {
       "package.json": declared,
       "src/app.js": 'export const actual = require("dep").version;',
     });
-    // A require() gets published files.
+    // The project declares the package, so it is shared: the require() gets a CommonJS view of
+    // the build that an import gets, at the version of the project's range.
+    serve([
+      syntheticManifest(jsdelivr, "dep", "^1.0.0", "1.4.0"),
+      ...syntheticPackage(jsdelivr, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
+    ]);
+    const result = await buildProject("src/app.js", jsdelivrBuild);
+    expect(valueOf(result)).toBe("1.4.0");
+    expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@1.4.0")]);
+  });
+
+  it('applies the project\'s range to a require() call with mode: "published"', async () => {
+    await writeProject({
+      "package.json": declared,
+      "src/app.js": 'export const actual = require("dep").version;',
+    });
     serve([
       syntheticManifest(jsdelivr, "dep", "^1.0.0", "1.4.0"),
       ...syntheticPackage(jsdelivr, "published", "dep@1.4.0", 'exports.version = "1.4.0";', {
         manifest: false,
       }),
     ]);
-    const result = await buildProject("src/app.js", jsdelivrBuild);
+    const result = await buildProject("src/app.js", { ...jsdelivr.options, mode: "published" });
     expect(valueOf(result)).toBe("1.4.0");
+    expect(cdnModuleIds(result)).toEqual([jsdelivr.fileUrl("dep@1.4.0/index.js")]);
   });
 });
 

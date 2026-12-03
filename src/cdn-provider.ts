@@ -80,7 +80,7 @@ export interface CdnProvider {
     request: PackageRequest,
     esbuildOptions: Pick<BuildOptions, "platform" | "conditions">,
   ) => ResolvedPackageMode;
-  /** Reports whether the CDN has a build for this import; every mode uses published files when it has none. Never true for a `require()`: a build is an ES module, whose namespace is not the CommonJS value. */
+  /** Reports whether the CDN has a build for this import; every mode uses published files when it has none. Never true for a `require()`: a build is an ES module, whose namespace is not the CommonJS value. A `require()` of a shared package reaches a build through a CommonJS view, which the plan of an `import` decides. */
   buildsImport: (request: PackageRequest) => boolean;
   /** Writes the URL of the CDN's build for `name@version/subpath`; that URL is the module ID. Throws when the specifier is no valid URL path. */
   buildPackageUrl: (specifier: string, build: CdnBuildOptions) => URL;

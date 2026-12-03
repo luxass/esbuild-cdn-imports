@@ -203,16 +203,33 @@ const twoPreactVersionsReport =
 // The error of a signal hook that runs in a Preact other than the one that renders.
 const secondPreactCopy = /Cannot read properties of undefined/u;
 
-// An `import` gets jsDelivr's build and a `require()` gets the published file, so the bundle has
-// the package twice and the plugin reports the two modes. The control adds the setting that the
-// report names.
-const importAndRequireSource = `
-  import ms from "ms";
-  const required = require("ms");
-  globalThis.smokeResult = { imported: ms("2h"), required: required("2h"), same: ms === required };
+// The report of two modes is for a package that is not shared. jsDelivr's build of `debug`
+// names its dependency `ms` by URL, which is a CDN build. `humanize-ms` is loaded as published
+// files, and its file requires `ms` as a regular dependency. No file of the app imports `ms`,
+// so that require() loads the published file, the bundle has `ms` twice, and the plugin reports
+// the two modes. `ms` keeps no state, so the bundle works. One control adds the setting that
+// the report names. The other makes `ms` shared with a pin, so that the require() gets a view
+// of the build. The published file of `humanize-ms` requires Node's `util`, so the bundle runs
+// under Node. shared-require-cases.mjs has an app that imports and requires one package: that
+// package is shared, and the bundle has it one time.
+const twoModesSource = `
+  import createDebug from "debug";
+  import humanize from "humanize-ms";
+  globalThis.smokeResult = { humanized: humanize("2h"), viaDebug: createDebug.humanize(7_200_000) };
 `;
+const twoModesResult = { humanized: 7_200_000, viaDebug: "2h" };
+const twoModesCase = {
+  provider: "jsdelivr-auto",
+  format: "cjs",
+  runtime: "node",
+  // Version 2 of the library is an ES module with other exports.
+  versions: { "humanize-ms": "1.2.1" },
+  source: twoModesSource,
+  expected: twoModesResult,
+};
+const humanizeMsPublished = { "humanize-ms": { mode: "published" } };
 const twoModesReport =
-  /^Two modes of one package are in the bundle: ms@\d+\.\d+\.\d+ as a CDN build, which fixture\.js imports, and as published files, which fixture\.js requires\..* add packages: \{ "ms": \{ mode: "published" \} \} to the plugin options\.$/u;
+  /^Two modes of one package are in the bundle: ms@\d+\.\d+\.\d+ as a CDN build, which debug@\d+\.\d+\.\d+ imports, and as published files, which humanize-ms@1\.2\.1 requires\. A require\(\) of a package that is not shared loads published files, so the bundle contains the package twice\. To load the published files everywhere, add packages: \{ "ms": \{ mode: "published" \} \} to the plugin options\.$/u;
 
 /** Proves that an app works without pins, and that the plugin reports the two cases in which a bundle has a package twice. */
 export const unpinnedCases = [
@@ -274,18 +291,26 @@ export const unpinnedCases = [
   },
 
   {
+    ...twoModesCase,
     id: "unpinned-report-two-modes-jsdelivr-auto",
-    provider: "jsdelivr-auto",
-    source: importAndRequireSource,
-    expected: { imported: 7_200_000, required: 7_200_000, same: false },
+    pluginOptions: { packages: humanizeMsPublished },
+    inputs: [/\/ms@[^/]+\/\+esm$/u, /\/ms@[^/]+\/index\.js$/u],
     requiredWarnings: [twoModesReport],
   },
   {
+    ...twoModesCase,
     id: "unpinned-report-two-modes-jsdelivr-auto-setting-from-report-control",
-    provider: "jsdelivr-auto",
-    pluginOptions: { packages: { ms: { mode: "published" } } },
-    source: importAndRequireSource,
-    expected: { imported: 7_200_000, required: 7_200_000, same: true },
+    pluginOptions: { packages: { ...humanizeMsPublished, ms: { mode: "published" } } },
+    uniqueInputs: [/\/ms@[^/]+\/index\.js$/u, /\/ms@/u],
+    forbiddenWarnings: duplicateReports,
+  },
+  {
+    ...twoModesCase,
+    id: "unpinned-report-two-modes-jsdelivr-auto-shared-by-pin-control",
+    pluginOptions: { packages: humanizeMsPublished },
+    versions: { ...twoModesCase.versions, ms: "2.1.3" },
+    uniqueInputs: [/\/ms@2\.1\.3\/\+esm$/u, /\/ms@/u],
+    forbiddenRequests: [/\/ms@[^/]+\/(?:package\.json|index\.js)$/u],
     forbiddenWarnings: duplicateReports,
   },
 ];

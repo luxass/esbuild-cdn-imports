@@ -854,13 +854,25 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
   });
 });
 
-describe("jsDelivr require() in auto mode", () => {
+describe("jsDelivr require() of a package that is not shared, in auto mode", () => {
   const base = "https://cdn.jsdelivr.net/npm";
-  const options: Options = { cdn: "jsdelivr" };
+  // In auto mode an import gets jsDelivr's build, and a require() of a shared package gets a
+  // view of that build. A package that the app's own file requires is shared. So the require()
+  // is in the published file of "host", which declares "pkg" as a regular dependency: "pkg" is
+  // not shared, and its require() loads published files.
+  const options: Options = { cdn: "jsdelivr", packages: { host: { mode: "published" } } };
+  const hostRoutes = (requested: string) =>
+    packageRoutes(
+      base,
+      "host@1.0.0",
+      { "index.js": 'module.exports = require("pkg");' },
+      { main: "./index.js", dependencies: { pkg: requested } },
+    );
 
   it("uses the exact manifest version, the declared range, and probing", async () => {
     const exact = `${base}/pkg@1.4.0`;
     serve([
+      ...hostRoutes("latest"),
       cdnManifest(`${base}/pkg@latest/package.json`, {
         name: "pkg",
         version: "1.4.0",
@@ -880,9 +892,10 @@ describe("jsDelivr require() in auto mode", () => {
       }),
       cdnBody(`${base}/dep@2.3.0/index.js`, "exports.value = 2;"),
     ]);
-    const result = await buildCdnCase(entrySource("require", "pkg"), options);
+    const result = await buildCdnCase(entrySource("require", "host@1.0.0"), options);
     expect(valueOf(result)).toBe(42);
     expectCdnInputs(result, [
+      `${base}/host@1.0.0/index.js`,
       `${exact}/lib/index.js`,
       `${exact}/lib/child.js`,
       `${base}/dep@2.3.0/index.js`,
@@ -890,8 +903,9 @@ describe("jsDelivr require() in auto mode", () => {
   });
 
   it("applies the browser field object to a required package", async () => {
-    serve(
-      packageRoutes(
+    serve([
+      ...hostRoutes("1.0.0"),
+      ...packageRoutes(
         base,
         "pkg@1.0.0",
         {
@@ -903,8 +917,8 @@ describe("jsDelivr require() in auto mode", () => {
           browser: { "./lib/node.js": "./lib/browser.js", "./lib/inspect.js": false, util: false },
         },
       ),
-    );
-    const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
+    ]);
+    const result = await buildCdnCase(entrySource("require", "host@1.0.0"), options);
     expect(valueOf(result)).toBe("0,0");
   });
 });

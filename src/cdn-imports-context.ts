@@ -10,7 +10,6 @@ import type { ResolvedCdnImportsOptions } from "./plugin-options";
 /** The `pluginData` that resolve and load hooks pass along with a `cdn-imports` module. */
 export interface CdnModuleData {
   packageUrl?: string;
-  jsdelivrEsm?: boolean;
   raw?: boolean;
   manifest?: CdnPackageManifest;
 }
@@ -24,8 +23,6 @@ export interface CdnImportsContext {
   /** Writes to `console.debug` only when the `debug` option is set. */
   debugLog: (...args: any[]) => void;
   packageManifestStore: PackageManifestStore;
-  /** Verified jsDelivr package-root `+esm` responses by root URL; cleared when a build starts. */
-  jsdelivrRootTransforms: Map<string, Promise<Uint8Array | undefined>>;
 }
 
 /** Creates the shared hook state for one `setup` call; registers no hooks itself. */
@@ -47,7 +44,6 @@ export function createCdnImportsContext(
   ];
 
   const packageManifestStore = createPackageManifestStore(resolvedOptions.cdn);
-  const jsdelivrRootTransforms = new Map<string, Promise<Uint8Array | undefined>>();
 
   return {
     resolvedOptions,
@@ -55,6 +51,5 @@ export function createCdnImportsContext(
     externals,
     debugLog,
     packageManifestStore,
-    jsdelivrRootTransforms,
   };
 }

@@ -190,7 +190,6 @@ export const nodeCases = [
     source: debugCjsSource,
     ...debugFixture,
     forbiddenRequests: [/^https:\/\/unpkg\.com\/supports-color(?:\/|\?|$)/u],
-    issue: "A transitive CommonJS probe can request unversioned supports-color despite the pin.",
   },
   {
     id: "jsdelivr-raw-ms-explicit-index-esm",

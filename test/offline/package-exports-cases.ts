@@ -9,7 +9,11 @@ import { npmPackageCases } from "./npm-package-cases";
 interface ProviderFixture {
   base: string;
   options: Options;
-  transformedImports?: boolean;
+  /**
+   * Import kinds that the provider builds itself. For those the plugin requests the
+   * provider's package URL and leaves the entry choice to the provider.
+   */
+  providerBuilds?: { kinds: "all" | "import"; suffix: string; pinsExactVersion: boolean };
 }
 
 /** Runs the same import/require export graph against one provider's exact request paths. */
@@ -23,27 +27,34 @@ export function describePackageExports(
       const { name, version, kind, subpath, marker, specifier } = testCase;
       const root = `${fixture.base}/${name}@${version}`;
       const entry = kind === "require" ? "dist/node.cjs" : "dist/module.mjs";
-      const url = `${root}/${entry}`;
       const value = `${marker}:${kind}`;
-      const transformed = kind === "import" && fixture.transformedImports === true;
-      const requestUrl = transformed ? `${url}/+esm` : url;
-      serve([
-        cdnManifest(`${root}/package.json`, {
-          name,
-          exports: {
-            [subpath ? `.${subpath}` : "."]: {
-              import: "./dist/module.mjs",
-              require: "./dist/node.cjs",
-            },
+      const { providerBuilds } = fixture;
+      const providerSelectsEntry =
+        providerBuilds !== undefined && (providerBuilds.kinds === "all" || kind === "import");
+      // A provider build is always an ES module, even when the bundle reaches it with require().
+      const body =
+        kind === "require" && !providerSelectsEntry
+          ? `module.exports = { value: ${JSON.stringify(value)} };`
+          : `export const value = ${JSON.stringify(value)};`;
+      const manifest = cdnManifest(`${root}/package.json`, {
+        name,
+        exports: {
+          [subpath ? `.${subpath}` : "."]: {
+            import: "./dist/module.mjs",
+            require: "./dist/node.cjs",
           },
-        }),
-        cdnBody(
-          requestUrl,
-          kind === "require"
-            ? `module.exports = { value: ${JSON.stringify(value)} };`
-            : `export const value = ${JSON.stringify(value)};`,
-        ),
-      ]);
+        },
+      });
+      let url: string;
+      if (providerSelectsEntry) {
+        url = `${root}${subpath}${providerBuilds.suffix}`;
+        // jsDelivr needs the manifest only to turn a tag into an exact version.
+        const readsManifest = providerBuilds.pinsExactVersion && !/^\d+\.\d+\.\d+/u.test(version);
+        serve([...(readsManifest ? [manifest] : []), cdnBody(url, body)]);
+      } else {
+        url = `${root}/${entry}`;
+        serve([manifest, cdnBody(url, body)]);
+      }
       const source =
         kind === "require"
           ? `export const actual = require(${JSON.stringify(specifier)}).value;`

@@ -10,7 +10,7 @@ export interface GraphProvider {
   label: string;
   base: string;
   options: Options;
-  buildStyle: "raw" | "jsdelivr-esm" | "unpkg-esm";
+  buildStyle: "raw" | "esm-sh" | "jsdelivr-esm" | "unpkg-esm";
 }
 
 const graphNode = fc.record({
@@ -77,10 +77,21 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const specifier = name + (graph.version === "latest" ? "" : `@${graph.version}`) + subpath;
   const entryName = graph.wildcard ? `entry-item-${graph.id}` : "entry";
   const mode = graph.requireEntry ? "cjs" : "mjs";
-  const metadataProvider = provider.buildStyle !== "unpkg-esm";
-  const entryUrl = metadataProvider
-    ? `${root}/dist/${entryName}.${mode}${provider.buildStyle === "jsdelivr-esm" && !graph.requireEntry ? "/+esm" : ""}`
-    : `${root}${subpath}?target=es2022`;
+  const style = provider.buildStyle;
+  // A provider that builds the import chooses the entry, so the plugin requests its package URL.
+  const providerBuilt =
+    style === "unpkg-esm" ||
+    style === "esm-sh" ||
+    (style === "jsdelivr-esm" && !graph.requireEntry);
+  // jsDelivr builds need the manifest only to turn a tag into an exact version.
+  const readsManifest = providerBuilt
+    ? style === "jsdelivr-esm" && !/^\d+\.\d+\.\d+/u.test(graph.version)
+    : true;
+  const providerSuffix =
+    { "unpkg-esm": "?target=es2022", "jsdelivr-esm": "/+esm" }[style as string] ?? "";
+  const entryUrl = providerBuilt
+    ? `${root}${subpath}${providerSuffix}`
+    : `${root}/dist/${entryName}.${mode}`;
   const finalUrl = graph.redirect ? `${root}/resolved/${entryName}.${mode}?redirect=1` : entryUrl;
 
   const urls = graph.nodes.map((node, index) => {
@@ -92,12 +103,12 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const firstUrl = urls[0];
   if (!firstUrl) throw new Error("Generated graph must have at least one module");
   const firstPath = JSON.stringify(importPath(firstUrl, graph.nodes[0]?.rootRelative ?? false));
-  const entryCommonJs = graph.requireEntry && metadataProvider;
+  const entryCommonJs = graph.requireEntry && !providerBuilt;
   const source = entryCommonJs
     ? `exports.walk = require(${firstPath}).walk;`
     : `export { walk } from ${firstPath};`;
   const routes: Route[] = [];
-  if (metadataProvider) {
+  if (readsManifest) {
     routes.push(
       cdnManifest(`${root}/package.json`, {
         name,

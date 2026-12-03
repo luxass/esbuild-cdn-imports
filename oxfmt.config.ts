@@ -16,5 +16,11 @@ export default defineConfig({
     order: "asc",
   },
   // Keep the existing provider tests and fixture packages unchanged in the tooling migration.
-  ignorePatterns: ["dist/**", "pnpm-lock.yaml", "test/**"],
+  ignorePatterns: [
+    "dist/**",
+    "pnpm-lock.yaml",
+    "test/__utils.ts",
+    "test/fixtures/**",
+    "test/{esm,jsdelivr,unpkg}/{agents,react,vue-reactivity,zod}.test.ts",
+  ],
 });

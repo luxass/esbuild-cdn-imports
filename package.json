@@ -49,6 +49,8 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "vitest run",
+    "test:live": "vitest run test/esm test/jsdelivr test/unpkg",
+    "test:offline": "vitest run test/offline",
     "test:package": "node scripts/smoke-package.mjs",
     "test:watch": "vitest",
     "lint": "oxlint",
@@ -63,6 +65,7 @@
   "devDependencies": {
     "@types/node": "catalog:dev",
     "esbuild": "catalog:dev",
+    "msw": "catalog:dev",
     "oxfmt": "catalog:dev",
     "oxlint": "catalog:dev",
     "oxlint-tsgolint": "catalog:dev",

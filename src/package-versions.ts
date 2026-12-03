@@ -7,6 +7,14 @@ import semverValidRange from "semver/ranges/valid.js";
 const EXACT_NPM_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
 const NPM_ALIAS_RANGE = /^npm:((?:@[^/@]+\/)?[^/@]+)(?:@(.+))?$/u;
 
+/**
+ * The request of a package URL in a CDN build that names no version, such as esm.sh's
+ * `/react-dom?target=es2022`. The importing package declares no range for the package, so the
+ * request accepts each version: a `versions` pin, then a version that the build already has,
+ * then the newest version, which each CDN gives for this range.
+ */
+export const ANY_PACKAGE_VERSION = "*";
+
 /** Tests for one published version, as opposed to a tag such as `latest` or a range such as `^1.2.0`. */
 export function isExactNpmVersion(version: string): boolean {
   return EXACT_NPM_VERSION.test(version);

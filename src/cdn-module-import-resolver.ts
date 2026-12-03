@@ -5,6 +5,8 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { findCdnBuildModuleRequester, recordCdnBuildModule } from "./duplicate-package-report";
+import { applyEsbuildAlias } from "./esbuild-alias-option";
+import { resolveAliasedCdnModuleImport } from "./esbuild-alias-resolver";
 import { isExternalImport, isRuntimeSchemeImport, URL_RE } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
@@ -77,16 +79,24 @@ function resolveBuildFileAsWritten(
   return addPackageResolveMessages({ path: url.href, namespace: "cdn-imports" }, ...messages);
 }
 
-/** Resolves a URL that a provider's build names: a package by that package's own plan, anything else as written. */
+/**
+ * Resolves a URL that a provider's build names: a package by that package's own plan, anything
+ * else as written. A package that esbuild's `alias` option replaces is resolved as its target,
+ * like a bare import of the package.
+ */
 function resolveBuiltModuleUrlImport(
   context: CdnImportsContext,
   url: URL,
-  specifier: string,
-  kind: OnResolveArgs["kind"],
+  args: OnResolveArgs,
   importer: { responseUrl: string; moduleId: string },
-): OnResolveResult | Promise<OnResolveResult> {
-  const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, specifier);
-  if (named) return resolveBuiltPackageUrlImport(context, named, kind, importer.responseUrl);
+): OnResolveResult | null | undefined | Promise<OnResolveResult | null | undefined> {
+  const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, args.path);
+  if (named) {
+    const { alias } = context.build.initialOptions;
+    const aliasTarget = applyEsbuildAlias(alias, named.name + named.subpath);
+    if (aliasTarget !== undefined) return resolveAliasedCdnModuleImport(context, args, aliasTarget);
+    return resolveBuiltPackageUrlImport(context, named, args.kind, importer.responseUrl);
+  }
   // A build output path, a published file, or a runtime substitute is a final URL. The path
   // stays as written, also when it brings a second copy of a package into the bundle.
   return resolveBuildFileAsWritten(context, url, importer);
@@ -96,10 +106,20 @@ function resolveBuiltModuleUrlImport(
 export async function resolveCdnModuleImport(
   context: CdnImportsContext,
   args: OnResolveArgs,
-): Promise<OnResolveResult | null> {
+): Promise<OnResolveResult | null | undefined> {
   const { resolvedOptions, build, externals, debugLog } = context;
 
   debugLog("Intercepted import from CDN:", args);
+
+  // esbuild's `alias` option replaces one package with another in every file of the build.
+  // esbuild applies it after the plugins, so the plugin applies it to this import itself. As in
+  // esbuild, the alias comes first, and the `external` option then applies to the target. A key
+  // of `alias` is a package name, so it matches no URL and no relative path.
+  const aliasTarget = applyEsbuildAlias(build.initialOptions.alias, args.path);
+  if (aliasTarget !== undefined) {
+    debugLog("Applied esbuild's alias option:", { original: args.path, target: aliasTarget });
+    return resolveAliasedCdnModuleImport(context, args, aliasTarget);
+  }
 
   if (isExternalImport(args.path, build.initialOptions.external ?? [])) {
     return { external: true, path: args.path };
@@ -120,7 +140,7 @@ export async function resolveCdnModuleImport(
       const importingModule = { responseUrl: importerUrl, moduleId: args.importer };
       return namesBuildFile
         ? resolveBuildFileAsWritten(context, url, importingModule)
-        : resolveBuiltModuleUrlImport(context, url, args.path, args.kind, importingModule);
+        : resolveBuiltModuleUrlImport(context, url, args, importingModule);
     }
     if (absolute) return { path: url.href, namespace: "cdn-imports" };
     return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));

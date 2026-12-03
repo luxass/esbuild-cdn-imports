@@ -49,6 +49,12 @@ export interface WrittenPackageImport {
    * version. It is written only when the hook leaves the version as it is.
    */
   pinConflict?: string;
+  /**
+   * Whether the requested version is the `versions` pin of the package. Set for a package URL
+   * in a CDN build to which the pin applies: the version is then one that the user wrote, and
+   * not the one that the CDN chose for the URL.
+   */
+  versionIsPin?: boolean;
 }
 
 /**
@@ -130,10 +136,11 @@ export async function resolveNpmPackage(
     importer.origin === "user-file" ? markSharedPackage(context, parsed.name) : undefined;
 
   // An exact version in a CDN build URL gives way to a version that the build already has,
-  // because the CDN chose it. An exact version from the hook is one that the user wrote, so it
-  // is used as written, like the version of a bare import.
+  // because the CDN chose it. An exact version from the hook, or from a `versions` pin, is one
+  // that the user wrote, so it is used as written, like the version of a bare import.
+  const userWroteVersion = hookOverride?.version !== undefined || written.versionIsPin === true;
   const versionImporter: PackageImporter =
-    hookOverride?.version !== undefined && importer.origin === "cdn-build-url"
+    userWroteVersion && importer.origin === "cdn-build-url"
       ? { ...importer, origin: "cdn-module" }
       : importer;
 
@@ -340,12 +347,15 @@ export async function resolveBuiltPackageUrlImport(
 
   let version = readBuildDependencyVersion(build, named.name) ?? named.requested;
   let pinConflict: string | undefined;
+  let versionIsPin = false;
   const importer = describeCdnModuleImporter(
     { responseUrl: importerUrl },
     "cdn-build-url",
     importerUrl,
   );
   const pin = resolvedOptions.versions[named.name];
+  // The URL already names the pin: the pin is the request, and no other version replaces it.
+  if (pin && pin === version) versionIsPin = true;
   if (pin && pin !== version) {
     // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
     // React). The user's pin must win there too, or the bundle gets a second copy. A range pin
@@ -363,8 +373,10 @@ export async function resolveBuiltPackageUrlImport(
           pinned.version,
         ])) !== undefined);
     if (pinApplies) {
-      // The pin as written: the request below resolves it to the same exact version.
+      // The pin as written: the request below resolves it like the pin of the app's own import,
+      // so a version on the same major line that the build already has does not replace it.
       version = pin;
+      versionIsPin = true;
     } else {
       pinConflict = `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${version}. The bundle contains that version as well.`;
     }
@@ -377,6 +389,6 @@ export async function resolveBuiltPackageUrlImport(
     importer,
     // An external import of this request keeps the bare specifier, as the `build.external`
     // rule above does: a path such as "/npm/react@19.0.0/+esm" names nothing outside its CDN.
-    { specifier: bareSpecifier, pinConflict },
+    { specifier: bareSpecifier, pinConflict, versionIsPin },
   );
 }

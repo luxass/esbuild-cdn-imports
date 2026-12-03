@@ -1,9 +1,12 @@
 import { buildJSDelivrUrl } from "cdn-resolve";
 
 import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
+import { ANY_PACKAGE_VERSION } from "../package-versions";
 
 const JSDELIVR_NPM_PREFIX = /^\/npm\//u;
-const JSDELIVR_PACKAGE_BUILD = /^\/npm\/((?:@[^/@]+\/)?[^/@]+)@([^/]+)((?:\/.*)?)\/\+esm$/u;
+// A build names a package that its importer does not declare with no version, such as
+// /npm/react-dom/+esm for an optional peer dependency. jsDelivr answers with the newest version.
+const JSDELIVR_PACKAGE_BUILD = /^\/npm\/((?:@[^/@]+\/)?[^/@]+)(?:@([^/]+))?((?:\/.*)?)\/\+esm$/u;
 const JSDELIVR_PACKAGE_FILE = /^\/npm\/((?:@[^/@]+\/)?[^/@]+)@([^/]+)(?:\/|$)/u;
 const JSDELIVR_PACKAGE_ROOT = /^\/npm\/(?:@[^/]+\/)?[^/]+$/u;
 
@@ -19,11 +22,15 @@ export function buildJsdelivrEsmPackageUrl(specifier: string): URL {
   return url;
 }
 
-/** Reads the package of a jsDelivr build URL such as `/npm/react@19.0.0/+esm`; a published file names none. */
+/**
+ * Reads the package of a jsDelivr build URL such as `/npm/react@19.0.0/+esm`; a published file
+ * names none. A build URL with no version, such as `/npm/react-dom/+esm`, asks for any version.
+ */
 export function readJsdelivrBuiltPackageUrl(url: URL): BuiltPackageUrl | undefined {
   const [, name, version, subpath = ""] = JSDELIVR_PACKAGE_BUILD.exec(url.pathname) ?? [];
-  if (!name || !version) return undefined;
-  return { name, requested: decodeURIComponent(version), subpath };
+  if (!name) return undefined;
+  const requested = version ? decodeURIComponent(version) : ANY_PACKAGE_VERSION;
+  return { name, requested, subpath };
 }
 
 /** Reads the package of any jsDelivr npm URL: a `+esm` build or a published file. */

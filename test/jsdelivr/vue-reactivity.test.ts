@@ -63,6 +63,7 @@ describe("jsdelivr: @vue/reactivity", () => {
           versions: {
             "@vue/reactivity": "3.1.5",
           },
+          esbuildOptions: { metafile: true },
         },
       );
 
@@ -74,11 +75,14 @@ describe("jsdelivr: @vue/reactivity", () => {
         /^\/\/ cdn-imports:https:\/\/cdn.jsdelivr.net\/npm\/@vue\/reactivity@3\.1\.5/gm,
       );
 
-      const matchedImports = result.outputFiles[0].text.match(
-        /^\/\/ cdn-imports:https:\/\/cdn.jsdelivr.net\/npm\/@vue\//gm,
+      const cdnInputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
+        input.startsWith("cdn-imports:https://cdn.jsdelivr.net/npm/@vue/"),
       );
-
-      expect(matchedImports).toHaveLength(2);
+      expect(cdnInputs).toEqual(expect.arrayContaining([
+        expect.stringContaining("/npm/@vue/reactivity@3.1.5"),
+        expect.stringContaining("/npm/@vue/shared"),
+      ]));
+      expect(cdnInputs.every((input) => !input.endsWith("/+esm"))).toBe(true);
     });
   });
 });

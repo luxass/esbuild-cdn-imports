@@ -2,7 +2,7 @@ import { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext } from "./cdn-imports-context";
-import { buildCdnPackageUrl, stripJsdelivrNpmPrefix } from "./cdn-package-url";
+import { cdnProviders } from "./cdn-provider-registry";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
 import { isBrowserBuild } from "./published-package-resolver";
@@ -25,15 +25,11 @@ export async function resolveSourceImport(
     return null;
   }
 
-  // handle paths that start with /npm/ for jsdelivr
-  if (args.path.startsWith("/npm/") && resolvedOptions.cdn === "jsdelivr") {
-    const normalizedPath = stripJsdelivrNpmPrefix(args.path);
-    debugLog("Normalized /npm/ path:", { original: args.path, normalized: normalizedPath });
-
-    return {
-      path: buildCdnPackageUrl(resolvedOptions.cdn, normalizedPath),
-      namespace: "cdn-imports",
-    };
+  // A provider may accept a path copied from its own pages, as jsDelivr does for /npm/….
+  const providerPath = cdnProviders[resolvedOptions.cdn].resolveSourcePath?.(args.path);
+  if (providerPath !== undefined) {
+    debugLog("Resolved provider path:", { original: args.path, resolved: providerPath });
+    return { path: providerPath, namespace: "cdn-imports" };
   }
 
   // cdn-resolve v3 only parses npm names; runtime schemes can still be external.

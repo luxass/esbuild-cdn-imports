@@ -10,7 +10,7 @@ import { DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
 import { resolveSourceImport } from "./source-import-resolver";
 
 export type { Options } from "./plugin-options";
-export type { CdnRequestOptions } from "./provider-requests";
+export type { CdnRequestOptions } from "./cdn-request-options";
 
 /** Creates the esbuild plugin; throws here when `cdnOptions` names a different CDN than `cdn`. */
 export function CDNImports(options?: Options): Plugin {

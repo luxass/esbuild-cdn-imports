@@ -2,14 +2,9 @@ import { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import type { CdnPackageManifest } from "./package-entries";
+import { cdnProviders } from "./cdn-provider-registry";
 import { getDeclaredDependency } from "./package-entries";
-import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
-import {
-  providerSelectsPackageEntry,
-  resolveProviderBuiltPackage,
-} from "./provider-built-package-resolver";
-import { buildProviderRequest } from "./provider-requests";
+import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
 import { resolvePublishedPackage } from "./published-package-resolver";
 
 /** Resolves an npm package to a `cdn-imports` URL; the caller has already applied version pins. */
@@ -18,52 +13,13 @@ export async function resolveNpmPackage(
   parsed: ReturnType<typeof parsePackage>,
   kind: OnResolveArgs["kind"],
 ): Promise<OnResolveResult> {
-  const { resolvedOptions, debugLog, packageManifestStore } = context;
-
-  if (resolvedOptions.cdnOptions) {
-    const subpath = parsed.path ?? "";
-    const requested = buildProviderRequest(
-      `${parsed.name}@${parsed.version}${subpath}`,
-      resolvedOptions.cdnOptions,
-    );
-    if (!requested.raw) return { path: requested.url.href, namespace: "cdn-imports" };
-
-    // The provider selects the published file. The manifest gives the exact version, so that
-    // two ranges share one module, and the dependency ranges of the files it serves.
-    let manifest: CdnPackageManifest | undefined;
-    try {
-      manifest = await packageManifestStore.get(parsed.name, parsed.version);
-    } catch (error) {
-      debugLog("Could not load raw package metadata:", error);
-    }
-    const exactVersion =
-      typeof manifest?.version === "string" && isExactNpmVersion(manifest.version)
-        ? manifest.version
-        : undefined;
-    if (!manifest || !exactVersion) {
-      return {
-        path: requested.url.href,
-        namespace: "cdn-imports",
-        pluginData: { manifest } satisfies CdnModuleData,
-      };
-    }
-    const { url } = buildProviderRequest(
-      `${parsed.name}@${exactVersion}${subpath}`,
-      resolvedOptions.cdnOptions,
-    );
-    return {
-      path: url.href,
-      namespace: "cdn-imports",
-      pluginData: {
-        manifest,
-        packageRootUrl: new URL(`/${parsed.name}@${exactVersion}/`, url).href,
-      } satisfies CdnModuleData,
-    };
-  }
-  if (providerSelectsPackageEntry(resolvedOptions, kind, parsed.path)) {
-    return resolveProviderBuiltPackage(context, parsed);
-  }
-  return resolvePublishedPackage(context, parsed, kind);
+  // The configured provider decides first: it builds the package, selects the file itself,
+  // or leaves the package to published-file resolution.
+  const provider = cdnProviders[context.resolvedOptions.cdn];
+  return (
+    (await provider.resolveProviderPackage(context, parsed, kind)) ??
+    resolvePublishedPackage(context, parsed, kind)
+  );
 }
 
 /** Resolves a bare specifier inside a CDN module: a pin, then its own version, then the importer's declared range. */

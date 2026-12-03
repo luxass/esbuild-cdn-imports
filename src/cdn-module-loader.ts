@@ -2,7 +2,7 @@ import type { OnLoadArgs, OnLoadResult } from "esbuild";
 
 import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
+import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { selectModuleLoader } from "./module-loader-selection";
 import type { FetchedCdnFile } from "./published-file-probe";
 
@@ -46,19 +46,13 @@ export async function loadCdnModule(
 
   debugLog("Loaded file:", { url: responseUrl, loader });
 
-  const buildFailure = readJsdelivrBuildFailure(new URL(responseUrl), contents);
+  const provider = findCdnProviderByUrl(new URL(responseUrl));
+  const buildFailure = provider?.readBuildFailureWarning?.(new URL(responseUrl), contents);
 
   return {
     contents,
     loader,
-    // The stub throws when the bundle runs, so a build that succeeds must still say so.
-    warnings: buildFailure
-      ? [
-          {
-            text: `jsDelivr could not build ${responseUrl} as an ES module: ${buildFailure}. The bundle contains jsDelivr's error stub. Set "useJsdelivrEsm: false" or use another CDN for this package.`,
-          },
-        ]
-      : undefined,
+    warnings: buildFailure === undefined ? undefined : [{ text: buildFailure }],
     pluginData: {
       responseUrl,
       manifest: moduleData?.manifest,

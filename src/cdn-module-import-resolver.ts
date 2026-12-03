@@ -3,7 +3,7 @@ import { builtinModules } from "node:module";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { isProviderBuiltModuleUrl, readProviderPackageUrl } from "./cdn-providers";
+import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { findBrowserModuleReplacement } from "./package-browser-map";
@@ -21,18 +21,18 @@ async function resolveProviderEmittedUrl(
   url: URL,
 ): Promise<OnResolveResult> {
   const { resolvedOptions, packageManifestStore } = context;
-  const named = readProviderPackageUrl(url);
+  const provider = findCdnProviderByUrl(url);
+  const named = provider?.readBuiltPackageUrl(url);
   const pin = named && resolvedOptions.versions[named.name];
   if (!named || !pin || pin === named.requested)
     return { path: url.href, namespace: "cdn-imports" };
 
   // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
-  // React). The user's pin must win there too, or the bundle gets a second copy. jsDelivr
-  // names exact versions, so a range pin is resolved as it was for the app's own import.
-  const pinned =
-    url.hostname === "cdn.jsdelivr.net"
-      ? await packageManifestStore.resolveExactVersion(named.name, pin)
-      : pin;
+  // React). The user's pin must win there too, or the bundle gets a second copy. Where builds
+  // name exact versions, a range pin is resolved as it was for the app's own import.
+  const pinned = provider?.buildsNameExactVersions
+    ? await packageManifestStore.resolveExactVersion(named.name, pin)
+    : pin;
   if (pinned === named.requested) return { path: url.href, namespace: "cdn-imports" };
   if (pinSatisfiesRequest(pinned, named.requested)) {
     return { path: named.withVersion(pinned).href, namespace: "cdn-imports" };
@@ -64,7 +64,8 @@ export async function resolveCdnModuleImport(
     const importerUrl = parent?.responseUrl ?? args.importer;
     const url = resolveCdnUrlPath(args.path, importerUrl);
     // A provider's build names final URLs. Only published source omits extensions.
-    if (isProviderBuiltModuleUrl(new URL(importerUrl))) {
+    const importer = new URL(importerUrl);
+    if (findCdnProviderByUrl(importer)?.isBuiltModuleUrl(importer)) {
       return resolveProviderEmittedUrl(context, url);
     }
     return resolvePublishedModuleUrl(context, url, args.kind, parent, args.path.startsWith("/"));

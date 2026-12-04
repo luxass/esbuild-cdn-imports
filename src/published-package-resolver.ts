@@ -17,6 +17,7 @@ import {
   selectPackageEntry,
   resolvePackageFileUrl,
 } from "./package-entries";
+import { fetchPackageManifest } from "./package-manifest";
 import { readPackageManifestResponse } from "./package-manifest";
 import {
   addPackageResolveMessages,
@@ -118,13 +119,12 @@ export async function resolvePublishedPackage(
 ): Promise<OnResolveResult> {
   const { debugLog } = context;
   const cdn = provider.name;
-  const packageManifestStore = context.packageManifestStores[cdn];
   // "pkg/" names the package itself, not a subpath.
   const subpath = parsed.path === "/" ? undefined : parsed.path;
 
   let manifest: CdnPackageManifest;
   try {
-    manifest = await packageManifestStore.get(parsed.name, parsed.version);
+    manifest = await fetchPackageManifest(context.cdnFetcher, cdn, parsed.name, parsed.version);
   } catch (error) {
     // A `package.json` that is not a JSON object, and a request that the `network` or `limits`
     // option stopped, fail the import. Only a request that got no file has the fallback below.

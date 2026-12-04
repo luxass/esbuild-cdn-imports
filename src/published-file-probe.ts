@@ -80,8 +80,6 @@ export interface PublishedFileProbe {
   findPublishedFile: (url: URL, fileImport: PublishedFileImport) => Promise<string>;
   /** Requests a URL as written and returns it when the file exists; `undefined` for a missing file. */
   findExistingFile: (url: URL) => Promise<string | undefined>;
-  /** Forgets which candidate each import found, so that a rebuild searches again. */
-  clear: () => void;
 }
 
 /** Tests for the URL of a TypeScript module, by the extension of its path: `.ts`, `.tsx`, `.mts`, or `.cts`. */
@@ -111,9 +109,6 @@ export function createPublishedFileProbe(
     ...ASSET_FILE_EXTENSIONS,
     ...configuredExtensions,
   ]);
-  // By import kind and URL: the file that the search found.
-  const answers = new Map<string, Promise<string>>();
-
   async function findCandidate(url: URL, pathname: string): Promise<string | undefined> {
     const candidate = new URL(url);
     candidate.pathname = pathname;
@@ -195,25 +190,14 @@ export function createPublishedFileProbe(
     if (requestedAsWritten.has(extension) && !sourceExtensions && !dottedName) {
       return Promise.resolve(url.href);
     }
-    const key = [
-      fileImport.commonJs ? "require" : "import",
-      fileImport.typeScriptImporter ? "typescript" : "javascript",
-      fileImport.readDirectoryEntry ? "package" : "file",
-      url.href,
-    ].join(" ");
-    let answer = answers.get(key);
-    if (!answer) {
-      if (sourceExtensions) answer = probeTypeScriptSource(url, sourceExtensions);
-      else if (dottedName) answer = probeDottedName(url, fileImport.commonJs);
-      else answer = probeCandidates(url, fileImport);
-      answers.set(key, answer);
-    }
-    return answer;
+    // A second search for the same import makes no request: the fetcher has each answer.
+    if (sourceExtensions) return probeTypeScriptSource(url, sourceExtensions);
+    if (dottedName) return probeDottedName(url, fileImport.commonJs);
+    return probeCandidates(url, fileImport);
   }
 
   return {
     findPublishedFile,
     findExistingFile: (url) => findCandidate(url, url.pathname),
-    clear: () => answers.clear(),
   };
 }

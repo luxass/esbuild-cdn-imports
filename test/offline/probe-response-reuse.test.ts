@@ -1,8 +1,11 @@
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { createCdnFetcher } from "../../src/cdn-fetch";
 import { CDNImports } from "../../src/index";
+import { resolveNetworkPolicy } from "../../src/network-policy";
+import { resolveRequestLimits } from "../../src/request-limits";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -100,4 +103,43 @@ it("probes and downloads again for each rebuild of one context", async () => {
   } finally {
     await builder.dispose();
   }
+});
+
+describe("the fetcher's answers in one build", () => {
+  function createFetcher() {
+    return createCdnFetcher(resolveNetworkPolicy(undefined), resolveRequestLimits(undefined));
+  }
+
+  it("answers each caller of one URL with one request, whatever the status", async () => {
+    const fetcher = createFetcher();
+    fetcher.startBuild();
+    serve([cdnBody(`${root}/index.js`, "export {};"), missing(`${root}/missing.js`)]);
+    const found = await Promise.all([
+      fetcher.fetch(`${root}/index.js`),
+      fetcher.fetch(`${root}/index.js`, { errorBody: false }),
+    ]);
+    expect(found[0]).toBe(found[1]);
+    for (let request = 0; request < 2; request++) {
+      expect((await fetcher.fetch(`${root}/missing.js`, { errorBody: false })).status).toBe(404);
+    }
+  });
+
+  it("requests a failed answer again for a caller that wants its body", async () => {
+    const fetcher = createFetcher();
+    fetcher.startBuild();
+    serve([missing(`${root}/missing.js`), missing(`${root}/missing.js`)]);
+    await fetcher.fetch(`${root}/missing.js`, { errorBody: false });
+    expect((await fetcher.fetch(`${root}/missing.js`)).status).toBe(404);
+    // The answer with its body now serves both kinds of caller.
+    expect((await fetcher.fetch(`${root}/missing.js`, { errorBody: false })).status).toBe(404);
+  });
+
+  it("asks again in the next build", async () => {
+    const fetcher = createFetcher();
+    serve([cdnBody(`${root}/index.js`, "export {};"), cdnBody(`${root}/index.js`, "export {};")]);
+    for (let build = 0; build < 2; build++) {
+      fetcher.startBuild();
+      await fetcher.fetch(`${root}/index.js`);
+    }
+  });
 });

@@ -1,8 +1,8 @@
 import type { OnLoadResult } from "esbuild";
 
+import type { CdnResponse } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { readFileTypeExtension, selectModuleLoader } from "./module-loader-selection";
-import type { FetchedCdnFile } from "./published-file-probe";
 
 /** Writes the error for a downloaded file that esbuild has no loader for, such as a font with no entry in the `loader` option. */
 function describeMissingLoader(responseUrl: URL): string {
@@ -19,19 +19,19 @@ function describeMissingLoader(responseUrl: URL): string {
  */
 export function createCdnModuleLoadResult(
   context: CdnImportsContext,
-  file: FetchedCdnFile,
+  file: Pick<CdnResponse, "url" | "contentType" | "contents">,
   owner: Pick<CdnModuleData, "manifest" | "packageRootUrl"> | undefined,
   importAttributes: Record<string, string> = {},
 ): OnLoadResult {
   const { resolvedOptions, build, debugLog } = context;
-  const responseUrl = new URL(file.responseUrl);
+  const responseUrl = new URL(file.url);
   const loader = selectModuleLoader(responseUrl, file.contentType, {
     configuredLoaders: build.initialOptions.loader,
     defaultLoader: resolvedOptions.defaultLoader,
     importType: importAttributes.type,
   });
 
-  debugLog("Loaded file:", { url: file.responseUrl, loader });
+  debugLog("Loaded file:", { url: file.url, loader });
 
   if (loader === undefined) return { errors: [{ text: describeMissingLoader(responseUrl) }] };
 
@@ -39,7 +39,7 @@ export function createCdnModuleLoadResult(
     contents: file.contents,
     loader,
     pluginData: {
-      responseUrl: file.responseUrl,
+      responseUrl: file.url,
       manifest: owner?.manifest,
       packageRootUrl: owner?.packageRootUrl,
     } satisfies CdnModuleData,

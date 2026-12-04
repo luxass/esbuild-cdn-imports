@@ -1,7 +1,6 @@
 import type { NetworkPolicy } from "./network-policy";
 import { describeRefusedRequest, describeRefusedUrl } from "./network-policy";
 import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-error";
-import type { FetchedCdnFile } from "./published-file-probe";
 import type { RequestLimitName, RequestLimits } from "./request-limits";
 import { describeLimitReached } from "./request-limits";
 
@@ -39,7 +38,10 @@ export interface CdnFetchOptions {
 /**
  * Makes every request of one plugin `setup` call. This is the one place that checks a URL
  * against the `network` option and counts a request against the `limits` option, so no request
- * of the plugin can go around them. The counters belong to one build.
+ * of the plugin can go around them. It is also the one place that makes a request once: in one
+ * build, every caller that asks for a URL gets the same answer, whatever its status. A search
+ * for an omitted extension, the loader, and a second importer therefore share one request. The
+ * counters and the answers belong to one build.
  */
 export interface CdnFetcher {
   /** Starts the limits of a new build at zero, and its `buildTimeout` clock. */
@@ -47,8 +49,8 @@ export interface CdnFetcher {
   /** Stops the `buildTimeout` clock of the build, so that it does not keep the process alive. */
   endBuild(): void;
   /**
-   * Requests a URL and reads the body. It follows redirects itself, so that each step is
-   * checked. It tries up to three times when the CDN is overloaded or the connection fails,
+   * Requests a URL and reads the body, or gives the answer that this build already has for it.
+   * It follows redirects itself, so that each step is checked. It tries up to three times when the CDN is overloaded or the connection fails,
    * and up to two times when an attempt takes longer than `limits.requestTimeout`. Rejects
    * with a `CdnRequestError` when the `network` option refuses a URL or the build reaches a
    * limit; such an error is not tried again. Rejects with the error of `fetch` when no
@@ -57,8 +59,15 @@ export interface CdnFetcher {
   fetch(url: URL | string, options?: CdnFetchOptions): Promise<CdnResponse>;
 }
 
-/** The requests of one build: what they have used of each limit, and who waits for a request slot. */
+/** An answer of one build. `bodyRead` is false for an answer that is not OK whose body the caller did not want. */
+interface BuildAnswer {
+  response: Promise<CdnResponse>;
+  bodyRead: boolean;
+}
+
+/** The requests of one build: what they have used of each limit, who waits for a request slot, and the answer for each URL. */
 interface BuildRequests {
+  answers: Map<string, BuildAnswer>;
   requests: number;
   totalBytes: number;
   activeRequests: number;
@@ -105,6 +114,7 @@ function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
 export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): CdnFetcher {
   function createBuildRequests(): BuildRequests {
     return {
+      answers: new Map(),
       requests: 0,
       totalBytes: 0,
       activeRequests: 0,
@@ -323,44 +333,55 @@ export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): 
       clearTimeout(currentBuild.deadlineTimer);
     },
 
-    async fetch(url, { errorBody = true } = {}) {
+    fetch(url, { errorBody = true } = {}) {
       const build = currentBuild;
       const requestUrl = new URL(url);
-      let timeouts = 0;
-      for (let attempt = 1; ; attempt += 1) {
-        if (build.deadline.signal.aborted) throw buildTimeoutReached(requestUrl);
-        try {
-          const response = await withRequestSlot(build, requestUrl, () =>
-            attemptRequest(build, requestUrl, attempt < ATTEMPTS, errorBody),
-          );
-          if (response) return response;
-        } catch (error) {
-          // A refused URL and a reached limit stay what they are on the next attempt.
-          rethrowCdnImportsError(error);
-          if (error instanceof RequestAttemptTimeout) {
-            timeouts += 1;
-            if (timeouts === TIMEOUT_ATTEMPTS || attempt === ATTEMPTS) {
-              throw limitReached(
-                "requestTimeout",
-                requestUrl,
-                `no complete response arrived within ${limits.requestTimeout} milliseconds, in ${timeouts} of ${attempt} attempts`,
-              );
-            }
-          } else if (attempt === ATTEMPTS) {
-            throw error;
-          }
-        }
-        await waitBeforeRetry(build, attempt);
-      }
+      const known = build.answers.get(requestUrl.href);
+      if (known && (known.bodyRead || !errorBody)) return known.response;
+      // An answer that is OK has its body. A failed answer without its body serves a caller that
+      // wants the body only by a new request: a CDN writes the reason of a failed build there.
+      const response = known
+        ? known.response.then((answer) =>
+            answer.ok ? answer : requestFromNetwork(build, requestUrl, errorBody),
+          )
+        : requestFromNetwork(build, requestUrl, errorBody);
+      build.answers.set(requestUrl.href, { response, bodyRead: errorBody });
+      return response;
     },
   };
-}
 
-/** The response to a request for a module, whatever its status. */
-export interface CdnModuleResponse extends FetchedCdnFile {
-  status: number;
-  /** Whether the status is in the range 200 to 299. */
-  ok: boolean;
+  async function requestFromNetwork(
+    build: BuildRequests,
+    requestUrl: URL,
+    errorBody: boolean,
+  ): Promise<CdnResponse> {
+    let timeouts = 0;
+    for (let attempt = 1; ; attempt += 1) {
+      if (build.deadline.signal.aborted) throw buildTimeoutReached(requestUrl);
+      try {
+        const response = await withRequestSlot(build, requestUrl, () =>
+          attemptRequest(build, requestUrl, attempt < ATTEMPTS, errorBody),
+        );
+        if (response) return response;
+      } catch (error) {
+        // A refused URL and a reached limit stay what they are on the next attempt.
+        rethrowCdnImportsError(error);
+        if (error instanceof RequestAttemptTimeout) {
+          timeouts += 1;
+          if (timeouts === TIMEOUT_ATTEMPTS || attempt === ATTEMPTS) {
+            throw limitReached(
+              "requestTimeout",
+              requestUrl,
+              `no complete response arrived within ${limits.requestTimeout} milliseconds, in ${timeouts} of ${attempt} attempts`,
+            );
+          }
+        } else if (attempt === ATTEMPTS) {
+          throw error;
+        }
+      }
+      await waitBeforeRetry(build, attempt);
+    }
+  }
 }
 
 /**
@@ -368,20 +389,10 @@ export interface CdnModuleResponse extends FetchedCdnFile {
  * reason of a failed build into that body. Throws when no response arrives, when the
  * `network` option refuses the URL, and when the build reaches one of its `limits`.
  */
-export async function fetchCdnModule(
-  fetcher: CdnFetcher,
-  requestUrl: URL,
-): Promise<CdnModuleResponse> {
-  const response = await fetcher.fetch(requestUrl).catch((error: unknown) => {
+export function fetchCdnModule(fetcher: CdnFetcher, requestUrl: URL): Promise<CdnResponse> {
+  return fetcher.fetch(requestUrl).catch((error: unknown) => {
     rethrowCdnImportsError(error);
     // The error of `fetch` is the cause. It stays on the build error as its `detail`.
     throw new CdnImportsError(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
   });
-  return {
-    status: response.status,
-    ok: response.ok,
-    responseUrl: response.url,
-    contentType: response.contentType,
-    contents: response.contents,
-  };
 }

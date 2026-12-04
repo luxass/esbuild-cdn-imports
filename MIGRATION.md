@@ -221,6 +221,10 @@ CDNImports({ limits: { maxRequests: 50_000, maxResponseBytes: 500 * 1024 * 1024 
 - **Request slots.** Each build now makes up to 24 requests at the same time. In version 2, all builds of one process shared 24 slots. A process that runs many builds at once now opens more connections. Set `limits.concurrentRequests` to a lower number for each build if the CDN answers 429 or 503.
 - **Request errors.** An error for a request that fails, for a refused URL, and for a reached limit is now a build error on the import, with no stack of the plugin. The text of `Failed to fetch CDN module …` and `failed to load …` is the same as before. The error object, with its cause, is the `detail` of the esbuild message.
 
+### Requests in one build
+
+- **One build requests a URL once.** Every part of the plugin that needs a URL in one build gets the same answer: a search for an omitted extension, the loader, and a second module of the same file. A JSON file that one import loads with `with { type: "json" }` and one without is now requested once. esbuild still makes two modules of it.
+
 ### Imports that the plugin now refuses
 
 Read this if an import of a package in your code has a query, or if you use a package whose `package.json` names a file outside the package. The [README](./README.md#checks-that-are-always-on) describes the checks.

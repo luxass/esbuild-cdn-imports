@@ -4,7 +4,12 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
-import { findCdnBuildModuleRequester, recordCdnBuildModule } from "./duplicate-package-report";
+import {
+  findCdnBuildModuleRequester,
+  isJavaScriptPackageRequest,
+  recordCdnBuildModule,
+  recordJavaScriptPackageMode,
+} from "./duplicate-package-report";
 import { applyEsbuildAlias } from "./esbuild-alias-option";
 import { resolveAliasedCdnModuleImport } from "./esbuild-alias-resolver";
 import {
@@ -43,6 +48,7 @@ import {
 function recordFileThatCdnBuildNames(
   context: CdnImportsContext,
   url: URL,
+  kind: OnResolveArgs["kind"],
   importer: { responseUrl: string; moduleId: string },
 ): PackageResolveMessages[] {
   const filePackage = findCdnProviderByUrl(url)?.readModulePackage(url);
@@ -71,16 +77,32 @@ function recordFileThatCdnBuildNames(
     ? importingModule
     : (findCdnBuildModuleRequester(context, importer.moduleId) ?? importingModule);
   const buildMessages = recordCdnBuildModule(context, { url, requester, namedByOtherPackage });
-  return [versionMessages, buildMessages];
+  // The file is a CDN build of its package in the bundle, although no request asked for it. When
+  // published files of the same version are in the bundle too, it holds the package twice.
+  const modeRequest = { name: filePackage.name, subpath: url.pathname, kind };
+  const modeMessages =
+    namedByOtherPackage &&
+    isExactNpmVersion(filePackage.version) &&
+    findCdnProviderByUrl(url)?.isBuiltModuleUrl(url) === true &&
+    isJavaScriptPackageRequest(modeRequest)
+      ? recordJavaScriptPackageMode(
+          context,
+          { ...modeRequest, version: filePackage.version, buildModuleId: url.href },
+          importingModule,
+          importerPackage?.name,
+        )
+      : {};
+  return [versionMessages, buildMessages, modeMessages];
 }
 
 /** Uses a file URL of a CDN build as written, with the reports that the file brings. */
 function resolveBuildFileAsWritten(
   context: CdnImportsContext,
   url: URL,
+  kind: OnResolveArgs["kind"],
   importer: { responseUrl: string; moduleId: string },
 ): OnResolveResult {
-  const messages = recordFileThatCdnBuildNames(context, url, importer);
+  const messages = recordFileThatCdnBuildNames(context, url, kind, importer);
   // With duplicates: "error" a report fails the build, so the second copy is not requested.
   if (hasPackageResolveErrors(...messages)) return addPackageResolveMessages({}, ...messages);
   return addPackageResolveMessages({ path: url.href, namespace: "cdn-imports" }, ...messages);
@@ -109,7 +131,7 @@ function resolveBuiltModuleUrlImport(
   }
   // A build output path, a published file, or a runtime substitute is a final URL. The path
   // stays as written, also when it brings a second copy of a package into the bundle.
-  return resolveBuildFileAsWritten(context, url, importer);
+  return resolveBuildFileAsWritten(context, url, args.kind, importer);
 }
 
 // A path that CSS reads as a relative URL although it does not start with "./": it has no
@@ -204,7 +226,7 @@ export async function resolveCdnModuleImport(
       const namesBuildFile = !absolute && !args.path.startsWith("/");
       const importingModule = { responseUrl: importerUrl, moduleId: args.importer };
       return namesBuildFile
-        ? resolveBuildFileAsWritten(context, url, importingModule)
+        ? resolveBuildFileAsWritten(context, url, args.kind, importingModule)
         : resolveBuiltModuleUrlImport(context, url, args, importingModule);
     }
     if (absolute) return { path: url.href, namespace: "cdn-imports" };
@@ -222,9 +244,15 @@ export async function resolveCdnModuleImport(
   // "#name" is private to the importing package and resolves through its imports field.
   if (specifier.startsWith("#")) {
     if (!owner?.manifest || !owner.packageRootUrl) {
+      // The importer was imported by URL, or its package has no exact version: a CDN gave no
+      // `package.json`, or one without a version, for the tag or range of the request. The
+      // error names the file, because the user cannot tell the package from the specifier.
+      const importerUrl = parent?.responseUrl ?? args.importer;
       return {
         errors: [
-          { text: `Cannot resolve ${specifier}: its importer is not a file of an npm package.` },
+          {
+            text: `Cannot resolve ${specifier} in ${importerUrl}: its importer is not a file of an npm package whose "imports" field the plugin could read.`,
+          },
         ],
       };
     }

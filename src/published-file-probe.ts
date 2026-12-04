@@ -31,6 +31,12 @@ const ASSET_FILE_EXTENSIONS = [
   ".eot",
 ];
 const REQUIRE_PROBE_EXTENSIONS = [".js", ".json", ".node", ".cjs"];
+// An import from JavaScript of a name with one of these extensions may mean a script file with
+// a dotted name: `./env.node` is `env.node.js` in Node.js when no `env.node` exists. A CDN
+// package cannot hold a `.node` addon that a bundle can use, so the name is tried as written
+// and then with the script extensions. Other asset extensions name their file exactly: a
+// plugin for `.vue` or `.svelte` may load such a file itself, and must see no request first.
+const DOTTED_NAME_EXTENSIONS = new Set([".node"]);
 const IMPORT_PROBE_EXTENSIONS = [".js", ".mjs", ".json"];
 // TypeScript source imports "./impl" and means "./impl.ts". These come first for an import in a
 // TypeScript module, as in TypeScript itself.
@@ -48,18 +54,17 @@ const TYPESCRIPT_SOURCE_OF_OUTPUT: Record<string, string[]> = {
 /** Reads the entry file that a directory's own `package.json` names, if it has one. */
 export type DirectoryEntryReader = (directory: URL) => Promise<URL | undefined>;
 
-/** A response that a probe already downloaded, for the loader to use instead of a second request. */
-export interface FetchedCdnFile {
-  /** The URL after redirects. */
-  responseUrl: string;
-  contentType: string | null;
-  contents: Uint8Array;
-}
-
 /** What the probe must know about an import to select the candidates for its file. */
 export interface PublishedFileImport {
   /** Whether the import is a `require()`, which has its own extensions. */
   commonJs: boolean;
+  /**
+   * Whether the import is an `import` or `require()` in JavaScript, not an `@import` or
+   * `url()` in a stylesheet. Only such an import can mean `env.node.js` by `./env.node`: the
+   * name is then requested as written first, and then with each script extension added. A
+   * stylesheet names its file exactly.
+   */
+  scriptImport?: boolean;
   /**
    * Whether the importing module is TypeScript. Then `.ts` and `.tsx` come before the JavaScript
    * extensions, and an import of `./impl.js` finds `./impl.ts` when `impl.js` does not exist.
@@ -73,14 +78,9 @@ export interface PublishedFileImport {
 export interface PublishedFileProbe {
   /** Returns the URL of the published file for an import, or the given URL if no candidate exists. */
   findPublishedFile: (url: URL, fileImport: PublishedFileImport) => Promise<string>;
-  /**
-   * Requests a URL as written and returns it when the file exists. The response is kept for
-   * the loader, like the file that `findPublishedFile` finds. `undefined` for a missing file.
-   */
+  /** Requests a URL as written and returns it when the file exists; `undefined` for a missing file. */
   findExistingFile: (url: URL) => Promise<string | undefined>;
-  /** Hands over the file that a probe found at this URL; each file can be taken once. */
-  takeFetchedFile: (url: string) => FetchedCdnFile | undefined;
-  /** Forgets earlier answers, so that a rebuild sees files published since. */
+  /** Forgets which candidate each import found, so that a rebuild searches again. */
   clear: () => void;
 }
 
@@ -95,7 +95,11 @@ export function isPublishedAssetPath(pathname: string): boolean {
   return ASSET_FILE_EXTENSIONS.includes(posix.extname(pathname));
 }
 
-/** Creates the per-build probe that finds files whose import omits the extension or names a directory. */
+/**
+ * Creates the per-build probe that finds files whose import omits the extension or names a
+ * directory. A candidate is requested with GET, not HEAD: the file that exists is the one that
+ * esbuild loads next, and the fetcher gives the loader the same answer without a second request.
+ */
 export function createPublishedFileProbe(
   configuredExtensions: Iterable<string>,
   fetcher: CdnFetcher,
@@ -107,23 +111,16 @@ export function createPublishedFileProbe(
     ...ASSET_FILE_EXTENSIONS,
     ...configuredExtensions,
   ]);
+  // By import kind and URL: the file that the search found.
   const answers = new Map<string, Promise<string>>();
-  // A candidate is requested with GET, not HEAD: the file that exists is the one esbuild loads
-  // next, so its body is kept for the loader. Each candidate URL is requested once per build.
-  const candidateRequests = new Map<string, Promise<string | undefined>>();
-  const fetchedFiles = new Map<string, FetchedCdnFile>();
 
-  async function requestCandidate(candidate: URL): Promise<string | undefined> {
+  async function findCandidate(url: URL, pathname: string): Promise<string | undefined> {
+    const candidate = new URL(url);
+    candidate.pathname = pathname;
     try {
       // The fetcher retries an overloaded CDN, which must not look like a missing file.
       const response = await fetcher.fetch(candidate, { errorBody: false });
-      if (!response.ok) return undefined;
-      fetchedFiles.set(candidate.href, {
-        responseUrl: response.url,
-        contentType: response.contentType,
-        contents: response.contents,
-      });
-      return candidate.href;
+      return response.ok ? candidate.href : undefined;
     } catch (error) {
       // A request that the `network` or `limits` option stopped is not a missing file.
       rethrowCdnImportsError(error);
@@ -132,15 +129,15 @@ export function createPublishedFileProbe(
     }
   }
 
-  function findCandidate(url: URL, pathname: string): Promise<string | undefined> {
-    const candidate = new URL(url);
-    candidate.pathname = pathname;
-    let request = candidateRequests.get(candidate.href);
-    if (!request) {
-      request = requestCandidate(candidate);
-      candidateRequests.set(candidate.href, request);
+  /** Looks for a path whose extension is no script extension: the file as written, then the same name with an extension added. */
+  async function probeDottedName(url: URL, commonJs: boolean): Promise<string> {
+    const extensions = commonJs ? REQUIRE_PROBE_EXTENSIONS : IMPORT_PROBE_EXTENSIONS;
+    for (const extension of ["", ...extensions]) {
+      const found = await findCandidate(url, url.pathname + extension);
+      if (found) return found;
     }
-    return request;
+    // The loader reports the missing file by the name that the import has.
+    return url.href;
   }
 
   async function probeCandidates(url: URL, fileImport: PublishedFileImport): Promise<string> {
@@ -191,7 +188,13 @@ export function createPublishedFileProbe(
     const sourceExtensions = fileImport.typeScriptImporter
       ? TYPESCRIPT_SOURCE_OF_OUTPUT[extension]
       : undefined;
-    if (requestedAsWritten.has(extension) && !sourceExtensions) return Promise.resolve(url.href);
+    const dottedName =
+      fileImport.scriptImport === true &&
+      DOTTED_NAME_EXTENSIONS.has(extension) &&
+      sourceExtensions === undefined;
+    if (requestedAsWritten.has(extension) && !sourceExtensions && !dottedName) {
+      return Promise.resolve(url.href);
+    }
     const key = [
       fileImport.commonJs ? "require" : "import",
       fileImport.typeScriptImporter ? "typescript" : "javascript",
@@ -200,9 +203,9 @@ export function createPublishedFileProbe(
     ].join(" ");
     let answer = answers.get(key);
     if (!answer) {
-      answer = sourceExtensions
-        ? probeTypeScriptSource(url, sourceExtensions)
-        : probeCandidates(url, fileImport);
+      if (sourceExtensions) answer = probeTypeScriptSource(url, sourceExtensions);
+      else if (dottedName) answer = probeDottedName(url, fileImport.commonJs);
+      else answer = probeCandidates(url, fileImport);
       answers.set(key, answer);
     }
     return answer;
@@ -211,15 +214,6 @@ export function createPublishedFileProbe(
   return {
     findPublishedFile,
     findExistingFile: (url) => findCandidate(url, url.pathname),
-    takeFetchedFile(url) {
-      const file = fetchedFiles.get(url);
-      fetchedFiles.delete(url);
-      return file;
-    },
-    clear() {
-      answers.clear();
-      candidateRequests.clear();
-      fetchedFiles.clear();
-    },
+    clear: () => answers.clear(),
   };
 }

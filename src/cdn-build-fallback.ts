@@ -1,5 +1,6 @@
 import type { OnLoadResult, OnResolveResult } from "esbuild";
 
+import type { CdnResponse } from "./cdn-fetch";
 import { fetchCdnModule } from "./cdn-fetch";
 import type {
   CdnImportsContext,
@@ -115,26 +116,20 @@ export async function loadPublishedFilesInPlaceOfBuild(
     return failBoth(`the entry is the external import "${resolved.path ?? ""}".`);
   } else {
     const fileUrl = new URL(resolved.path);
-    // A probe for an omitted extension has already downloaded the file that it found.
-    let file = context.publishedFileProbe.takeFetchedFile(fileUrl.href);
-    if (!file) {
-      try {
-        const response = await fetchCdnModule(context.cdnFetcher, fileUrl);
-        if (!response.ok) {
-          return failBoth(`failed to load ${response.responseUrl}: ${response.status}`);
-        }
-        file = response;
-      } catch (error) {
-        return failBoth(describeFallbackError(error));
-      }
+    let file: CdnResponse;
+    try {
+      file = await fetchCdnModule(context.cdnFetcher, fileUrl);
+    } catch (error) {
+      return failBoth(describeFallbackError(error));
     }
+    if (!file.ok) return failBoth(`failed to load ${file.url}: ${file.status}`);
     const owner = resolved.pluginData as CdnModuleData | undefined;
     replacement = createCdnModuleLoadResult(context, file, owner, importAttributes);
     // esbuild has no loader for the published file.
     if (replacement.errors?.length) {
       return failBoth(replacement.errors.map(({ text }) => text).join(" "));
     }
-    replacedBy = file.responseUrl;
+    replacedBy = file.url;
   }
 
   // The module holds published files now, so it counts as such where the bundle is checked

@@ -11,6 +11,7 @@ import type { CdnPackageManifest } from "./package-entries";
 import {
   declaresNoSideEffects,
   isCommonJsImport,
+  isScriptImport,
   PackageExportError,
   readExactManifestVersion,
   selectPackageEntry,
@@ -78,6 +79,7 @@ async function readDirectoryPackageEntry(
   owner: PackageFileOwner,
 ): Promise<URL | undefined> {
   const { build, cdnFetcher, resolvedOptions } = context;
+  // An `import` and a `require()` of the subpath select their entry from one answer.
   const response = await cdnFetcher.fetch(new URL("package.json", directory), {
     errorBody: false,
   });
@@ -205,6 +207,7 @@ async function resolvePublishedPackageFile(
   const url = toPublishedFileUrl(resolvePackageFileUrl(entry.slice(1), fileOwner, limits));
   const path = await publishedFileProbe.findPublishedFile(url, {
     commonJs: isCommonJsImport(kind),
+    scriptImport: isScriptImport(kind),
     // Only a subpath import can name a directory that has its own package.json.
     readDirectoryEntry: subpath
       ? (directory) => readDirectoryPackageEntry(context, directory, kind, fileOwner)
@@ -263,6 +266,7 @@ export async function resolvePublishedModuleUrl(
   // A relative import drops the query of its importer, and with it a published-file mark.
   const path = await publishedFileProbe.findPublishedFile(toPublishedFileUrl(target), {
     commonJs: isCommonJsImport(kind),
+    scriptImport: isScriptImport(kind),
     // TypeScript source imports "./impl" and "./impl.js" for the file "impl.ts".
     typeScriptImporter: isTypeScriptModuleUrl(parent?.responseUrl),
   });

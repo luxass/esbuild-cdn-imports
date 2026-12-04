@@ -31,6 +31,11 @@ export function isCommonJsImport(kind: OnResolveArgs["kind"]): boolean {
   return kind === "require-call" || kind === "require-resolve";
 }
 
+/** Tests for an `import`, `import()`, or `require()` in JavaScript, as opposed to an `@import` or `url()` in a stylesheet or an entry point. */
+export function isScriptImport(kind: OnResolveArgs["kind"]): boolean {
+  return kind === "import-statement" || kind === "dynamic-import" || isCommonJsImport(kind);
+}
+
 type PackageConditionOptions = Pick<BuildOptions, "platform" | "conditions">;
 
 function readPackageConditions(

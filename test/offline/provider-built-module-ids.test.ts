@@ -81,12 +81,23 @@ describe("jsDelivr provider-built imports", () => {
   );
 
   it.each([
-    { outcome: "responds 404", response: () => new HttpResponse(null, { status: 404 }) },
-    { outcome: "responds 500", response: () => new HttpResponse(null, { status: 500 }) },
-    { outcome: "has no version", response: () => HttpResponse.json({ name: "pkg" }) },
-  ])("keeps the requested version and warns when the manifest $outcome", async ({ response }) => {
+    {
+      outcome: "responds 404",
+      attempts: 1,
+      response: () => new HttpResponse(null, { status: 404 }),
+    },
+    {
+      // A 500 can be transient, so the request is tried three times before the plugin gives up.
+      outcome: "responds 500 three times",
+      attempts: 3,
+      response: () => new HttpResponse(null, { status: 500 }),
+    },
+    { outcome: "has no version", attempts: 1, response: () => HttpResponse.json({ name: "pkg" }) },
+  ])("keeps the requested version and warns when the manifest $outcome", async (manifestCase) => {
+    const { attempts, response } = manifestCase;
+    const manifestRoute = { url: `${npm}/pkg@next/package.json`, response };
     serve([
-      { url: `${npm}/pkg@next/package.json`, response },
+      ...Array.from({ length: attempts }, () => manifestRoute),
       cdnBody(`${npm}/pkg@next/+esm`, answer),
     ]);
     const result = await buildCdnCaseWithWarnings('export { actual } from "pkg@next";', jsdelivr);
@@ -132,15 +143,31 @@ describe("jsDelivr provider-built imports", () => {
     await expect(failed).rejects.toThrow("404");
   });
 
-  it.each([
-    "/npm/dep@2.0.0/+esm",
-    "/npm/dep@2.0.0/dist/file.js/+esm",
-    // A moving version inside a response is not resolved through the manifest either.
-    "/npm/dep@2/+esm",
-  ])("uses the import %s inside a transformed response as written", async (specifier) => {
+  it.each(["/npm/dep@2.0.0/+esm", "/npm/dep@2.0.0/dist/file.js/+esm"])(
+    "uses the import %s inside a transformed response as written",
+    async (specifier) => {
+      const parent = `${npm}/pkg@1.2.3/+esm`;
+      const dependency = `https://cdn.jsdelivr.net${specifier}`;
+      serve([
+        cdnBody(parent, `export { actual } from "${specifier}";`),
+        cdnBody(dependency, answer),
+      ]);
+      const result = await buildCdnCase('export { actual } from "pkg@1.2.3";', jsdelivr);
+      expect(readBundleValue(result)).toBe(42);
+      expectCdnInputs(result, [parent, dependency]);
+    },
+  );
+
+  it("resolves a moving version inside a transformed response like the app's own import of it", async () => {
+    // Version 3: a URL that a build names is requested like a bare import of that package, so
+    // dep@2 is pinned to the manifest's exact version. Version 2 used the URL as written.
     const parent = `${npm}/pkg@1.2.3/+esm`;
-    const dependency = `https://cdn.jsdelivr.net${specifier}`;
-    serve([cdnBody(parent, `export { actual } from "${specifier}";`), cdnBody(dependency, answer)]);
+    const dependency = `${npm}/dep@2.3.4/+esm`;
+    serve([
+      cdnBody(parent, 'export { actual } from "/npm/dep@2/+esm";'),
+      cdnManifest(`${npm}/dep@2/package.json`, { name: "dep", version: "2.3.4" }),
+      cdnBody(dependency, answer),
+    ]);
     const result = await buildCdnCase('export { actual } from "pkg@1.2.3";', jsdelivr);
     expect(readBundleValue(result)).toBe(42);
     expectCdnInputs(result, [parent, dependency]);
@@ -151,7 +178,7 @@ describe("jsDelivr provider-built imports", () => {
     serve([cdnBody(url, answer)]);
     const result = await buildCdnCase(
       'export const actual = import("pkg@1.2.3").then((module) => module.actual);',
-      { ...jsdelivr, useJsdelivrEsm: true },
+      { ...jsdelivr, mode: "cdn-build" },
     );
     await expect(readBundleValue(result)).resolves.toBe(42);
     expectCdnInputs(result, [url]);
@@ -174,7 +201,13 @@ describe("jsDelivr provider-built imports", () => {
       manifests: [latestPreactManifest],
       platform: "browser",
     },
-    { variant: "pinned Node platform", options: pinnedPreact, manifests: [], platform: "node" },
+    {
+      // jsDelivr's auto mode selects published files for a Node build, so this asks for the build.
+      variant: "pinned Node platform with mode cdn-build",
+      options: { ...pinnedPreact, mode: "cdn-build" },
+      manifests: [],
+      platform: "node",
+    },
   ] as const)(
     "shares one Preact core between $variant preact and preact/hooks imports",
     async ({ options, manifests, platform }) => {
@@ -239,7 +272,7 @@ describe("jsDelivr provider-built imports", () => {
 
   it.each([
     { mode: "transformed jsDelivr", options: jsdelivr },
-    { mode: "raw jsDelivr", options: { ...jsdelivr, useJsdelivrEsm: false } },
+    { mode: "published jsDelivr", options: { ...jsdelivr, mode: "published" } },
     { mode: "default esm.sh", options: {} },
   ] satisfies { mode: string; options: Options }[])(
     "loads explicit jsDelivr URLs exactly as written in $mode mode",
@@ -264,7 +297,7 @@ describe("jsDelivr provider-built imports", () => {
     },
   );
 
-  it("still reads package.json and requests no /+esm URL when useJsdelivrEsm is false", async () => {
+  it('still reads package.json and requests no /+esm URL with mode: "published"', async () => {
     serve([
       cdnManifest(`${npm}/pkg@1.2.3/package.json`, {
         name: "pkg",
@@ -275,7 +308,7 @@ describe("jsDelivr provider-built imports", () => {
     ]);
     const result = await buildCdnCase(
       'export { actual } from "pkg";',
-      { ...jsdelivr, useJsdelivrEsm: false, versions: { pkg: "1.2.3" } },
+      { ...jsdelivr, mode: "published", versions: { pkg: "1.2.3" } },
       { platform: "browser" },
     );
     expect(readBundleValue(result)).toBe(42);
@@ -285,6 +318,7 @@ describe("jsDelivr provider-built imports", () => {
 
 describe("esm.sh provider-built imports", () => {
   const esm = "https://esm.sh";
+  const es2022 = "?target=es2022";
 
   it.each([
     // Empty options select esm.sh, the default provider.
@@ -299,47 +333,108 @@ describe("esm.sh provider-built imports", () => {
       path: "@fixture/pkg@1.2.3/hooks",
     },
   ] satisfies { specifier: string; options: Options; path: string }[])(
-    "requests only $path for $specifier",
+    "requests only $path for $specifier, with the default target",
     async ({ specifier, options, path }) => {
-      serve([cdnBody(`${esm}/${path}`, answer)]);
+      // Without a target esm.sh selects the build from the User-Agent header, so the plugin
+      // always names one: es2022 for a browser build.
+      serve([cdnBody(`${esm}/${path}${es2022}`, answer)]);
       const result = await buildCdnCase(`export { actual } from "${specifier}";`, options);
       expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [`${esm}/${path}`]);
+      expectCdnInputs(result, [`${esm}/${path}${es2022}`]);
     },
   );
 
-  it("uses the package URL for require() without probing for CommonJS files", async () => {
-    const url = `${esm}/pkg@1.2.3/feature`;
+  // Auto mode selects published files for a Node build, so these cases ask for the build.
+  it.each([
+    { name: "esbuild's Node platform", build: undefined, platform: "node", query: "?target=node" },
+    {
+      name: "build.target over the Node platform",
+      build: { target: "es2020" },
+      platform: "node",
+      query: "?target=es2020",
+    },
+    {
+      name: "build.target in upper case",
+      build: { target: "ESNext" },
+      platform: "browser",
+      query: "?target=esnext",
+    },
+  ] as const)("names the target from $name", async ({ build, platform, query }) => {
+    const url = `${esm}/pkg@1.2.3${query}`;
     serve([cdnBody(url, answer)]);
     const result = await buildCdnCase(
-      'export const actual = require("pkg@1.2.3/feature").actual;',
-      { cdn: "esm" },
+      'export { actual } from "pkg@1.2.3";',
+      { cdn: "esm", mode: "cdn-build", build },
+      { platform },
     );
     expect(readBundleValue(result)).toBe(42);
     expectCdnInputs(result, [url]);
   });
 
-  it("gives import and require() of one package the same module", async () => {
-    const url = `${esm}/pkg@1.2.3`;
-    serve([cdnBody(url, "export const state = { count: 0 };")]);
+  const publishedPkg = (body: string) => [
+    cdnManifest(`${esm}/pkg@1.2.3/package.json`, {
+      name: "pkg",
+      version: "1.2.3",
+      main: "./index.js",
+    }),
+    cdnBody(`${esm}/pkg@1.2.3/index.js?raw=true`, body),
+  ];
+
+  // A build is an ES module. require() of it gives a namespace object with the CommonJS value
+  // under `default`, so `require("minimist")(…)` fails with "minimist is not a function".
+  it.each(["auto", "cdn-build"] as const)(
+    "loads published files with ?raw for require() in mode %s, so the value is the function itself",
+    async (mode) => {
+      serve(publishedPkg("module.exports = function answer() { return 42; };"));
+      const result = await buildCdnCase(
+        `const pkg = require("pkg");
+         export const actual = [typeof pkg, pkg()];`,
+        { cdn: "esm", mode, versions: { pkg: "1.2.3" } },
+      );
+      expect(readBundleValue(result)).toEqual(["function", 42]);
+      expectCdnInputs(result, [`${esm}/pkg@1.2.3/index.js?raw=true`]);
+    },
+  );
+
+  it("loads the build for import and published files for require() of one package", async () => {
+    // Version 3 no longer gives both statements one module on esm.sh: the two are different
+    // files. `mode: "published"`, in the next test, gives one module again.
+    const built = `${esm}/pkg@1.2.3${es2022}`;
+    serve([
+      cdnBody(built, "export const state = { count: 0 };"),
+      ...publishedPkg("exports.state = { count: 0 };"),
+    ]);
     const result = await buildCdnCase(
       `import { state } from "pkg";
        require("pkg").state.count += 42;
        export const actual = state.count;`,
       { versions: { pkg: "1.2.3" } },
     );
+    expect(readBundleValue(result)).toBe(0);
+    expectCdnInputs(result, [built, `${esm}/pkg@1.2.3/index.js?raw=true`]);
+  });
+
+  it('gives import and require() of one package the same module with mode: "published"', async () => {
+    serve(publishedPkg("exports.state = { count: 0 };"));
+    const result = await buildCdnCase(
+      `import { state } from "pkg";
+       require("pkg").state.count += 42;
+       export const actual = state.count;`,
+      { mode: "published", versions: { pkg: "1.2.3" } },
+    );
     expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [url]);
+    expectCdnInputs(result, [`${esm}/pkg@1.2.3/index.js?raw=true`]);
   });
 
   it("shares esm.sh build paths between an app import of preact/hooks and a library that imports them", async () => {
-    const preact = `${esm}/preact@10.26.9`;
+    const preact = `${esm}/preact@10.26.9${es2022}`;
+    const preactHooks = `${esm}/preact@10.26.9/hooks${es2022}`;
     const coreBuild = "/preact@10.26.9/es2022/preact.mjs";
     const hooksBuild = "/preact@10.26.9/es2022/hooks.mjs";
-    const library = `${esm}/library@1.0.0`;
+    const library = `${esm}/library@1.0.0${es2022}`;
     serve([
       cdnBody(preact, `export * from "${coreBuild}";`),
-      cdnBody(`${preact}/hooks`, `import "${coreBuild}"; export * from "${hooksBuild}";`),
+      cdnBody(preactHooks, `import "${coreBuild}"; export * from "${hooksBuild}";`),
       cdnBody(
         esm + coreBuild,
         `export const options = {};
@@ -370,12 +465,6 @@ describe("esm.sh provider-built imports", () => {
     );
     // One hooks module records the library's hook; one core module runs it.
     expect(readBundleValue(result)).toBe("1:42");
-    expectCdnInputs(result, [
-      preact,
-      `${preact}/hooks`,
-      esm + coreBuild,
-      esm + hooksBuild,
-      library,
-    ]);
+    expectCdnInputs(result, [preact, preactHooks, esm + coreBuild, esm + hooksBuild, library]);
   });
 });

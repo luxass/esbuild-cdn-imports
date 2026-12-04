@@ -18,7 +18,7 @@ const rawProviders: { provider: string; base: string; options: Options }[] = [
   {
     provider: "jsDelivr",
     base: "https://cdn.jsdelivr.net/npm",
-    options: { cdn: "jsdelivr", useJsdelivrEsm: false },
+    options: { cdn: "jsdelivr", mode: "published" },
   },
 ];
 
@@ -839,7 +839,7 @@ describe.each(rawProviders)("published package resolution on $provider", ({ base
   });
 });
 
-describe("jsDelivr require() while useJsdelivrEsm is on", () => {
+describe("jsDelivr require() in auto mode", () => {
   const base = "https://cdn.jsdelivr.net/npm";
   const options: Options = { cdn: "jsdelivr" };
 
@@ -905,8 +905,9 @@ const transformedCases: {
     module: "an esm.sh module",
     options: { cdn: "esm" },
     entry: "https://esm.sh/pkg@1.0.0",
-    specifier: "/dep@2.0.0",
-    dependency: "https://esm.sh/dep@2.0.0",
+    // An esm.sh build names a dependency with its target, which is also what the plugin requests.
+    specifier: "/dep@2.0.0?target=es2022",
+    dependency: "https://esm.sh/dep@2.0.0?target=es2022",
   },
   {
     module: "a jsDelivr +esm module",

@@ -52,14 +52,14 @@ describe("jsdelivr: @vue/reactivity", () => {
     expect(matchedImports).toHaveLength(2);
   });
 
-  describe("without jsdelivr esm flag", () => {
+  describe("with published files", () => {
     it("resolve @vue/reactivity", async () => {
       const { result } = await buildWithCDN(
         "test/fixtures/vue-reactivity",
         {
           cdn: "jsdelivr",
           fileName: "vue-reactivity.ts",
-          useJsdelivrEsm: false,
+          mode: "published",
           versions: {
             "@vue/reactivity": "3.1.5",
           },

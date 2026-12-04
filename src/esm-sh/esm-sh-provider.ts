@@ -1,33 +1,31 @@
-import { buildCdnPackageUrl } from "../cdn-package-url";
 import type { CdnProvider } from "../cdn-provider";
-import { resolveProviderSelectedFile } from "../provider-selected-file-resolver";
-import { readEsmShBuiltPackageUrl } from "./esm-sh-package-url";
-import { buildEsmShRequest } from "./esm-sh-request-options";
+import { isCommonJsImport } from "../package-entries";
+import {
+  buildEsmShPackageUrl,
+  ESM_SH_BUILD_TARGETS,
+  readEsmShBuiltPackageUrl,
+  toEsmShPublishedFileUrl,
+} from "./esm-sh-package-url";
 
 /** esm.sh builds every package import. Its package URL re-exports versioned build paths. */
 export const esmShProvider: CdnProvider = {
   name: "esm",
+  label: "esm.sh",
   hosts: ["esm.sh"],
   // A package URL may name a range; esm.sh resolves it and answers with exact build paths.
   buildsNameExactVersions: false,
+  buildTargets: ESM_SH_BUILD_TARGETS,
 
-  async resolveProviderPackage(context, parsed) {
-    const { cdnOptions } = context.resolvedOptions;
-    const subpath = parsed.path ?? "";
-    if (cdnOptions?.cdn === "esm") {
-      const buildRequest = (version: string) =>
-        buildEsmShRequest(`${parsed.name}@${version}${subpath}`, cdnOptions);
-      const requested = buildRequest(parsed.version);
-      if (requested.raw) {
-        return resolveProviderSelectedFile(context, parsed, (version) => buildRequest(version).url);
-      }
-      return { path: requested.url.href, namespace: "cdn-imports" };
-    }
-    return {
-      path: buildCdnPackageUrl("esm", `${parsed.name}@${parsed.version}${subpath}`),
-      namespace: "cdn-imports",
-    };
-  },
+  // A build accepts conditions, so it can match a browser build with custom conditions. It is
+  // made for browsers: for Node, some builds export nothing (vue@3.5.13), and a package whose
+  // entry is JSON has no build at all.
+  selectAutoMode: (_request, esbuildOptions) =>
+    esbuildOptions.platform === "node" ? "published" : "cdn-build",
+  // A build is an ES module, so require() of it gives a namespace with the CommonJS value under
+  // `default`. esm.sh serves a stylesheet or other asset as it is.
+  buildsImport: ({ kind }) => !isCommonJsImport(kind),
+  buildPackageUrl: buildEsmShPackageUrl,
+  toPublishedFileUrl: toEsmShPublishedFileUrl,
 
   isBuiltModuleUrl: (url) => !url.searchParams.has("raw"),
   readBuiltPackageUrl: readEsmShBuiltPackageUrl,

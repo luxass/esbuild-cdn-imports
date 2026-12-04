@@ -8,7 +8,14 @@ describePackageExports(
   {
     base: "https://esm.sh",
     options: { cdn: "esm" },
-    providerBuilds: { kinds: "all", suffix: "", pinsExactVersion: false },
+    publishedFileQuery: "?raw=true",
+    providerBuilds: {
+      // Every esm.sh build URL names a target: es2022 for the import cases, which build for
+      // the browser. The require cases load published files, which esm.sh serves with ?raw.
+      suffix: "",
+      pinsExactVersion: false,
+      browserPlatformQuery: "?target=es2022",
+    },
   },
   serve,
 );

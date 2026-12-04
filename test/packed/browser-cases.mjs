@@ -91,8 +91,6 @@ export const browserCases = [
     requiredRequests: [
       /^https:\/\/esm\.sh\/zod@3\.24\.2\?(?=[^#]*\btarget=es2022\b)(?=[^#]*\bconditions=browser\b)/u,
     ],
-    pluginOptions: {
-      cdnOptions: { cdn: "esm", esbuild: { target: "es2022", conditions: ["browser"] } },
-    },
+    pluginOptions: { build: { target: "es2022", conditions: ["browser"] } },
   },
 ];

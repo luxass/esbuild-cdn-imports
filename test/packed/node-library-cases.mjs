@@ -1,4 +1,5 @@
-const rawProviders = ["jsdelivr-raw", "unpkg-raw"];
+// The provider keys that request published files. Each library below runs on all of them.
+const publishedProviders = ["jsdelivr-raw", "unpkg-raw", "esm-published"];
 
 // esbuild cannot turn require("util") into an import in ESM output, so an ESM bundle of a
 // CommonJS graph that loads Node builtins needs a require function of its own.
@@ -13,9 +14,46 @@ function escapePattern(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-/** Matches one published file on either provider, such as `semver@7.6.3/index.js`. */
+/** Matches one published file on any provider, such as `semver@7.6.3/index.js`. */
 function publishedFile(path) {
   return new RegExp(`/${escapePattern(path)}$`, "u");
+}
+
+// A request to esm.sh that is neither a published file nor a package.json, so a build. A
+// relative import that lost the `?raw` mark shows as one.
+const esmShBuildRequest = /^https:\/\/esm\.sh\/(?!.*(?:[?&]raw=true|\/package\.json)$)/u;
+const requestOffEsmSh = /^https:\/\/(?!esm\.sh\/)/u;
+
+/** Replaces the `$` that ends a file pattern at the path, so that the pattern accepts a query. */
+function withFileQuery(pattern, query) {
+  if (!pattern.source.endsWith("$") || pattern.source.endsWith("\\$")) return pattern;
+  return new RegExp(`${pattern.source.slice(0, -1)}${query}$`, pattern.flags);
+}
+
+/**
+ * Adapts the file patterns of a case to its provider. esm.sh serves a published file with the
+ * mark `?raw=true`: a file that must be present has it, and a file that must be absent or
+ * single is matched with any query, so that a copy without the mark counts too.
+ */
+function publishedProviderCase(fixture) {
+  if (fixture.provider !== "esm-published") return fixture;
+  const marked = (patterns) => patterns?.map((pattern) => withFileQuery(pattern, "\\?raw=true"));
+  const anyQuery = (patterns) =>
+    patterns?.map((pattern) => withFileQuery(pattern, "(?:\\?[^/]*)?"));
+  const adapted = {
+    ...fixture,
+    inputs: marked(fixture.inputs),
+    requiredRequests: marked(fixture.requiredRequests),
+    excludedInputs: anyQuery(fixture.excludedInputs),
+    uniqueInputs: anyQuery(fixture.uniqueInputs),
+    forbiddenRequests: [
+      ...(anyQuery(fixture.forbiddenRequests) ?? []),
+      esmShBuildRequest,
+      requestOffEsmSh,
+    ],
+  };
+  // build-case.mjs treats a present key as set, also when its value is undefined.
+  return Object.fromEntries(Object.entries(adapted).filter(([, value]) => value !== undefined));
 }
 
 /** Matches one file of a package at any version; in `uniqueInputs` it proves a single copy. */
@@ -24,7 +62,7 @@ function fileOfAnyVersion(name, path) {
 }
 
 /**
- * Expands one library into a case per raw provider and output format.
+ * Expands one library into a case per published-files provider and output format.
  * `require` and `import` hold the statements that load the library; `probe` runs in both.
  * `cjs` and `esm` add or replace fields of the cases for that format.
  */
@@ -50,14 +88,16 @@ function libraryCases({
       ...esm,
     });
   }
-  return rawProviders.flatMap((provider) =>
-    formats.map((formatCase) => ({
-      id: `node-library-${name}-${provider}-${formatCase.format}`,
-      provider,
-      platform: "node",
-      ...shared,
-      ...formatCase,
-    })),
+  return publishedProviders.flatMap((provider) =>
+    formats.map((formatCase) =>
+      publishedProviderCase({
+        id: `node-library-${name}-${provider}-${formatCase.format}`,
+        provider,
+        platform: "node",
+        ...shared,
+        ...formatCase,
+      }),
+    ),
   );
 }
 
@@ -1346,18 +1386,61 @@ globalThis.smokeResult = graphqlSync({ schema, source: "{ answer }", rootValue: 
   },
 ];
 
-/** Covers popular Node libraries on raw providers, grouped by how each package is published. */
+// On esm.sh, the build of vue@3.5.13 for Node exports no names (see mode-cases.mjs). The
+// published files work: for Node, `import` reaches index.mjs, which re-exports the CommonJS
+// build, and `require` reaches that build through index.js.
+const vueCases = [
+  {
+    name: "vue-named-import",
+    formats: ["esm"],
+    source: `import { ref } from "vue";
+const count = ref(1);
+count.value += 2;
+globalThis.smokeResult = count.value;`,
+    expected: 3,
+  },
+  {
+    name: "vue-namespace-import",
+    formats: ["esm"],
+    source: `import * as Vue from "vue";
+globalThis.smokeResult = [
+  typeof Vue.ref,
+  typeof Vue.computed,
+  typeof Vue.createSSRApp,
+  Object.keys(Vue).filter((name) => name !== "default").length > 50,
+];`,
+    expected: ["function", "function", "function", true],
+  },
+  {
+    name: "vue-require",
+    formats: ["cjs"],
+    source: `const { ref, computed } = require("vue");
+const count = ref(1);
+const double = computed(() => count.value * 2);
+count.value = 4;
+globalThis.smokeResult = double.value;`,
+    expected: 8,
+  },
+].map((vueCase) => ({
+  ...vueCase,
+  versions: { vue: "3.5.13" },
+  inputs: [publishedFile("vue@3.5.13/dist/vue.cjs.prod.js")],
+}));
+
+/** Covers popular Node libraries on published files, grouped by how each package is published. */
 export const nodeLibraryCases = [
   ...libraries.flatMap((library) => libraryCases(library)),
-  ...importAndRequireCases.flatMap(({ name, formats, ...shared }) =>
-    rawProviders.flatMap((provider) =>
-      formats.map((format) => ({
-        id: `node-library-${name}-${provider}-${format}`,
-        provider,
-        platform: "node",
-        format,
-        ...shared,
-      })),
+  ...[...importAndRequireCases, ...vueCases].flatMap(({ name, formats, ...shared }) =>
+    publishedProviders.flatMap((provider) =>
+      formats.map((format) =>
+        publishedProviderCase({
+          id: `node-library-${name}-${provider}-${format}`,
+          provider,
+          platform: "node",
+          format,
+          ...shared,
+        }),
+      ),
     ),
   ),
   ...libraryCases(rxjsLibrary),

@@ -78,7 +78,6 @@ const nanoidVersions = { nanoid: "3.3.8" };
 const nanoidNonSecureEsmEntry = /\/nanoid@3\.3\.8\/non-secure\/index\.js$/u;
 const nanoidNonSecureCjsEntry = /\/nanoid@3\.3\.8\/non-secure\/index\.cjs$/u;
 // The metafile may name the requested subpath, not the file UNPKG redirects to.
-const nanoidNonSecureUnpkgRequest = /\/nanoid@3\.3\.8\/non-secure(?:\/index\.js)?$/u;
 const nanoidNonSecureResult = [12, true, "xxxx"];
 const nanoidNonSecureProbe = `const id = nanoid.nanoid(12);
 const result = [id.length, /^[A-Za-z0-9_-]+$/.test(id), nanoid.customAlphabet("x", 4)()];`;
@@ -445,48 +444,6 @@ ${lodashGetProbe}`,
     format: "esm",
     source: `import * as nanoid from "https://cdn.jsdelivr.net/npm/nanoid@3.3.8/non-secure/index.js";
 ${nanoidPrivateProbe}`,
-    versions: nanoidVersions,
-    expected: "xxxx",
-    inputs: [nanoidNonSecureEsmEntry],
-  },
-
-  // Provider-selected UNPKG serves the ESM entry even for require and allows the private file.
-  {
-    id: "unpkg-provider-nanoid-non-secure-esm",
-    provider: "unpkg-provider",
-    platform: "node",
-    format: "esm",
-    source: nanoidNonSecureEsmSource,
-    versions: nanoidVersions,
-    expected: nanoidNonSecureResult,
-    inputs: [nanoidNonSecureUnpkgRequest],
-  },
-  {
-    id: "unpkg-provider-nanoid-non-secure-cjs",
-    provider: "unpkg-provider",
-    platform: "node",
-    format: "cjs",
-    source: nanoidNonSecureCjsSource,
-    versions: nanoidVersions,
-    expected: { result: nanoidNonSecureResult, usesEsmEntry: true },
-    inputs: [nanoidNonSecureUnpkgRequest],
-  },
-  {
-    id: "unpkg-provider-nanoid-private-esm",
-    provider: "unpkg-provider",
-    platform: "node",
-    format: "esm",
-    source: nanoidPrivateEsmSource,
-    versions: nanoidVersions,
-    expected: "xxxx",
-    inputs: [nanoidNonSecureEsmEntry],
-  },
-  {
-    id: "unpkg-provider-nanoid-private-cjs",
-    provider: "unpkg-provider",
-    platform: "node",
-    format: "cjs",
-    source: nanoidPrivateCjsSource,
     versions: nanoidVersions,
     expected: "xxxx",
     inputs: [nanoidNonSecureEsmEntry],

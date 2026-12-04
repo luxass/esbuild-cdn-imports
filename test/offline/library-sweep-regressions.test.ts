@@ -193,20 +193,20 @@ describe("a versions pin that an importer's own range excludes", () => {
       provider: "jsdelivr",
       lib: `${npm}/lib@1.0.0/+esm`,
       emitted: "/npm/styles@4.3.0/+esm",
-      base: npm,
+      requested: `${npm}/styles@4.3.0/+esm`,
     },
     {
       provider: "esm",
-      lib: `${esm}/lib@1.0.0`,
+      lib: `${esm}/lib@1.0.0?target=es2022`,
       emitted: "/styles@^4.0.0?target=es2022",
-      base: esm,
+      requested: new URL(`${esm}/styles@^4.0.0?target=es2022`).href,
     },
   ] as const)(
-    "leaves $emitted in a $provider build as written and warns",
-    async ({ provider, lib, emitted }) => {
+    "keeps the version of $emitted in a $provider build and warns",
+    async ({ provider, lib, emitted, requested }) => {
       serve([
         cdnBody(lib, `export { actual } from "${emitted}";`),
-        cdnBody(new URL(emitted, lib).href, "export const actual = 42;"),
+        cdnBody(requested, "export const actual = 42;"),
       ]);
       const result = await buildCdnCaseWithWarnings('export { actual } from "lib";', {
         cdn: provider,

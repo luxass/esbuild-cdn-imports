@@ -1,4 +1,6 @@
-const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
+// 500 is here because esm.sh answers "Storage error, please try again" for a build file that it
+// serves a second later. A real build failure also answers 500, and then costs two more requests.
+const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504]);
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 150;
 

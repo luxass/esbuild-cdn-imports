@@ -39,14 +39,14 @@ describe("jsdelivr: zod", () => {
     );
   });
 
-  describe("without jsdelivr esm flag", () => {
+  describe("with published files", () => {
     it("resolve zod", async () => {
       const { result } = await buildWithCDN(
         "test/fixtures/zod",
         {
           cdn: "jsdelivr",
           fileName: "zod.ts",
-          useJsdelivrEsm: false,
+          mode: "published",
           versions: {
             zod: "3.24.2",
           },

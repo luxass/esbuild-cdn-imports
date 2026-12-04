@@ -1,9 +1,8 @@
-import type { SupportedCDNS } from "cdn-resolve";
-
 import { fetchFromCdn } from "./cdn-fetch";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnPackageManifest } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
+import type { CdnName } from "./plugin-options";
 
 /** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
 export interface PackageManifestStore {
@@ -16,7 +15,7 @@ export interface PackageManifestStore {
 }
 
 /** Creates an empty `package.json` cache; concurrent imports of one package share a request. */
-export function createPackageManifestStore(cdn: SupportedCDNS): PackageManifestStore {
+export function createPackageManifestStore(cdn: CdnName): PackageManifestStore {
   const manifestRequests = new Map<string, Promise<CdnPackageManifest>>();
 
   async function fetchPackageJson(packageName: string, version: string) {

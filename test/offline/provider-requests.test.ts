@@ -1,14 +1,12 @@
 import { expect, it } from "vitest";
 
-import type { CdnRequestOptions } from "../../src/index";
-import { CDNImports } from "../../src/index";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 const serve = useCdnHttp();
 const moduleSource = 'export { actual } from "pkg/feature";';
 
-it("uses esm.sh opt-in query parameters on the npm subpath without rewriting emitted URLs", async () => {
+it("uses esm.sh build settings as query parameters on the npm subpath without rewriting emitted URLs", async () => {
   serve([
     cdnBody(
       "https://esm.sh/pkg@1.2.3/feature?deps=dep%402&alias=dep%3Aother&bundle=false&dev=true&target=es2022&conditions=browser%2Ccustom&external=react",
@@ -20,23 +18,35 @@ it("uses esm.sh opt-in query parameters on the npm subpath without rewriting emi
     ),
   ]);
   const result = await buildCdnCase(moduleSource, {
+    cdn: "esm",
     versions: { pkg: "1.2.3" },
-    cdnOptions: {
-      cdn: "esm",
+    build: {
       deps: ["dep@2"],
       alias: { dep: "other" },
       bundle: "no-bundle",
       dev: true,
       external: ["react"],
-      esbuild: { target: "es2022", conditions: ["browser", "custom"] },
+      target: "es2022",
+      conditions: ["browser", "custom"],
     },
   });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
+it('requests a standalone esm.sh build for bundle: "bundle"', async () => {
+  serve([
+    cdnBody(
+      "https://esm.sh/pkg@latest/feature?standalone=true&target=es2022",
+      "export const actual = 42;",
+    ),
+  ]);
+  const result = await buildCdnCase(moduleSource, { build: { bundle: "bundle" } });
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+});
+
 it("puts esm.sh external-all in the URL path", async () => {
-  serve([cdnBody("https://esm.sh/*pkg@latest/feature", "export const actual = 42;")]);
-  const result = await buildCdnCase(moduleSource, { cdnOptions: { cdn: "esm", external: true } });
+  serve([cdnBody("https://esm.sh/*pkg@latest/feature?target=es2022", "export const actual = 42;")]);
+  const result = await buildCdnCase(moduleSource, { cdn: "esm", build: { external: true } });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
@@ -50,45 +60,71 @@ it("uses the transformed UNPKG host and its canonical query", async () => {
     ),
   ]);
   const result = await buildCdnCase(moduleSource, {
-    cdnOptions: {
-      cdn: "unpkg",
+    cdn: "unpkg",
+    mode: "cdn-build",
+    build: {
       conditions: ["custom"],
-      esm: { target: "node", dev: true, deps: ["dep@2"], external: ["react"] },
+      target: "node",
+      dev: true,
+      deps: ["dep@2"],
+      external: ["react"],
     },
   });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it("keeps UNPKG raw unless an ESM transform was requested", async () => {
+// Replaces the test of the removed provider-selected mode, in which UNPKG chose the file for
+// `?conditions=custom`. The plugin now selects the file from `exports` with esbuild's conditions.
+it("selects the published UNPKG file with esbuild's conditions and sends no query", async () => {
   serve([
-    cdnManifest("https://unpkg.com/pkg@latest/package.json", { name: "pkg" }),
-    cdnBody("https://unpkg.com/pkg@latest/feature?conditions=custom", "export const actual = 42;"),
+    cdnManifest("https://unpkg.com/pkg@latest/package.json", {
+      name: "pkg",
+      version: "1.2.3",
+      exports: { "./feature": { custom: "./custom.js", default: "./default.js" } },
+    }),
+    cdnBody("https://unpkg.com/pkg@1.2.3/custom.js", "export const actual = 42;"),
   ]);
+  const result = await buildCdnCase(
+    moduleSource,
+    { cdn: "unpkg", mode: "published" },
+    { conditions: ["custom"] },
+  );
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+});
+
+it("ignores build settings for published UNPKG files", async () => {
+  serve([
+    cdnManifest("https://unpkg.com/pkg@latest/package.json", { name: "pkg", version: "1.2.3" }),
+    cdnBody("https://unpkg.com/pkg@1.2.3/feature.js", "export const actual = 42;"),
+  ]);
+  // UNPKG's auto mode is published files, so `build` only applies where a package asks for a build.
   const result = await buildCdnCase(moduleSource, {
-    cdnOptions: { cdn: "unpkg", conditions: ["custom"] },
+    cdn: "unpkg",
+    build: { target: "node", conditions: ["custom"], dev: true },
   });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
-it("supports esm.sh raw requests without giving metadata a transform query", async () => {
+// Replaces the test of `cdnOptions: { cdn: "esm", raw: true }`, in which esm.sh chose the file.
+it("requests published esm.sh files with ?raw and the manifest without it", async () => {
   serve([
-    cdnManifest("https://esm.sh/pkg@latest/package.json", { name: "pkg" }),
-    cdnBody("https://esm.sh/pkg@latest/feature?raw=true", "export const actual = 42;"),
+    cdnManifest("https://esm.sh/pkg@latest/package.json", { name: "pkg", version: "1.2.3" }),
+    cdnBody("https://esm.sh/pkg@1.2.3/feature.js?raw=true", "export const actual = 42;"),
   ]);
-  const result = await buildCdnCase(moduleSource, { cdnOptions: { cdn: "esm", raw: true } });
+  const result = await buildCdnCase(moduleSource, { cdn: "esm", mode: "published" });
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
 
 it("keeps plugin exclusions and esbuild externals separate from CDN external settings", async () => {
   serve([
     cdnBody(
-      "https://esm.sh/pkg@latest/feature?external=react",
+      "https://esm.sh/pkg@latest/feature?target=es2022&external=react",
       'export { useState } from "react";',
     ),
   ]);
   const result = await buildCdnCase(
     'export * from "pkg/feature"; export * from "local/feature";',
-    { exclude: ["local"], cdnOptions: { cdn: "esm", external: ["react"] } },
+    { exclude: ["local"], cdn: "esm", build: { external: ["react"] } },
     { format: "esm", external: ["react", "local"] },
   );
   expect(Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports)).toEqual(
@@ -96,21 +132,5 @@ it("keeps plugin exclusions and esbuild externals separate from CDN external set
       { path: "react", kind: "import-statement", external: true },
       { path: "local/feature", kind: "import-statement", external: true },
     ],
-  );
-});
-
-it("rejects mismatched CDN options before a build starts", () => {
-  expect(() => CDNImports({ cdn: "jsdelivr", cdnOptions: { cdn: "esm", external: true } })).toThrow(
-    "do not match jsdelivr",
-  );
-});
-
-it("rejects raw mode mixed with transform parameters from JavaScript callers", async () => {
-  const invalid = {
-    cdn: "unpkg",
-    esm: { raw: true, target: "node" },
-  } as unknown as CdnRequestOptions;
-  await expect(buildCdnCase(moduleSource, { cdnOptions: invalid })).rejects.toThrow(
-    "raw mode cannot be combined with target",
   );
 });

@@ -5,7 +5,7 @@ testProviderGraphs([
   {
     label: "esm.unpkg.com",
     base: "https://esm.unpkg.com",
-    options: { cdnOptions: { cdn: "unpkg", esm: { target: "es2022" } } },
+    options: { cdn: "unpkg", mode: "cdn-build", build: { target: "es2022" } },
     buildStyle: "unpkg-esm",
   },
 ]);

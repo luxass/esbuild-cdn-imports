@@ -1,30 +1,124 @@
-import type { SupportedCDNS } from "cdn-resolve";
 import type { Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
-import type { CdnRequestOptions } from "./cdn-request-options";
+import { validateCdnImportsOptions } from "./plugin-options-validation";
+
+/** The CDN that serves a package: `esm` is esm.sh, `jsdelivr` is cdn.jsdelivr.net, `unpkg` is unpkg.com. */
+export type CdnName = "esm" | "jsdelivr" | "unpkg";
+
+/**
+ * How a package is requested. `cdn-build` asks the CDN to bundle the package into an ES module.
+ * `published` reads the files that the author published to npm. `auto` lets the CDN's rules
+ * choose, and never selects a build for a Node build. A `require()` gets published files in
+ * every mode, because a build is an ES module.
+ */
+export type PackageMode = "auto" | "cdn-build" | "published";
+
+/** Settings for a CDN build. Ignored for published files, and not allowed on jsDelivr. */
+export interface CdnBuildOptions {
+  /**
+   * The JavaScript target of the build, such as `"es2020"` or `"node"`. esm.sh accepts `es2015`
+   * to `es2024`, `esnext`, `node`, `deno`, and `denonext`. UNPKG accepts `es2015` to `es2024`,
+   * `esnext`, and `node`. Any other value is an error.
+   * @default "node" when esbuild's `platform` is `"node"`; otherwise `"es2022"` on esm.sh, and UNPKG's own default.
+   * In `auto` mode a Node build uses published files, so `"node"` applies with `mode: "cdn-build"`.
+   */
+  target?: string;
+
+  /**
+   * Export conditions for the build, such as `["worker"]`.
+   * @default esbuild's `conditions` option, when it is set and not empty.
+   */
+  conditions?: string[];
+
+  /**
+   * Builds dependencies against these versions, such as `["react@19.1.0"]`.
+   */
+  deps?: string[];
+
+  /**
+   * Replaces one dependency with another in the build, such as `{ react: "preact/compat" }`.
+   */
+  alias?: Record<string, string>;
+
+  /**
+   * Requests a development build, such as React's build with warnings.
+   * @default false
+   */
+  dev?: boolean;
+
+  /**
+   * Leaves these dependencies as bare imports in the build, such as `["react"]`. `true` means all.
+   * List them in esbuild's `external` option too, or the plugin resolves them again.
+   */
+  external?: true | string[];
+
+  /**
+   * esm.sh only: `"bundle"` inlines dependencies, `"no-bundle"` keeps every file separate.
+   * @default unset: esm.sh inlines only the files that the package does not export.
+   */
+  bundle?: "bundle" | "no-bundle";
+}
+
+/** How one package is requested; each field overrides the global option of the same name. */
+export interface PackageSettings {
+  /**
+   * The CDN for this package.
+   * @default the global `cdn` option
+   */
+  cdn?: CdnName;
+
+  /**
+   * The mode for this package.
+   * @default the global `mode` option
+   */
+  mode?: PackageMode;
+
+  /**
+   * Build settings for this package. They are merged key by key over the global `build` option.
+   */
+  build?: CdnBuildOptions;
+}
 
 export interface Options {
   /**
    * The CDN to use for resolving imports.
    * @default "esm"
    */
-  cdn?: SupportedCDNS;
+  cdn?: CdnName;
 
   /**
-   * Optional provider-side settings for npm requests. Does not change explicit URL imports.
-   * When omitted, the plugin resolves package entries as usual.
+   * How packages are requested. `"auto"` uses a CDN build where the CDN can make one that
+   * matches the esbuild build, and published files otherwise: for a Node build, and on UNPKG.
+   * A `require()` gets published files in every mode. Example: `mode: "published"`.
+   * @default "auto"
    */
-  cdnOptions?: CdnRequestOptions;
+  mode?: PackageMode;
+
+  /**
+   * Settings for CDN builds, such as `{ target: "es2020", deps: ["react@19.1.0"] }`.
+   * jsDelivr builds accept no settings, so this option is an error with `cdn: "jsdelivr"`.
+   */
+  build?: CdnBuildOptions;
+
+  /**
+   * Versions to use for certain packages: an exact version, a range, or a tag.
+   * Example: `{ react: "19.1.0" }`. A package without an entry uses `latest`.
+   */
+  versions?: Record<string, string>;
+
+  /**
+   * Settings for single packages. A key is a package name or a pattern with `*`, such as
+   * `@scope/*`. An exact name wins over a pattern, and the longest pattern wins over a shorter one.
+   * Example: `{ "react-dom": { mode: "published" } }`.
+   */
+  packages?: Record<string, PackageSettings>;
 
   /**
    * Exclude certain packages from being resolved by the CDN.
+   * esbuild resolves them, for example from the local `node_modules`.
+   * @default []
    */
   exclude?: string[];
-
-  /**
-   * Versions to use for certain packages.
-   */
-  versions?: Record<string, string>;
 
   /**
    * The loader to use for files, that doesn't have a known file extension.
@@ -45,37 +139,35 @@ export interface Options {
   ) => ReturnType<Parameters<PluginBuild["onResolve"]>[1]>;
 
   /**
-   * Use jsdelivr ESM for resolving imports.
-   * @default true
-   */
-  useJsdelivrEsm?: boolean;
-
-  /**
    * Enable debug logging
    * @default false
    */
   debug?: boolean;
 }
 
-/** Plugin options after defaults are applied; `cdn` matches `cdnOptions.cdn` when both exist. */
+/** Plugin options after validation, with defaults applied; `packages` is still unmerged. */
 export type ResolvedCdnImportsOptions = ReturnType<typeof resolveCdnImportsOptions>;
 
-/** Applies option defaults and throws when `cdnOptions` names a different CDN than `cdn`. */
+/** Applies option defaults; throws when an option is invalid or was removed in version 3. */
 export function resolveCdnImportsOptions(options?: Options) {
-  const cdn = options?.cdn ?? options?.cdnOptions?.cdn ?? "esm";
-  if (options?.cdnOptions && options.cdnOptions.cdn !== cdn) {
-    throw new Error(`CDN request options for ${options.cdnOptions.cdn} do not match ${cdn}`);
-  }
+  validateCdnImportsOptions(options);
+  const cdn: CdnName = options?.cdn ?? "esm";
+  const mode: PackageMode = options?.mode ?? "auto";
+  const build: CdnBuildOptions = options?.build ?? {};
   return {
     cdn,
-    cdnOptions: options?.cdnOptions,
-    exclude: options?.exclude || [],
+    mode,
+    build,
     // No prototype, so that a package named "constructor" does not read Object.prototype.
     versions: Object.assign(Object.create(null) as Record<string, string>, options?.versions),
+    packages: Object.assign(
+      Object.create(null) as Record<string, PackageSettings>,
+      options?.packages,
+    ),
+    exclude: options?.exclude || [],
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,
     relativeImportsHandler: options?.relativeImportsHandler,
-    useJsdelivrEsm: options?.useJsdelivrEsm == null ? true : options.useJsdelivrEsm,
     debug: options?.debug || false,
   };
 }

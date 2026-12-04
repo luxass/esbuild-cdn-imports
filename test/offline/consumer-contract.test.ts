@@ -11,7 +11,7 @@ it("resolves an excluded package from an installed fixture without a CDN request
   const source = 'import { z } from "zod"; export const actual = z.number().safeParse(42).success;';
   const result = await buildCdnCase(
     source,
-    { exclude: ["zod"], cdnOptions: { cdn: "esm", external: true } },
+    { exclude: ["zod"], cdn: "esm", build: { external: true } },
     {
       stdin: {
         contents: source,
@@ -31,7 +31,9 @@ it("does not add the configured provider's query options to an explicit URL", as
   const url = "https://cdn.jsdelivr.net/npm/fixture@1.2.3/+esm";
   serve([cdnBody(url, "export const actual = 42;")]);
   const result = await buildCdnCase(`export { actual } from ${JSON.stringify(url)};`, {
-    cdnOptions: { cdn: "unpkg", esm: { target: "node" } },
+    cdn: "unpkg",
+    mode: "cdn-build",
+    build: { target: "node" },
   });
   expect(Object.keys(result.metafile?.inputs ?? {})).toContain(`cdn-imports:${url}`);
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);

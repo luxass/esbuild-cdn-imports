@@ -9,10 +9,11 @@ import { CDNImports } from "../src";
 
 interface TestSetupOptions {
   cdn: CDNImportsOptions["cdn"];
-  cdnOptions?: CDNImportsOptions["cdnOptions"];
+  mode?: CDNImportsOptions["mode"];
+  build?: CDNImportsOptions["build"];
+  packages?: CDNImportsOptions["packages"];
   versions?: CDNImportsOptions["versions"];
   exclude?: CDNImportsOptions["exclude"];
-  useJsdelivrEsm?: CDNImportsOptions["useJsdelivrEsm"];
   defaultLoader?: CDNImportsOptions["defaultLoader"];
   relativeImportsHandler?: CDNImportsOptions["relativeImportsHandler"];
   testdirOptions?: TestdirFromOptions & TestdirOptions;
@@ -38,11 +39,12 @@ export async function buildWithCDN(
     plugins: [
       CDNImports({
         cdn: options.cdn,
-        cdnOptions: options.cdnOptions,
+        mode: options.mode,
+        build: options.build,
+        packages: options.packages,
         versions: options.versions,
         exclude: options.exclude,
         defaultLoader: options.defaultLoader,
-        useJsdelivrEsm: options.useJsdelivrEsm,
         relativeImportsHandler: options.relativeImportsHandler,
         debug: true,
       }),

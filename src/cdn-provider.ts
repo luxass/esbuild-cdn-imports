@@ -1,41 +1,58 @@
-import type { parsePackage, SupportedCDNS } from "cdn-resolve";
-import type { OnResolveArgs, OnResolveResult } from "esbuild";
+import type { BuildOptions, OnResolveArgs } from "esbuild";
 
-import type { CdnImportsContext } from "./cdn-imports-context";
+import type { CdnBuildOptions, CdnName } from "./plugin-options";
 
-/** The package that a URL in a provider's build names, such as `/npm/react@19.0.0/+esm`. */
-export interface ProviderPackageUrl {
+/** One import of an npm package, before its version is chosen; a plan is made for each. */
+export interface PackageRequest {
+  name: string;
+  /** The path after the package name, with its leading slash; empty for the package itself. */
+  subpath: string;
+  kind: OnResolveArgs["kind"];
+}
+
+/** The two ways to request a package; the `auto` mode always resolves to one of them. */
+export type ResolvedPackageMode = "cdn-build" | "published";
+
+/** The package that a URL in a provider's build names, such as `/npm/react@19.0.0/jsx-runtime/+esm`. */
+export interface BuiltPackageUrl {
   name: string;
   /** The version, tag, or range in the URL, decoded. */
   requested: string;
-  /** Returns the same URL for another version of the package. */
-  withVersion: (version: string) => URL;
+  /** The path after the version, with its leading slash and without the provider's build suffix. */
+  subpath: string;
 }
 
-/** What the plugin must know about one CDN: when it builds a package, and how to read its URLs. */
+/** What the plugin must know about one CDN: when it builds a package, and how to write and read its URLs. */
 export interface CdnProvider {
   /** The `cdn` option value that selects this provider. */
-  readonly name: SupportedCDNS;
+  readonly name: CdnName;
+  /** The CDN's name as build warnings write it, such as `jsDelivr`. */
+  readonly label: string;
   /** Host names whose URLs this provider serves. */
   readonly hosts: readonly string[];
-  /** Whether its builds name dependencies by exact version, so that a tag or range pin is resolved first. */
+  /** Whether its builds name dependencies by exact version, so that a tag or range is resolved before a build is requested. */
   readonly buildsNameExactVersions: boolean;
-  /** Resolves a bare import that the provider builds or selects itself; `undefined` leaves it to published-file resolution. */
-  resolveProviderPackage: (
-    context: CdnImportsContext,
-    parsed: ReturnType<typeof parsePackage>,
-    kind: OnResolveArgs["kind"],
-  ) => Promise<OnResolveResult | undefined>;
-  /** Reports whether a response URL is the provider's own build, whose imports are final URLs to use as written. */
+  /** The `build.target` values that the CDN accepts, in lower case; absent when its builds take no target. */
+  readonly buildTargets?: readonly string[];
+  /** Chooses the mode for `mode: "auto"` and an import that the CDN can build: a build only where it matches the esbuild build, so never for a Node build. */
+  selectAutoMode: (
+    request: PackageRequest,
+    esbuildOptions: Pick<BuildOptions, "platform" | "conditions">,
+  ) => ResolvedPackageMode;
+  /** Reports whether the CDN has a build for this import; every mode uses published files when it has none. Never true for a `require()`: a build is an ES module, whose namespace is not the CommonJS value. */
+  buildsImport: (request: PackageRequest) => boolean;
+  /** Writes the URL of the CDN's build for `name@version/subpath`; that URL is the module ID. Throws when the specifier is no valid URL path. */
+  buildPackageUrl: (specifier: string, build: CdnBuildOptions) => URL;
+  /** Marks a file URL so that the CDN serves the published file and not a build of it; absent when file URLs need no mark. */
+  toPublishedFileUrl?: (url: URL) => URL;
+  /** Reports whether a response URL is the provider's own build, whose imports name packages and build files by URL. */
   isBuiltModuleUrl: (url: URL) => boolean;
-  /** Reads the package that a URL in a build names; a build output path or a published file names none. */
-  readBuiltPackageUrl: (url: URL) => ProviderPackageUrl | undefined;
-  /** Returns how the plugin itself would request the package that an import in a build names, so that both are one module. */
-  canonicalizeBuiltPackageUrl?: (
-    context: CdnImportsContext,
-    url: URL,
-    specifier: string,
-  ) => URL | { externalSpecifier: string };
+  /**
+   * Reads the package that a URL in a build names, so that the plugin can request it by that
+   * package's own plan. `specifier` is the import as the build wrote it. A build output path, a
+   * published file, and a runtime substitute for a Node builtin name none and are used as written.
+   */
+  readBuiltPackageUrl: (url: URL, specifier: string) => BuiltPackageUrl | undefined;
   /** Returns a build warning when the response is a stub that the provider served, with HTTP 200, for a build it could not make. */
   readBuildFailureWarning?: (responseUrl: URL, contents: Uint8Array) => string | undefined;
   /** Returns the URL that relative imports of a response resolve against, when it is not the response URL. */

@@ -10,11 +10,11 @@ export async function assertVueFixture(
   cdn: NonNullable<Options["cdn"]>,
   providerPrefix: string,
   platform: "browser" | "node",
-  useJsdelivrEsm?: boolean,
+  mode?: Options["mode"],
 ) {
   const { result } = await buildWithCDN("test/fixtures/vue", {
     cdn,
-    useJsdelivrEsm,
+    mode,
     fileName: "vue.ts",
     versions: { vue: "3.5.13" },
     esbuildOptions: { format: "iife", globalName: "fixture", platform, metafile: true },

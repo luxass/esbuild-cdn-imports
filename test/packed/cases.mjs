@@ -4,17 +4,20 @@ import { browserCases } from "./browser-cases.mjs";
 import { browserLibraryCases } from "./browser-library-cases.mjs";
 import { exportCases } from "./export-cases.mjs";
 import { identityCases } from "./identity-cases.mjs";
+import { modeCases } from "./mode-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
 import { unpkgEsmCases } from "./unpkg-esm-cases.mjs";
 
 export const providers = {
   esm: { cdn: "esm" },
-  "jsdelivr-esm": { cdn: "jsdelivr", useJsdelivrEsm: true },
-  "jsdelivr-raw": { cdn: "jsdelivr", useJsdelivrEsm: false },
+  "esm-build": { cdn: "esm", mode: "cdn-build" },
+  "esm-published": { cdn: "esm", mode: "published" },
+  "jsdelivr-auto": { cdn: "jsdelivr" },
+  "jsdelivr-esm": { cdn: "jsdelivr", mode: "cdn-build" },
+  "jsdelivr-raw": { cdn: "jsdelivr", mode: "published" },
   "unpkg-raw": { cdn: "unpkg" },
-  "unpkg-provider": { cdnOptions: { cdn: "unpkg" } },
-  "unpkg-esm": { cdnOptions: { cdn: "unpkg", esm: true } },
+  "unpkg-esm": { cdn: "unpkg", mode: "cdn-build" },
 };
 
 export const cases = [
@@ -27,4 +30,5 @@ export const cases = [
   ...agentsCases,
   ...identityCases,
   ...unpkgEsmCases,
+  ...modeCases,
 ];

@@ -3,12 +3,175 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { BuildOptions } from "esbuild";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it, afterEach, beforeEach } from "vitest";
 
-import { readAliasedSubpath } from "../../src/esbuild-alias";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
+import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "../../src/esbuild-alias";
+import {
+  buildCdnCase,
+  readBuildValue,
+  expectCdnModuleIds,
+  buildCdnCaseWithWarnings,
+  readCdnCaseValue,
+  readBuildErrors,
+  readBuildErrorTexts,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+
+// The request ledger is strict: each served route must be requested exactly once,
+// and a request for anything else fails the test.
+const serve = useCdnHttp();
+
+const answer = "export const actual = 42;";
+
+const alias = { react: "preact/compat" };
+
+describe("applyEsbuildAlias", () => {
+  it.each([
+    { importPath: "react", target: "preact/compat" },
+    { importPath: "react/jsx-runtime", target: "preact/compat/jsx-runtime" },
+    { importPath: "react-dom", target: undefined },
+    { importPath: "@scope/react", target: undefined },
+  ])("gives $target for $importPath", ({ importPath, target }) => {
+    expect(applyEsbuildAlias(alias, importPath)).toBe(target);
+  });
+
+  it("uses the longest key that matches", () => {
+    const aliases = { pkg: "other", "pkg/feature": "feature-package" };
+    expect(applyEsbuildAlias(aliases, "pkg/feature/file.js")).toBe("feature-package/file.js");
+    expect(applyEsbuildAlias(aliases, "pkg/else")).toBe("other/else");
+  });
+
+  it("gives nothing without the option", () => {
+    expect(applyEsbuildAlias(undefined, "react")).toBeUndefined();
+  });
+
+  it("tells a file path from a package", () => {
+    expect(isAliasedFilePath("./shims/react.js")).toBe(true);
+    expect(isAliasedFilePath("/projects/app/shims/react.js")).toBe(true);
+    expect(isAliasedFilePath("preact/compat")).toBe(false);
+    expect(isAliasedFilePath("@scope/pkg")).toBe(false);
+  });
+});
+
+describe("esbuild's alias option", () => {
+  const npm = "https://cdn.jsdelivr.net/npm";
+  const esm = "https://esm.sh";
+  const unpkg = "https://unpkg.com";
+  const versions = { preact: "10.26.9" };
+
+  it("replaces an import in a file of the user", async () => {
+    const compat = `${npm}/preact@10.26.9/compat/+esm`;
+    serve([cdnBody(compat, answer)]);
+    const result = await buildCdnCase(
+      'export { actual } from "react";',
+      { cdn: "jsdelivr", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [compat]);
+  });
+
+  it("replaces the start of a subpath import", async () => {
+    const runtime = `${npm}/preact@10.26.9/compat/jsx-runtime/+esm`;
+    serve([cdnBody(runtime, answer)]);
+    const result = await buildCdnCase(
+      'export { actual } from "react/jsx-runtime";',
+      { cdn: "jsdelivr", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [runtime]);
+  });
+
+  // esbuild applies the alias first, and matches `external` against the target.
+  it("leaves the target external when esbuild's external option lists it", async () => {
+    const result = await buildCdnCase(
+      'import "react";',
+      { cdn: "jsdelivr", versions },
+      { alias, external: ["preact"], format: "esm" },
+    );
+    expectCdnModuleIds(result, []);
+    expect(result.outputFiles?.[0]?.text).toContain('import "preact/compat"');
+  });
+
+  it("replaces a package that a jsDelivr build names by URL", async () => {
+    const library = `${npm}/library@1.0.0/+esm`;
+    const compat = `${npm}/preact@10.26.9/compat/+esm`;
+    serve([
+      cdnBody(library, 'export { actual } from "/npm/react@19.0.0/+esm";'),
+      cdnBody(compat, answer),
+    ]);
+    const result = await buildCdnCase(
+      'export { actual } from "library@1.0.0";',
+      { cdn: "jsdelivr", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, compat]);
+  });
+
+  it("replaces a package that an esm.sh build names by URL", async () => {
+    const library = `${esm}/library@1.0.0?target=es2022`;
+    const compat = `${esm}/preact@10.26.9/compat?target=es2022`;
+    serve([
+      cdnBody(library, 'export { actual } from "/react@>=18.0.0?target=es2022";'),
+      cdnBody(compat, answer),
+    ]);
+    const result = await buildCdnCase(
+      'export { actual } from "library@1.0.0";',
+      { cdn: "esm", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, compat]);
+  });
+
+  it("replaces a bare import in a published file, with the version of the project and not of the importer", async () => {
+    const entry = `${unpkg}/library@1.0.0/index.js`;
+    const compat = `${unpkg}/preact@10.26.9/compat/dist/compat.js`;
+    serve([
+      cdnManifest(`${unpkg}/library@1.0.0/package.json`, {
+        name: "library",
+        version: "1.0.0",
+        main: "index.js",
+        // The range of the importer is for React. The target of the alias is the project's choice.
+        peerDependencies: { react: "^19.0.0" },
+      }),
+      cdnBody(entry, 'export { actual } from "react";'),
+      cdnManifest(`${unpkg}/preact@10.26.9/package.json`, {
+        name: "preact",
+        version: "10.26.9",
+        exports: { "./compat": "./compat/dist/compat.js" },
+      }),
+      cdnBody(compat, answer),
+    ]);
+    const result = await buildCdnCase(
+      'export { actual } from "library@1.0.0";',
+      { cdn: "unpkg", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [entry, compat]);
+  });
+
+  it("gives the app and a library one module for the target", async () => {
+    const library = `${npm}/library@1.0.0/+esm`;
+    const compat = `${npm}/preact@10.26.9/compat/+esm`;
+    serve([
+      cdnBody(library, 'export { state as fromLibrary } from "/npm/react@19.0.0/+esm";'),
+      cdnBody(compat, "export const state = {};"),
+    ]);
+    const result = await buildCdnCase(
+      `import { state } from "preact/compat";
+       import { fromLibrary } from "library@1.0.0";
+       export const actual = state === fromLibrary;`,
+      { cdn: "jsdelivr", versions },
+      { alias },
+    );
+    expect(readBuildValue(result)).toBe(true);
+    expectCdnModuleIds(result, [library, compat]);
+  });
+});
 
 // esbuild's `alias` option and an import in a module from a CDN.
 //
@@ -20,12 +183,12 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // put it into the bundle: for the first alias through the file path, and for the second through
 // the `node_modules` directory of the working directory. The plugin now checks that part like
 // the subpath of a package request, so such an import is a build error.
-const serve = useCdnHttp();
 
 const advice =
   'An import of a package names that package, a version, and a file of it, and nothing else. To request a URL with a query, import the full URL, such as "https://esm.sh/react@19.1.0?dev". To send build settings to the CDN, use the "build" option.';
 
 let outside = "";
+
 let workingDirectory = "";
 
 beforeEach(() => {

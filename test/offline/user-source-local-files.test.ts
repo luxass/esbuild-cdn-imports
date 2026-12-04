@@ -112,7 +112,7 @@ it("reads a file through a file alias of esbuild, also for source from stdin wit
   // leaves such an import in a file of the user to esbuild. So a service that bundles code
   // from its users must not set `alias` to a file path. For an import in a module from a CDN,
   // and for an alias that names a package, the plugin checks the import itself: see
-  // `alias-target-path-escape.test.ts`.
+  // `esbuild-alias.test.ts`.
   mkdirSync(join(serviceRoot, "work", "shims"), { recursive: true });
   const source =
     'import text from "react/../../../service-secret.txt"; export const actual = text;';

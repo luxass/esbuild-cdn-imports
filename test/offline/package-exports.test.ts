@@ -1,10 +1,26 @@
 import { expect, it } from "vitest";
 
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import { useCdnHttp, cdnBody, cdnManifest } from "./cdn-http";
 import { describePackageExports } from "./package-exports-cases";
 
 const serve = useCdnHttp();
+
+describePackageExports(
+  "esm.sh package exports",
+  {
+    base: "https://esm.sh",
+    options: { cdn: "esm" },
+    publishedFileQuery: "?raw=true",
+    providerBuilds: {
+      // Every esm.sh build URL names a target: es2022 for the import cases, which build for
+      // the browser. The require cases load published files, which esm.sh serves with ?raw.
+      suffix: "",
+      browserPlatformQuery: "?target=es2022",
+    },
+  },
+  serve,
+);
 
 describePackageExports(
   "jsDelivr transformed import and raw require",
@@ -67,3 +83,12 @@ it("keeps nested CommonJS raw when jsDelivr transformation is enabled", async ()
   );
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
 });
+
+describePackageExports(
+  "UNPKG package exports",
+  {
+    base: "https://unpkg.com",
+    options: { cdn: "unpkg" },
+  },
+  serve,
+);

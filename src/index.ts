@@ -29,6 +29,7 @@ export type {
 } from "./plugin-options";
 export type { NetworkOptions, NetworkProtocol } from "./network-policy";
 export type { LimitsOptions } from "./request-limits";
+export type { CacheOptions } from "./cdn-response-cache";
 
 /** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {

@@ -68,15 +68,50 @@ describe("context().rebuild()", () => {
         cdnBody(esmSh.buildUrl("dep@1.0.0"), "export const actual = 42;"),
       ],
     },
-  ])("makes every request again in each of three rebuilds, for $name", async (rebuildCase) => {
+  ])(
+    "makes every request again in each of three rebuilds with cache: false, for $name",
+    async (rebuildCase) => {
+      // The cache is off: this test checks that a rebuild keeps no state of the build before.
+      const incremental = await context(
+        contextOptions(source, { ...rebuildCase.plugin, cache: false }),
+      );
+      try {
+        for (let rebuild = 0; rebuild < 3; rebuild++) {
+          serve(rebuildCase.routes());
+          const result = await incremental.rebuild();
+          expect(result.warnings).toEqual([]);
+          expect(valueOf(result)).toBe(42);
+          // Fails unless this rebuild requested the tag and the module again, one time each.
+          serve.verify();
+        }
+      } finally {
+        await incremental.dispose();
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: "published files on UNPKG",
+      plugin: unpkg.options,
+      tag: () => syntheticManifest(unpkg, "dep", "latest", "1.0.0"),
+      files: () => publishedFiles(unpkg, "dep@1.0.0", { "index.js": "export const actual = 42;" }),
+    },
+    {
+      name: "a CDN build on esm.sh",
+      plugin: esmSh.options,
+      tag: () => syntheticManifest(esmSh, "dep", "latest", "1.0.0"),
+      files: () => [cdnBody(esmSh.buildUrl("dep@1.0.0"), "export const actual = 42;")],
+    },
+  ])("requests only the tag again in each of three rebuilds, for $name", async (rebuildCase) => {
     const incremental = await context(contextOptions(source, rebuildCase.plugin));
     try {
       for (let rebuild = 0; rebuild < 3; rebuild++) {
-        serve(rebuildCase.routes());
+        // The memory cache keeps the file of the exact version; what `latest` means can change.
+        serve(rebuild === 0 ? [rebuildCase.tag(), ...rebuildCase.files()] : [rebuildCase.tag()]);
         const result = await incremental.rebuild();
         expect(result.warnings).toEqual([]);
         expect(valueOf(result)).toBe(42);
-        // Fails unless this rebuild requested the tag and the module again, one time each.
         serve.verify();
       }
     } finally {

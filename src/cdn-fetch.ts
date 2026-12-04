@@ -1,3 +1,5 @@
+import type { CdnResponseCache } from "./cdn-response-cache";
+import type { KeptCdnResponse } from "./cdn-response-disk-cache";
 import type { NetworkPolicy } from "./network-policy";
 import { describeRefusedRequest, describeRefusedUrl } from "./network-policy";
 import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-error";
@@ -24,6 +26,8 @@ export interface CdnResponse {
   contentType: string | null;
   /** The body. Empty for a response that is not OK when the caller asked for no error body. */
   contents: Uint8Array;
+  /** The `cache-control` header; `null` for an answer from the response cache. */
+  cacheControl: string | null;
 }
 
 export interface CdnFetchOptions {
@@ -49,14 +53,21 @@ export interface CdnFetcher {
   /** Stops the `buildTimeout` clock of the build, so that it does not keep the process alive. */
   endBuild(): void;
   /**
-   * Requests a URL and reads the body, or gives the answer that this build already has for it.
-   * It follows redirects itself, so that each step is checked. It tries up to three times when the CDN is overloaded or the connection fails,
+   * Requests a URL and reads the body, or gives the answer that this build already has for it,
+   * or that the response cache keeps for it. It follows redirects itself, so that each step is
+   * checked. It tries up to three times when the CDN is overloaded or the connection fails,
    * and up to two times when an attempt takes longer than `limits.requestTimeout`. Rejects
    * with a `CdnRequestError` when the `network` option refuses a URL or the build reaches a
    * limit; such an error is not tried again. Rejects with the error of `fetch` when no
    * response arrives in three attempts.
    */
   fetch(url: URL | string, options?: CdnFetchOptions): Promise<CdnResponse>;
+  /**
+   * Keeps an answer under another URL that names the same file of an exact version, as the
+   * `package.json` that answers a tag is the `package.json` of the version that it names. Does
+   * nothing when the cache is off, or when the rules of the cache do not allow the URL.
+   */
+  keepResponseAs(url: URL | string, response: CdnResponse): void;
 }
 
 /** An answer of one build. `bodyRead` is false for an answer that is not OK whose body the caller did not want. */
@@ -110,8 +121,20 @@ function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
   return contents;
 }
 
-/** Creates the fetcher for the `network` and `limits` options of one plugin `setup` call. */
-export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): CdnFetcher {
+/** Writes the build error for a request that `cache.offline` forbids, because the cache has no answer for it. */
+export function describeOfflineCacheMiss(url: URL, directory: string | undefined): string {
+  return `Refused to request ${url.href}: the "cache.offline" option allows no network request, and the cache${directory === undefined ? "" : ` in ${directory}`} has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.`;
+}
+
+/**
+ * Creates the fetcher for the `network`, `limits`, and `cache` options of one plugin `setup`
+ * call. `responseCache` is `undefined` when the `cache` option turns the cache off.
+ */
+export function createCdnFetcher(
+  policy: NetworkPolicy,
+  limits: RequestLimits,
+  responseCache?: CdnResponseCache,
+): CdnFetcher {
   function createBuildRequests(): BuildRequests {
     return {
       answers: new Map(),
@@ -269,6 +292,7 @@ export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): 
             url: responseUrl.href,
             contentType: response.headers.get("content-type"),
             contents: wantsBody ? await readBody(build, response, url, signal) : new Uint8Array(),
+            cacheControl: response.headers.get("cache-control"),
           };
         }
         discardBody(response);
@@ -333,6 +357,10 @@ export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): 
       clearTimeout(currentBuild.deadlineTimer);
     },
 
+    keepResponseAs(url, response) {
+      responseCache?.keep(new URL(url), { ...response, url: new URL(url).href });
+    },
+
     fetch(url, { errorBody = true } = {}) {
       const build = currentBuild;
       const requestUrl = new URL(url);
@@ -342,13 +370,77 @@ export function createCdnFetcher(policy: NetworkPolicy, limits: RequestLimits): 
       // wants the body only by a new request: a CDN writes the reason of a failed build there.
       const response = known
         ? known.response.then((answer) =>
-            answer.ok ? answer : requestFromNetwork(build, requestUrl, errorBody),
+            answer.ok ? answer : answerRequest(build, requestUrl, errorBody),
           )
-        : requestFromNetwork(build, requestUrl, errorBody);
+        : answerRequest(build, requestUrl, errorBody);
       build.answers.set(requestUrl.href, { response, bodyRead: errorBody });
       return response;
     },
   };
+
+  /** Answers a URL that this build has not asked for yet: from the response cache, or from the network. Keeps what the rules of the cache allow. */
+  async function answerRequest(
+    build: BuildRequests,
+    requestUrl: URL,
+    errorBody: boolean,
+  ): Promise<CdnResponse> {
+    if (responseCache) {
+      const kept = await responseCache.read(requestUrl);
+      if (kept) return useKeptResponse(build, requestUrl, kept);
+      if (responseCache.offline) {
+        throw new CdnRequestError(describeOfflineCacheMiss(requestUrl, responseCache.directory));
+      }
+    }
+    const response = await requestFromNetwork(build, requestUrl, errorBody);
+    responseCache?.keep(requestUrl, response);
+    return response;
+  }
+
+  /**
+   * Gives a kept answer, under the options of this build: the cache may have been filled under
+   * a looser `network` policy or a larger `limits.maxResponseBytes`. Such an answer is an error,
+   * as a request would be. A kept answer counts toward `maxTotalBytes`, but not toward
+   * `maxRequests` or a timeout, because it is no request.
+   */
+  function useKeptResponse(
+    build: BuildRequests,
+    requestUrl: URL,
+    kept: KeptCdnResponse,
+  ): CdnResponse {
+    const responseUrl = new URL(kept.url);
+    for (const [url, redirectedFrom] of [
+      [requestUrl, undefined],
+      [responseUrl, responseUrl.href === requestUrl.href ? undefined : requestUrl],
+    ] as const) {
+      const refused = describeRefusedUrl(policy, url);
+      if (refused !== undefined) {
+        throw new CdnRequestError(describeRefusedRequest(refused, url, redirectedFrom));
+      }
+    }
+    if (kept.contents.byteLength > limits.maxResponseBytes) {
+      throw limitReached(
+        "maxResponseBytes",
+        requestUrl,
+        `the response in the cache is ${kept.contents.byteLength} bytes`,
+      );
+    }
+    build.totalBytes += kept.contents.byteLength;
+    if (build.totalBytes > limits.maxTotalBytes) {
+      throw limitReached(
+        "maxTotalBytes",
+        requestUrl,
+        `the responses of this build are larger than ${limits.maxTotalBytes} bytes in total`,
+      );
+    }
+    return {
+      status: kept.status,
+      ok: kept.status >= 200 && kept.status < 300,
+      url: kept.url,
+      contentType: kept.contentType,
+      contents: kept.contents,
+      cacheControl: null,
+    };
+  }
 
   async function requestFromNetwork(
     build: BuildRequests,

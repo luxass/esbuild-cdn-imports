@@ -89,7 +89,10 @@ it("probes and downloads again for each rebuild of one context", async () => {
     globalName: "result",
     logLevel: "silent",
     write: false,
-    plugins: [CDNImports(unpkg)],
+    // The cache is off: this test checks that a rebuild starts from no state of the build before,
+    // and its request ledger proves it with a request for every file.
+    // Each build also serves another body for the same exact version, which no CDN does.
+    plugins: [CDNImports({ ...unpkg, cache: false })],
   });
   try {
     serve(routes(1));

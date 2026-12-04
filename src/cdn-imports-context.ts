@@ -11,6 +11,7 @@ import type {
 
 import type { CdnFetcher } from "./cdn-fetch";
 import { createCdnFetcher } from "./cdn-fetch";
+import { createCdnResponseCache } from "./cdn-response-cache";
 import type { DuplicatePackageReports } from "./duplicate-package-report";
 import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
@@ -135,7 +136,17 @@ export function createCdnImportsContext(
     ...builtinModules.map((it) => `node:${it}`),
   ];
 
-  const cdnFetcher = createCdnFetcher(resolvedOptions.network, resolvedOptions.limits);
+  // Kept answers belong to the plugin instance, so that a rebuild of one context reuses them.
+  const responseCache = createCdnResponseCache(
+    resolvedOptions.cache,
+    build.initialOptions.absWorkingDir ?? process.cwd(),
+    debugLog,
+  );
+  const cdnFetcher = createCdnFetcher(
+    resolvedOptions.network,
+    resolvedOptions.limits,
+    responseCache,
+  );
   const packageManifestStores: Record<CdnName, PackageManifestStore> = {
     esm: createPackageManifestStore("esm", cdnFetcher),
     jsdelivr: createPackageManifestStore("jsdelivr", cdnFetcher),
@@ -169,6 +180,7 @@ export function createCdnImportsContext(
     async startBuild() {
       // Each build has its own request limits and its own `buildTimeout` clock.
       cdnFetcher.startBuild();
+      responseCache?.startBuild();
       for (const store of Object.values(packageManifestStores)) store.clear();
       publishedFileProbe.clear();
       reportedWarnings.clear();
@@ -191,11 +203,18 @@ export function createCdnImportsContext(
     },
     async endBuild(result) {
       cdnFetcher.endBuild();
-      const error = await context.packageVersionLockfile.endBuild(
-        context.buildPackageVersions.versionLock,
-        result.errors.length > 0,
-      );
-      return error === undefined ? {} : { errors: [{ text: error }] };
+      const [error, cacheWarnings = []] = await Promise.all([
+        context.packageVersionLockfile.endBuild(
+          context.buildPackageVersions.versionLock,
+          result.errors.length > 0,
+        ),
+        responseCache?.endBuild(),
+      ]);
+      const warnings = cacheWarnings.map((text) => ({ text }));
+      return {
+        ...(error === undefined ? {} : { errors: [{ text: error }] }),
+        ...(warnings.length ? { warnings } : {}),
+      };
     },
     resolveBareImport: (specifier, kind, parent, importerUrl) =>
       resolveBareCdnImport(context, specifier, kind, parent, importerUrl),

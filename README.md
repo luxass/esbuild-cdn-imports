@@ -69,6 +69,7 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `debug`                  | `boolean`                              | `false`  | Logs each resolve and load step with `console.debug`.          |
 | `network`                | object                                 | `{}`     | The hosts and protocols that the plugin can request.           |
 | `limits`                 | object                                 | `{}`     | How much one build can spend on requests.                      |
+| `cache`                  | `boolean \| string \| object`          | memory   | Keeps answers that can never change, in memory or on disk.     |
 
 The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, or `build.target`, for `build` on jsDelivr, for a `resolvePackage` that is not a function, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
 
@@ -622,6 +623,57 @@ The request for https://files.example/chain/100.js reached the limit "limits.max
 - **`maxUrlLength` also applies to a file path from a `package.json`.** A pattern in `exports` can make a path of a megabyte from a short import. The plugin refuses such a path before it requests anything for it.
 - **A value must be above 0.** `0`, a negative number, and a value that is not a number are errors when you call `CDNImports()`. The one exception is `maxRedirects`, which takes `0`. `Infinity` turns off `buildTimeout` and `maxTotalBytes`, which have no limit by default. The other limits take no `Infinity`. A count must be a whole number.
 
+### `cache`
+
+`cache` keeps the CDN answers that can never change, so that a rebuild or a later build does not request them again. By default the plugin keeps them in memory for the life of the plugin instance. In watch and serve mode, a rebuild then requests only what can change.
+
+```js
+// Also keep answers on disk, for later builds and for CI.
+CDNImports({ cache: true });
+```
+
+| Value              | Memory | Disk                                                                           |
+| ------------------ | ------ | ------------------------------------------------------------------------------ |
+| not set            | yes    | no                                                                             |
+| `false`            | no     | no                                                                             |
+| `true`             | yes    | the default directory                                                          |
+| a string           | yes    | that directory, relative to esbuild's `absWorkingDir` or the current directory |
+| `{ dir, offline }` | yes    | `dir`, or the default directory                                                |
+
+The default directory is `node_modules/.cache/esbuild-plugin-cdn-imports` in the working directory, when that `node_modules` directory exists. Otherwise it is `esbuild-plugin-cdn-imports` in `$XDG_CACHE_HOME`, or in `~/.cache`. The plugin never uses the system's temporary directory, because another user of the machine can write there.
+
+These rules apply:
+
+- **Only an answer that can never change is kept.** That is an answer with status 200 for a URL that names an exact version, such as `https://esm.sh/react@19.1.0?target=es2022` or `https://unpkg.com/react@19.1.0/package.json`, or an answer whose `cache-control` header says `immutable`.
+- **Never kept:** an answer for a tag or a range, such as `react@latest/package.json`; a URL with no version; any status other than 200; a CDN build that failed, such as jsDelivr's 200 stub; and an answer whose `cache-control` header says `no-store`.
+- **A 404 is not kept.** A version of a package never gains a file. But a CDN can answer 404 for a short time after a release, and the next build must then try again.
+- **A tag or a range redirects to an exact version.** The plugin keeps that answer under the final URL only. The `package.json` that answers a tag is also kept as the `package.json` of the exact version that it names.
+- **The [`lockfile`](#lockfile) keeps the rest.** The cache does not know what `latest` means tomorrow. With a lockfile and a warm cache, a build makes no request at all.
+- **The options of the build apply to a kept answer.** If [`network`](#network) refuses its URL or the final URL after its redirects, the build fails as if it had requested it. A kept answer above `limits.maxResponseBytes` fails too, and it counts toward `limits.maxTotalBytes`. It does not count as a request for `maxRequests`.
+- **Each entry is two files** in the subdirectory `v1`, named by the SHA-256 of the URL: the body, and a JSON file with the URL, the final URL, the content type, the size, and the SHA-256 of the body. The plugin writes each file under a temporary name and renames it. An entry whose body does not match its hash, or whose files are damaged, is a miss, and the next build replaces it. Builds and processes can share one directory.
+- **The plugin removes nothing.** The directory grows with each new version. To clear it, delete the directory.
+- **A disk that cannot be written is no error.** The build reports one warning and keeps answers in memory only.
+- **Set `debug: true`** to see each answer that comes from the cache, each miss, and each answer that the plugin keeps.
+
+#### `offline`
+
+Use `offline: true` in CI with a lockfile and a cache directory that CI restores. The plugin then makes no request. A URL that the cache does not hold is a build error that names it:
+
+```js
+CDNImports({
+  lockfile: { frozen: Boolean(process.env.CI) },
+  cache: { dir: ".cache/cdn", offline: Boolean(process.env.CI) },
+});
+```
+
+```text
+Refused to request https://esm.sh/react@19.1.0?target=es2022: the "cache.offline" option allows no network request, and the cache in /projects/app/.cache/cdn has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.
+```
+
+A tag or a range always needs the network, unless the lockfile has its entry. To fill the cache, build once without `offline`.
+
+The cache does not protect against a CDN that serves other bytes for the same exact version. It keeps what the CDN sent the first time.
+
 ## Versions
 
 An exact version is one published version, such as `19.3.1`. A tag such as `latest` and a range such as `^19.0.0` are not exact: a CDN decides what they mean, and its answer changes with each release.
@@ -898,6 +950,8 @@ These rules apply:
 - **Set `limits`.** The defaults are for a build of your own code. Choose values for the largest build that your service accepts. [`limits`](#limits) describes each setting.
 - **Set `packageJson: false`.** With the default, the plugin reads the nearest `package.json` at or above the directory of the source. In a service that is the `package.json` of the service, and its ranges then select the versions of the user's imports.
 - **Do not set `lockfile`.** The lockfile is a file that builds write. A build of one user would write entries that the build of another user reads.
+- **Decide how long a plugin instance lives.** The memory cache of [`cache`](#cache) keeps each answer for the life of the instance, and it never removes one. Create the plugin for each build, as the example does, or set `cache: false` for an instance that serves many builds.
+- **A disk cache can serve all users.** It keeps only answers that can never change, and each build checks a kept answer against its own `network` and `limits`. It grows with each new package version, so give it a disk of its own and delete it from time to time.
 - **Give esbuild the source through `stdin` without a `resolveDir`.** The plugin leaves a relative import, and an import that is no package name, to esbuild. With a `resolveDir`, or with an entry point on disk, esbuild reads those files from the disk of the service.
 - **Do not set esbuild's `alias` to a file path.** esbuild resolves the target of an alias in the working directory of the service, also for source from `stdin`. With `alias: { config: "./config" }`, the source of a user can import `config/../../secret.txt`, and esbuild reads that file. This is esbuild's own rule, with the plugin and without it. An alias that names a package, such as `react: "preact/compat"`, is safe: the plugin checks the import.
 - **Do not use `resolvePackage` as a filter for requests.** The hook sees package requests only. A URL import, a file that a CDN build names by path, and a relative import do not reach it. `network.hosts` is the filter. If the hook returns a `url`, that URL is checked like any other request. `importer.package` is the `name` of a `package.json` that a CDN served, and the plugin does not verify it.
@@ -931,6 +985,7 @@ The resolver is split by the question each module answers:
 | Which module ID does a file that esbuild emits get?                | `src/emitted-file-module-id.ts`                                                                                              |
 | How does esbuild's `alias` option apply?                           | `src/esbuild-alias-option.ts`, `src/esbuild-alias-resolver.ts`                                                               |
 | Which URLs can the plugin request, and how much can a build spend? | `src/network-policy.ts`, `src/request-limits.ts`, `src/cdn-fetch.ts`                                                         |
+| Which answers are kept, and where?                                 | `src/cdn-response-cache.ts`, `src/cdn-response-disk-cache.ts`                                                                |
 | Which imports and which files of a package does the plugin refuse? | `src/package-request-check.ts`, `src/package-file-url.ts`, `src/package-manifest-response.ts`                                |
 | How does an error or a warning reach the user in a safe form?      | `src/plugin-error.ts`, `src/message-text.ts`                                                                                 |
 

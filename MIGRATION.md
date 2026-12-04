@@ -225,6 +225,12 @@ CDNImports({ limits: { maxRequests: 50_000, maxResponseBytes: 500 * 1024 * 1024 
 
 - **One build requests a URL once.** Every part of the plugin that needs a URL in one build gets the same answer: a search for an omitted extension, the loader, and a second module of the same file. A JSON file that one import loads with `with { type: "json" }` and one without is now requested once. esbuild still makes two modules of it.
 
+### Requests that a rebuild no longer makes
+
+Read this if you use watch or serve mode, or a test that counts requests. The [README](./README.md#cache) describes the option.
+
+- **A rebuild reuses answers that can never change.** The plugin now keeps each answer for an exact version in memory, for the life of the plugin instance. A rebuild of one esbuild context then requests only tags and ranges, and a build failure is requested again. Version 2 requested every file again in each rebuild. To get that back, set `cache: false`.
+
 ### Imports that the plugin now refuses
 
 Read this if an import of a package in your code has a query, or if you use a package whose `package.json` names a file outside the package. The [README](./README.md#checks-that-are-always-on) describes the checks.
@@ -262,6 +268,7 @@ CDNImports({ cdn: "esm", build: { dev: true } });
 - `lockfile`: off by default. `true` keeps the exact version of each tag and range in the file `cdn-imports-lock.json`. Later builds use that version and do not ask the CDN again. `{ frozen: true }` is for CI: a tag or range that the file does not have fails the build. The [README](./README.md#lockfile) describes the option.
 - `resolvePackage`: a function that the plugin calls for each package request, before it selects the version, the CDN, and the mode. It sees the importer. It can return a version, a CDN, a mode, build settings, a URL for the module, or `external: true` for that request. The [README](./README.md#resolvepackage) describes the option.
 - `network`: the hosts and protocols that the plugin can request. `hosts: "cdn"` allows only the hosts of the three CDNs. The plugin checks each request and each step of a redirect. The [README](./README.md#network) describes the option.
+- `cache`: keeps the answers that can never change. In memory by default; `true` or a directory keeps them on disk too, for later builds and for CI. `{ offline: true }` makes no request: with a lockfile, CI can build from the cache alone. The [README](./README.md#cache) describes the option.
 - `limits`: a timeout for each request and for a build, and limits for the requests, the bytes, the URL length, the redirects, and the concurrent requests of one build. The [README](./README.md#limits) describes the option, and [Use in a service that bundles code from its users](./README.md#use-in-a-service-that-bundles-code-from-its-users) shows both options in a service.
 
 ```js

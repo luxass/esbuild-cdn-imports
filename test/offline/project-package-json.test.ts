@@ -995,7 +995,11 @@ describe("rebuilds of one esbuild context", () => {
       "package.json": { dependencies: { dep: "^1.0.0" } },
       "src/app.js": appSource,
     });
-    const watch = await context(projectBuildOptions("src/app.js", jsdelivrBuild));
+    // The cache is off: this test checks that a rebuild starts from no state of the build before,
+    // and its request ledger proves it with a request for every file.
+    const watch = await context(
+      projectBuildOptions("src/app.js", { ...jsdelivrBuild, cache: false }),
+    );
     try {
       serve(rangeRoutes("^1.0.0", "1.4.0"));
       expect(valueOf(await watch.rebuild())).toBe("1.4.0");
@@ -1026,7 +1030,11 @@ describe("rebuilds of one esbuild context", () => {
       "package.json": { dependencies: { dep: "^1.0.0" } },
       "src/app.js": twoMajorsSource,
     });
-    const watch = await context(projectBuildOptions("src/app.js", unpkg.options));
+    // The cache is off: this test checks that a rebuild starts from no state of the build before,
+    // and its request ledger proves it with a request for every file.
+    const watch = await context(
+      projectBuildOptions("src/app.js", { ...unpkg.options, cache: false }),
+    );
     try {
       serve(twoMajorsRoutes());
       expect(warningsOf(await watch.rebuild())).toEqual([reportOfBothLibraries]);

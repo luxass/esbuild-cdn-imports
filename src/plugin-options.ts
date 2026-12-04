@@ -1,5 +1,7 @@
 import type { ImportKind, Loader, OnResolveArgs, PluginBuild } from "esbuild";
 
+import type { CacheOptions } from "./cdn-response-cache";
+import { resolveCdnResponseCacheSettings } from "./cdn-response-cache";
 import type { NetworkOptions } from "./network-policy";
 import { resolveNetworkPolicy } from "./network-policy";
 import { resolvePackageVersionLockfileSettings } from "./package-version-lockfile";
@@ -360,6 +362,21 @@ export interface Options {
    * Example: `limits: { maxRequests: 500, buildTimeout: 60_000 }`.
    */
   limits?: LimitsOptions;
+
+  /**
+   * Keeps CDN answers that can never change, so that a rebuild or a later build does not
+   * request them again: a file of an exact package version, and an answer marked `immutable`.
+   * An answer for a tag or a range, an error, and a 404 are never kept; the `lockfile` option
+   * keeps the versions of tags and ranges. By default the plugin keeps answers
+   * in memory for the life of the plugin instance, so a watch or serve rebuild requests only
+   * tags and ranges. `true` also keeps them on disk, in `node_modules/.cache/esbuild-plugin-cdn-imports`
+   * or in your user cache directory; a string names the directory. The object form has `dir`
+   * and `offline`, which allows no network request: for CI with a lockfile. `false` keeps
+   * nothing. To clear the disk cache, delete its directory.
+   * Example: `cache: { dir: ".cache/cdn", offline: Boolean(process.env.CI) }`.
+   * @default in memory only
+   */
+  cache?: boolean | string | CacheOptions;
 }
 
 /** Plugin options after validation, with defaults applied; `packages` is still unmerged. */
@@ -396,5 +413,7 @@ export function resolveCdnImportsOptions(options?: Options) {
     // Both check their value and throw an error that names the setting.
     network: resolveNetworkPolicy(options?.network),
     limits: resolveRequestLimits(options?.limits),
+    // Checks its value and throws an error that names the setting.
+    cache: resolveCdnResponseCacheSettings(options?.cache),
   };
 }

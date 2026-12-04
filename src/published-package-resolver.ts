@@ -10,12 +10,14 @@ import { markPeerDependenciesShared } from "./duplicate-package-report";
 import { findBrowserFileReplacement } from "./package-browser-map";
 import type { CdnPackageManifest } from "./package-entries";
 import {
+  declaresNoSideEffects,
   isCommonJsImport,
   PackageExportError,
   readExactManifestVersion,
   selectPackageEntry,
 } from "./package-entries";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { isTypeScriptModuleUrl } from "./published-file-probe";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
 export const DISABLED_MODULE_NAMESPACE = "cdn-imports-disabled";
@@ -36,6 +38,30 @@ export function resolveDisabledModule(path: string): OnResolveResult {
 /** Returns the URL that serves a published file as it is; a CDN that builds file paths, as esm.sh does, needs a mark on it. */
 export function toPublishedFileUrl(url: URL): URL {
   return findCdnProviderByUrl(url)?.toPublishedFileUrl?.(url) ?? url;
+}
+
+const SCRIPT_FILE = /\.[cm]?[jt]sx?$/u;
+
+/**
+ * Passes the `sideEffects` field of a package on to esbuild for one published file. esbuild
+ * reads the field itself only for a package on disk. With `sideEffects: false` in the result,
+ * esbuild removes the module when nothing uses its exports.
+ *
+ * Only a script gets it. A package with `"sideEffects": false` can publish a stylesheet, and an
+ * import of a stylesheet is there for its effect.
+ */
+function readPublishedFileSideEffects(
+  owner: Pick<CdnModuleData, "manifest" | "packageRootUrl">,
+  fileUrl: string,
+): Pick<OnResolveResult, "sideEffects"> {
+  const { manifest, packageRootUrl } = owner;
+  if (!manifest || !packageRootUrl || !fileUrl.startsWith(packageRootUrl)) return {};
+  // The patterns of the field name files as the package has them, so the path is compared as
+  // the URL writes it: a name that needs no encoding in a URL is the same in both.
+  const rootPath = new URL(packageRootUrl).pathname;
+  const packageFile = new URL(fileUrl).pathname.slice(rootPath.length);
+  if (!SCRIPT_FILE.test(packageFile)) return {};
+  return declaresNoSideEffects(manifest, packageFile) ? { sideEffects: false } : {};
 }
 
 /** Reads the entry of a subdirectory with its own `package.json`, as `rxjs/operators` has. */
@@ -128,10 +154,12 @@ async function resolvePublishedPackageFile(
   // rules: the browser map applies, and the extension or directory index may be omitted.
   const selectedByExports = manifest.exports != null;
   if (selectedByExports) {
+    const path = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl)).href;
     return {
-      path: toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl)).href,
+      path,
       namespace: "cdn-imports",
       pluginData: owner,
+      ...readPublishedFileSideEffects(owner, path),
     };
   }
 
@@ -149,15 +177,18 @@ async function resolvePublishedPackageFile(
 
   // The probe keeps the query of this URL on every candidate that it requests.
   const url = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl));
+  const path = await publishedFileProbe.findPublishedFile(url, {
+    commonJs: isCommonJsImport(kind),
+    // Only a subpath import can name a directory that has its own package.json.
+    readDirectoryEntry: subpath
+      ? (directory) => readDirectoryPackageEntry(build, directory, kind)
+      : undefined,
+  });
   return {
-    path: await publishedFileProbe.findPublishedFile(
-      url,
-      isCommonJsImport(kind),
-      // Only a subpath import can name a directory that has its own package.json.
-      subpath ? (directory) => readDirectoryPackageEntry(build, directory, kind) : undefined,
-    ),
+    path,
     namespace: "cdn-imports",
     pluginData: owner,
+    ...readPublishedFileSideEffects(owner, path),
   };
 }
 
@@ -197,13 +228,16 @@ export async function resolvePublishedModuleUrl(
     pluginData = {};
   }
 
+  // A relative import drops the query of its importer, and with it a published-file mark.
+  const path = await publishedFileProbe.findPublishedFile(toPublishedFileUrl(target), {
+    commonJs: isCommonJsImport(kind),
+    // TypeScript source imports "./impl" and "./impl.js" for the file "impl.ts".
+    typeScriptImporter: isTypeScriptModuleUrl(parent?.responseUrl),
+  });
   return {
-    // A relative import drops the query of its importer, and with it a published-file mark.
-    path: await publishedFileProbe.findPublishedFile(
-      toPublishedFileUrl(target),
-      isCommonJsImport(kind),
-    ),
+    path,
     namespace: "cdn-imports",
     pluginData,
+    ...readPublishedFileSideEffects(pluginData, path),
   };
 }

@@ -1,9 +1,10 @@
-import type { Plugin } from "esbuild";
+import type { OnResolveArgs, OnResolveResult, Plugin } from "esbuild";
 
 import { createCdnImportsContext } from "./cdn-imports-context";
 import { resolveCdnModuleImport } from "./cdn-module-import-resolver";
 import { loadCdnModule } from "./cdn-module-loader";
-import { URL_RE } from "./import-specifier";
+import { resolveEmittedFileUnderPlainName } from "./emitted-file-module-id";
+import { isExternalImport, URL_RE } from "./import-specifier";
 import type { Options } from "./plugin-options";
 import { resolveCdnImportsOptions } from "./plugin-options";
 import { DISABLED_MODULE_CONTENTS, DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
@@ -34,6 +35,11 @@ export function CDNImports(options?: Options): Plugin {
     name: "esbuild-cdn-imports",
     setup(build) {
       const context = createCdnImportsContext(build, resolvedOptions);
+      // A file that esbuild emits gets a module ID with no query, whichever hook resolves it.
+      const emittedFile = <Result extends OnResolveResult | null | undefined>(
+        args: OnResolveArgs,
+        result: Result,
+      ) => resolveEmittedFileUnderPlainName(context, args, result);
 
       // A context can rebuild for hours. Each build asks again what a tag or range resolves to.
       build.onStart(() => context.startBuild());
@@ -48,24 +54,35 @@ export function CDNImports(options?: Options): Plugin {
       );
 
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
-      build.onResolve({ filter: URL_RE }, (args) =>
-        args.namespace === "cdn-imports"
-          ? // A URL inside a provider's build may name a package, which has its own plan.
-            resolveCdnModuleImport(context, args)
-          : {
-              // Normalised, so that this ID equals the one a relative import of the same file gets.
-              path: new URL(args.path).href,
-              namespace: "cdn-imports",
-            },
-      );
+      build.onResolve({ filter: URL_RE }, async (args) => {
+        // A URL inside a provider's build may name a package, which has its own plan.
+        if (args.namespace === "cdn-imports") {
+          return emittedFile(args, await resolveCdnModuleImport(context, args));
+        }
+        // esbuild reads its `external` option after the plugins, so the plugin reads it here.
+        // A `url()` token of a stylesheet with a URL stays in the output, as in esbuild alone.
+        if (
+          args.kind === "url-token" ||
+          isExternalImport(args.path, build.initialOptions.external ?? [])
+        ) {
+          return { external: true, path: args.path };
+        }
+        return emittedFile(args, {
+          // Normalised, so that this ID equals the one a relative import of the same file gets.
+          path: new URL(args.path).href,
+          namespace: "cdn-imports",
+        });
+      });
 
       // intercept all import paths inside downloaded files and resolve them against the original URL of the downloaded file
-      build.onResolve({ filter: /.*/, namespace: "cdn-imports" }, (args) =>
-        resolveCdnModuleImport(context, args),
+      build.onResolve({ filter: /.*/, namespace: "cdn-imports" }, async (args) =>
+        emittedFile(args, await resolveCdnModuleImport(context, args)),
       );
 
       // handle initial module resolution from source code
-      build.onResolve({ filter: /.*/ }, (args) => resolveSourceImport(context, args));
+      build.onResolve({ filter: /.*/ }, async (args) =>
+        emittedFile(args, await resolveSourceImport(context, args)),
+      );
 
       // A module that a package's browser field maps to false is an empty CommonJS module.
       build.onLoad({ filter: /.*/, namespace: DISABLED_MODULE_NAMESPACE }, () => ({

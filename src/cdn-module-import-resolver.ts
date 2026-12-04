@@ -7,7 +7,13 @@ import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { findCdnBuildModuleRequester, recordCdnBuildModule } from "./duplicate-package-report";
 import { applyEsbuildAlias } from "./esbuild-alias-option";
 import { resolveAliasedCdnModuleImport } from "./esbuild-alias-resolver";
-import { isExternalImport, isRuntimeSchemeImport, URL_RE } from "./import-specifier";
+import {
+  isAbsoluteUrlToken,
+  isExternalImport,
+  isRuntimeSchemeImport,
+  URL_RE,
+  warnRuntimeSchemeImport,
+} from "./import-specifier";
 import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
 import { findBrowserModuleReplacement } from "./package-browser-map";
@@ -102,6 +108,54 @@ function resolveBuiltModuleUrlImport(
   return resolveBuildFileAsWritten(context, url, importer);
 }
 
+// A path that CSS reads as a relative URL although it does not start with "./": it has no
+// scheme, and it is no absolute path, no "#fragment", and no path that starts with a dot.
+const STYLESHEET_RELATIVE_PATH = /^(?![a-z][a-z\d+.-]*:|[/#.])/iu;
+
+function isStylesheetImport(kind: OnResolveArgs["kind"]): boolean {
+  return kind === "import-rule" || kind === "url-token";
+}
+
+/** Reads the package name that a path would have as a bare import: `fonts` for `fonts/a.woff2`. */
+function readLeadingPackageName(path: string): string {
+  const [first = "", second] = path.split(/[/?#]/u, 2);
+  return first.startsWith("@") && second ? `${first}/${second}` : first;
+}
+
+/**
+ * Resolves a path such as `fonts/a.woff2` or `base.css` in a stylesheet from a CDN as a
+ * relative URL, which it is in CSS. esbuild does the same for a stylesheet on disk: it tries
+ * the relative file first, and a package of that name only when no such file exists.
+ *
+ * `undefined` leaves the path to the package rules. That is the answer when the importing
+ * package declares a dependency of that name, with no request, and when the CDN has no such
+ * file. The request for the file is the one of the loader, which reuses the response.
+ */
+async function resolveStylesheetRelativePath(
+  context: CdnImportsContext,
+  args: OnResolveArgs,
+): Promise<OnResolveResult | undefined> {
+  if (!isStylesheetImport(args.kind) || !STYLESHEET_RELATIVE_PATH.test(args.path)) {
+    return undefined;
+  }
+  const parent = args.pluginData as CdnModuleData | undefined;
+  const packageName = readLeadingPackageName(args.path);
+  if (parent?.manifest && getDeclaredDependency(parent.manifest, packageName)) return undefined;
+
+  const relative = await resolveCdnModuleImport(context, { ...args, path: `./${args.path}` });
+  if (!relative?.path || relative.namespace !== "cdn-imports") return undefined;
+  // A fragment, as in "font.svg#icons", is never sent to a server.
+  const file = new URL(relative.path);
+  file.hash = "";
+  const found = await context.publishedFileProbe.findExistingFile(file);
+  if (found === undefined) return undefined;
+  context.debugLog("Resolved a stylesheet path as a relative URL:", {
+    path: args.path,
+    file: relative.path,
+  });
+  return relative;
+}
+
 /** Resolves an import found inside a downloaded module against that module's URL or package. */
 export async function resolveCdnModuleImport(
   context: CdnImportsContext,
@@ -122,6 +176,13 @@ export async function resolveCdnModuleImport(
   }
 
   if (isExternalImport(args.path, build.initialOptions.external ?? [])) {
+    return { external: true, path: args.path };
+  }
+
+  // A `url()` token of a stylesheet can name what is no file of a package. "url(#blur)" names
+  // an element of the document. "url(https://host/a.png)" and "url(//host/a.png)" name a file
+  // on a host, and esbuild keeps such a token in the output. All three stay as written.
+  if (args.kind === "url-token" && (args.path.startsWith("#") || isAbsoluteUrlToken(args.path))) {
     return { external: true, path: args.path };
   }
 
@@ -147,6 +208,9 @@ export async function resolveCdnModuleImport(
   }
 
   if (args.path.startsWith(".")) return null;
+
+  const stylesheetFile = await resolveStylesheetRelativePath(context, args);
+  if (stylesheetFile) return stylesheetFile;
 
   let specifier = args.path;
   const owner = parent?.manifest && parent.packageRootUrl ? parent : undefined;
@@ -206,12 +270,14 @@ export async function resolveCdnModuleImport(
     return {
       external: true,
       path: specifier,
-      warnings: [
-        {
-          text: `"${specifier}" is provided by the runtime, not by npm, so it was left as an external import. Add it to esbuild's "external" option to remove this warning.`,
-        },
-      ],
+      warnings: [{ text: warnRuntimeSchemeImport(specifier) }],
     };
+  }
+
+  // With esbuild's `packages: "external"`, every package import stays in the output, also one
+  // in a module that the user imports by URL. The plugin requests nothing for it.
+  if (build.initialOptions.packages === "external") {
+    return { external: true, path: specifier };
   }
 
   return context.resolveBareImport(

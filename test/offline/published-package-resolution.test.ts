@@ -521,8 +521,11 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         const result = await buildCdnCase(
           entrySource("import", "pkg@1.0.0"),
           options,
-          // esbuild would parse a .css file as a stylesheet; this test is about the request.
-          extension === ".css" ? { loader: { ".css": "js" } } : undefined,
+          // esbuild would parse a .css file as a stylesheet, and it has no loader for a .wasm
+          // or .node file; this test is about the request.
+          [".css", ".wasm", ".node"].includes(extension)
+            ? { loader: { [extension]: "js" } }
+            : undefined,
         );
         expect(valueOf(result)).toBe(42);
         expectCdnInputs(result, [`${root}/index.js`, `${root}/${file}`]);
@@ -543,7 +546,13 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           }),
           ...probeRoutes(`${root}/child`, kind, hit),
         ]);
-        const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options);
+        // esbuild has no loader for a .node file, and the leaf here is JavaScript; this test is
+        // about the order of the requests.
+        const result = await buildCdnCase(
+          entrySource(kind, "pkg@1.0.0"),
+          options,
+          hit.endsWith(".node") ? { loader: { ".node": "js" } } : undefined,
+        );
         expect(valueOf(result)).toBe(hit);
         expectCdnInputs(result, [`${root}/index.js`, `${root}/child${hit}`]);
       },

@@ -71,6 +71,7 @@ export async function loadPublishedFilesInPlaceOfBuild(
   context: CdnImportsContext,
   failedBuild: FailedCdnBuild,
   fallback: PublishedFallbackRequest,
+  importAttributes: Record<string, string> = {},
 ): Promise<OnLoadResult> {
   const { name, version, path, kind, importer } = fallback;
   const provider = cdnProviders[fallback.cdn];
@@ -128,7 +129,11 @@ export async function loadPublishedFilesInPlaceOfBuild(
       }
     }
     const owner = resolved.pluginData as CdnModuleData | undefined;
-    replacement = createCdnModuleLoadResult(context, file, owner);
+    replacement = createCdnModuleLoadResult(context, file, owner, importAttributes);
+    // esbuild has no loader for the published file.
+    if (replacement.errors?.length) {
+      return failBoth(replacement.errors.map(({ text }) => text).join(" "));
+    }
     replacedBy = file.responseUrl;
   }
 

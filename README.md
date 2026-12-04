@@ -201,7 +201,9 @@ These options look alike but do different things:
 | Option             | Effect                                                                                                                                                |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `exclude`          | Leaves matching imports in your own files to esbuild or to another plugin. It adds nothing to a CDN request.                                          |
-| esbuild `external` | Leaves matching imports in the output bundle.                                                                                                         |
+| esbuild `external` | Leaves matching imports in the output bundle. An entry such as `react` also matches `react@19.1.0`, and an entry can match an `https://` import.      |
+| esbuild `packages` | With `packages: "external"`, the plugin leaves every package import to esbuild, which leaves it in the output bundle. The plugin requests nothing.    |
+| esbuild `alias`    | Replaces one package with another, or with a file, in your own files and in packages. The plugin requests the target.                                 |
 | `build.external`   | Asks the CDN not to put a dependency into its build. If the build still imports it, the plugin resolves it unless esbuild's `external` also lists it. |
 | `versions`         | Sets the version that the plugin requests for a package.                                                                                              |
 | `build.deps`       | Sets the versions of dependencies inside a CDN build.                                                                                                 |
@@ -533,7 +535,9 @@ In two cases the plugin knows why the bundle has two versions: a `versions` pin 
 
 ### `exclude`
 
-The plugin does not resolve a package that `exclude` lists. esbuild resolves it, for example from the local `node_modules` directory.
+The plugin does not resolve a package that `exclude` lists. esbuild resolves it, for example from the local `node_modules` directory. A plugin that comes after this one can resolve it too.
+
+An entry is a package name, such as `react` or `@scope/pkg`. It applies to each import of that package in your own files, with or without a subpath. An entry can also be a name with a scheme, such as `virtual:config`. It then applies to the import of exactly that name. [Other plugins](#other-plugins) describes when you need this.
 
 ### `defaultLoader` and `relativeImportsHandler`
 
@@ -622,7 +626,23 @@ Without a lockfile, the plugin starts each build with no versions. With a lockfi
 
 ## How imports resolve
 
-The plugin turns `import "preact"` into a URL in one of two ways. The [`mode`](#mode) of the package decides which one.
+The plugin turns `import "preact"` into a URL in one of two ways. The [`mode`](#mode) of the package decides which one. Some imports in your own files never become a URL. This section describes them first.
+
+**Files of your project.** A file of your project wins over a package of the same name. esbuild has rules that map a name that looks like a package to a file:
+
+- tsconfig `paths` and `baseUrl`, such as `@app/util` for `./src/util.ts`.
+- The `browser` field of your own `package.json`, when it maps a package to a file.
+- A path in a stylesheet. In CSS, `@import "theme.css"` and `url(img/logo.png)` name the file beside the stylesheet first, and a package only when no such file exists.
+
+esbuild applies these rules in its own resolver, which runs after the plugins. So the plugin asks that resolver about each import in your own files that looks like a package, before it requests anything. If esbuild finds a file, the plugin uses the file. A package in `node_modules`, or in a directory of esbuild's `nodePaths` option, is not a file of your project: the plugin requests it from the CDN. One case is different. If `node_modules` has a link to a directory of your project, as a package manager makes for a workspace package, esbuild follows the link. The package is then a file of your project, and the plugin uses it. With esbuild's `preserveSymlinks` option the path stays in `node_modules`, and the plugin requests the package from the CDN. The question reads your disk only. It needs a directory, so it is not asked for source from `stdin` without `resolveDir`.
+
+**esbuild's `external`, `packages`, and `alias`.** esbuild reads these options after the plugins, so the plugin applies them itself:
+
+- An import that esbuild's `external` option matches stays in the output as written, and the plugin requests nothing for it. This applies to a package, to a subpath, to a pattern with `*`, and to an `https://` URL. An entry names a package without a version. It also matches an import that has one: `external: ["react"]` keeps `import "react@19.1.0"` and `import "react@19.1.0/jsx-runtime"` in the output. The version rule applies to your own files.
+- With `packages: "external"`, the plugin leaves every package import to esbuild. esbuild keeps each one in the output, and the plugin requests nothing. A relative import and an `https://` import are no package imports, so they are still bundled. A module that you import by URL can import a package by name; that import stays in the output too.
+- `alias` replaces a package before any other rule. `alias: { react: "preact/compat" }` makes the plugin request `preact/compat` for `import "react"`, and `preact/compat/jsx-runtime` for `import "react/jsx-runtime"`, in your own files and in packages. If the target is a path of a file, esbuild resolves it.
+
+**Runtime modules.** An import with a scheme, such as `cloudflare:email` or `bun:sqlite`, names a module of a runtime and not an npm package. The plugin leaves it external and reports a warning, in your own files and inside a package. No warning appears when esbuild's `external` option lists the import, or when the import is a Node builtin such as `node:fs`. esbuild itself resolves a `data:` URL. A `file:` URL is left to esbuild, which reports its own error.
 
 **CDN build.** This is the default for an `import` in a browser build on esm.sh and on jsDelivr. The plugin requests the CDN's own package URL, such as `https://esm.sh/preact@10.26.9/hooks?target=es2022` or `https://cdn.jsdelivr.net/npm/preact@10.26.9/hooks/+esm`, and the CDN selects the entry file. A CDN build imports its dependencies through the same kind of URL. Your import of `preact` and a library's import of `preact` therefore name one module, and the bundle contains one copy. On every CDN, the plugin first replaces a tag or range such as `latest` or `^10` with an exact version, so the URL of a build never names a tag or a range. [Versions](#versions-1) describes how it selects that version.
 
@@ -655,8 +675,8 @@ esm.sh has no build for a package whose entry is a JSON file, such as `spdx-lice
 3. On the browser platform it applies the `browser` field object. A file or module mapped to another file is replaced. One mapped to `false` becomes an empty module.
 4. It resolves `#name` imports through the package's `imports` field.
 5. If an import omits the extension or names a directory, such as `./utils`, `./source`, or `lodash/get`, it requests the candidates on the same host in order and uses the first file that exists. That file is downloaded once: the load step reuses the response. For `import` it tries `.js`, `.mjs`, and `.json`; for `require()` it tries `.js`, `.json`, `.node`, and `.cjs`; then the same extensions for `index` in that directory. A subpath that is a directory with its own `package.json`, such as `rxjs/operators`, uses the entry that file names.
-
-An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
+6. For a relative import in a TypeScript module (`.ts`, `.tsx`, `.mts`, or `.cts`), it uses the rules of TypeScript, as esbuild does for a file on disk. It tries `.ts` and `.tsx` before the extensions of step 5, also for `index` in a directory. For an import of `./impl.js` it requests that file first. If the file does not exist, it tries `./impl.ts` and then `./impl.tsx`. In the same way `.jsx` means `.ts` or `.tsx`, `.mjs` means `.mts`, and `.cjs` means `.cts`. An import in a JavaScript module has none of these candidates, so a JavaScript package costs no request more.
+7. It passes the `sideEffects` field of the package on to esbuild. [Tree shaking](#tree-shaking) describes this.
 
 Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, the name means the npm package when `versions` pins it or when the importer declares it as a dependency. For an import in a package, the importer is that package. For an import in your own files, the importer is your project: an entry in its `package.json` has this effect, in each of the four fields that [`packageJson`](#packagejson) reads. An import with the `node:` prefix always means the builtin, and a name in esbuild's `external` option stays external. In a Node build, the name always means the builtin. `require("events/")`, with a trailing slash, always means the npm package.
 
@@ -672,16 +692,66 @@ banner: {
 }
 ```
 
-**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL. The plugin reads no `package.json` for it, so `browser` and `imports` maps do not apply to that file.
+**Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL. The plugin reads no `package.json` for it, so `browser` and `imports` maps do not apply to that file. Two imports of a URL are not loaded: one that esbuild's `external` option matches, and a `url()` token in a stylesheet.
+
+### Tree shaking
+
+A package can declare `"sideEffects": false` in its `package.json`. That means: a file of the package has no effect when nothing uses its exports. esbuild then leaves such a file out of the bundle. esbuild reads the field only for a package on disk, so the plugin passes it on for each published file.
+
+- `false` applies to every script of the package.
+- A list names the files that do have side effects, such as `["./src/polyfill.js", "*.css"]`. A script that no entry matches has none. An entry can have `*`, `**`, and `?`. An entry with no slash matches a file in any directory.
+- The plugin passes the field on for scripts only. An import of a stylesheet or of another file that is not a script stays in the bundle.
+- A CDN build is one module that the CDN made. The plugin has no `package.json` for it, so a build gets no `sideEffects`. To get this kind of tree shaking for a package, set `mode: "published"` for it.
+
+esbuild removes `import "pkg"`, an import with no names, when the package declares `"sideEffects": false`, and it reports its warning `ignored-bare-import`. It does the same for a package on disk. One difference exists. A package can have such an import of one of its own files, as `@emotion/react` and `xstate` have. For a package in `node_modules` esbuild hides the warning. A module from a CDN is not in `node_modules`, so the build reports it. The bundle is the same in both cases. To silence the warning, set esbuild's `logOverride: { "ignored-bare-import": "silent" }`.
+
+### Stylesheets
+
+esbuild bundles CSS: an `@import` rule and a `url()` token are imports. These rules apply to a stylesheet from a CDN:
+
+- A path with no `./`, such as `url(fonts/a.woff2)` or `@import "base.css"`, is a relative URL in CSS. The plugin requests the file beside the stylesheet. If the CDN has no such file, the path names a package. If the package of the stylesheet declares a dependency with the name of the first part of the path, the path names that package, and the plugin makes no request for a relative file.
+- `url(#name)` names an element of the document. It stays as written.
+- A `url()` token with an absolute URL, such as `url(https://example.com/a.png)` or `url(//example.com/a.png)`, stays as written, as in esbuild alone. This also applies to your own stylesheets. An `@import` of an absolute URL is bundled.
+- A file that a `url()` names needs a loader, such as `loader: { ".woff2": "file" }`. [Loaders](#loaders) describes this.
+
+### Other plugins
+
+esbuild asks the plugins in the order of the `plugins` list, and the first answer wins. This plugin answers for every import that is not a relative path. So a plugin that comes after it does not get these imports:
+
+- A name that looks like a package, such as `app-config`. The plugin requests it from the CDN.
+- A name with a scheme, such as `virtual:config`. The plugin leaves it external, with a warning.
+
+If another plugin provides a module with such a name, register that plugin before this one:
+
+```js
+plugins: [virtualModules(), CDNImports()];
+```
+
+If you cannot change the order, list the name in [`exclude`](#exclude): `exclude: ["app-config", "virtual:config"]`. The plugin then leaves the import to the plugins after it.
+
+One case needs neither. A plugin that maps a name to a file on disk works in each position, because the plugin asks esbuild and the plugins after it whether a name is a [file of your project](#how-imports-resolve).
 
 ## Loaders
 
 The plugin chooses the esbuild loader for each downloaded module from the final response URL:
 
-1. esbuild's `loader` option, by file extension. For example, `loader: { ".wasm": "file" }` emits a remote `.wasm` file as an asset.
-2. esbuild's defaults: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.json`, `.css`, and `.txt`.
-3. For any other URL, the plugin's `defaultLoader` option if you set it.
-4. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
+1. The `type` attribute of the import. `import data from "https://example.com/settings" with { type: "json" }` uses the JSON loader, whatever the URL and the content type are.
+2. esbuild's `loader` option, by file extension. For example, `loader: { ".wasm": "file" }` emits a remote `.wasm` file as an asset.
+3. esbuild's defaults: `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts`, `.cts`, `.tsx`, `.json`, `.css`, `.module.css`, and `.txt`.
+4. For any other URL, the plugin's `defaultLoader` option if you set it.
+5. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
+
+**Extensions with more than one part.** As in esbuild, the longest extension that has a loader wins. `button.module.css` uses the `local-css` loader, which is esbuild's default for `.module.css`, and `style.css` uses the `css` loader. An entry of the `loader` option can have more than one part too: `loader: { ".module.css": "css" }`.
+
+**A file with no loader.** esbuild has no loader for a font, an image, or a `.wasm` file unless you set one. Without one, the build fails with an error that names the URL, the extension, and the option:
+
+```text
+No loader is configured for ".woff2" files: https://unpkg.com/katex@0.16.11/dist/fonts/KaTeX_AMS-Regular.woff2. Set a loader for the extension in esbuild's "loader" option, such as loader: { ".woff2": "file" }, or set the plugin's "defaultLoader" option.
+```
+
+The plugin reports this error in two cases. The URL has the extension of a file type that is no script: `.wasm`, `.node`, `.md`, `.html`, `.vue`, `.svelte`, `.astro`, an image, or a font. Or the URL has another extension, and the content type is that of an image, a font, audio, video, or binary data. A URL with no extension keeps rule 5. So does a URL whose last part has a dot but names no file type, such as the module `util.inspect`.
+
+**Files that esbuild emits.** With the `file` and `copy` loaders esbuild writes the file to the output directory, and with the `dataurl` loader it puts the file into the bundle. esbuild takes the name of the file, and the type of the data URL, from the module ID. The module ID is the URL by which esbuild knows a module, for example in the metafile. The plugin therefore gives such a module an ID with no query: the URL of the file without `?target=es2022` or `?raw=true`. The emitted file is named `logo-<hash>.svg`, and an SVG gets the type `image/svg+xml`. A query or fragment that the import itself has stays behind the name where the bundle refers to the file, as esbuild keeps it for a file on disk: `url(./font.woff2?v=3#iefix)` becomes `url(./font-<hash>.woff2?v=3#iefix)`. The plugin still sends the query to the CDN. It never sends a fragment. `assetNames` and `publicPath` apply as for a local file. `[dir]` is empty, because a CDN module is in no directory of your project.
 
 In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to. With a [lockfile](#lockfile), a rebuild asks only for a tag or range that has no entry.
 
@@ -707,6 +777,9 @@ The resolver is split by the question each module answers:
 | How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/cdn-module-load-result.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`            |
 | What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`, `src/cdn-build-failure-reason.ts`                                                               |
 | What does a `require()` of a shared package get?                   | `src/shared-package-commonjs-view.ts`, with the rule in `src/npm-package-resolver.ts`                                        |
+| Is a name that looks like a package a file of my project?          | `src/project-file-resolver.ts`                                                                                               |
+| Which module ID does a file that esbuild emits get?                | `src/emitted-file-module-id.ts`                                                                                              |
+| How does esbuild's `alias` option apply?                           | `src/esbuild-alias-option.ts`, `src/esbuild-alias-resolver.ts`                                                               |
 
 Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
 

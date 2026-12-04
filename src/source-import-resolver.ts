@@ -5,11 +5,19 @@ import type { CdnImportsContext } from "./cdn-imports-context";
 import { cdnProviders } from "./cdn-provider-registry";
 import { markProjectDependenciesShared } from "./duplicate-package-report";
 import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias-option";
-import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
+import {
+  isExternalImport,
+  isRuntimeSchemeImport,
+  warnRuntimeSchemeImport,
+} from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
 import { describeUserFileImporter } from "./package-importer";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { findProjectFile, isProjectFileQuestion } from "./project-file-resolver";
 import { isBrowserBuild } from "./published-package-resolver";
+
+// esbuild resolves a `data:` URL itself, and it reports its own error for a `file:` URL.
+const SCHEME_THAT_ESBUILD_READS = /^(?:data|file):/iu;
 
 /**
  * Resolves an import written in the user's own files; `null` leaves the import to esbuild.
@@ -26,7 +34,9 @@ export async function resolveSourceImport(
   const { resolvedOptions, build, externals, debugLog, projectPackageJsonReader } = context;
   const { packageVersionLockfile } = context;
 
-  if (args.kind === "entry-point") {
+  // The second case is the plugin's own question to esbuild's resolver, which esbuild hands
+  // to every plugin first.
+  if (args.kind === "entry-point" || isProjectFileQuestion(context, args)) {
     return null;
   }
 
@@ -34,6 +44,13 @@ export async function resolveSourceImport(
     if (resolvedOptions.relativeImportsHandler) {
       return resolvedOptions.relativeImportsHandler(args, build);
     }
+    return null;
+  }
+
+  // With esbuild's `packages: "external"`, every package import stays in the output. esbuild
+  // applies the option in its own resolver, after the plugins and after `alias`, so the plugin
+  // leaves each import to it and requests nothing. An absolute path is no package import.
+  if (build.initialOptions.packages === "external" && !args.path.startsWith("/")) {
     return null;
   }
 
@@ -57,9 +74,19 @@ export async function resolveSourceImport(
     return { path: providerPath, namespace: "cdn-imports" };
   }
 
-  // cdn-resolve v3 only parses npm names; runtime schemes can still be external.
-  if (isRuntimeSchemeImport(args.path) && isExternalImport(args.path, externals)) {
-    return { external: true, path: args.path };
+  // An import with a scheme, such as "node:fs" or "cloudflare:email", names a module of the
+  // runtime and no npm package. It stays external, as it does inside a package. The warning
+  // tells the user so, unless esbuild's `external` option or Node itself knows the module.
+  if (isRuntimeSchemeImport(args.path)) {
+    if (SCHEME_THAT_ESBUILD_READS.test(args.path)) return null;
+    // `exclude` leaves the name to esbuild and to a plugin that comes after this one.
+    if (resolvedOptions.exclude.includes(args.path)) return null;
+    if (isExternalImport(args.path, externals)) return { external: true, path: args.path };
+    return {
+      external: true,
+      path: args.path,
+      warnings: [{ text: warnRuntimeSchemeImport(args.path) }],
+    };
   }
 
   let parsed: ReturnType<typeof parsePackage>;
@@ -74,20 +101,34 @@ export async function resolveSourceImport(
     return null;
   }
 
-  // A name in `externals` is in esbuild's `external` option or is a Node builtin. A browser has
-  // no builtins, and npm has packages named like them, such as "events" and "buffer". So in a
-  // browser build such a name can still mean the npm package, unless the user made it external.
+  // An entry of esbuild's `external` option names a package without a version. The plugin
+  // lets an import carry one, so "dep@1.0.0" and "dep@1.0.0/sub" match the entries "dep" and
+  // "dep/sub" too. The import stays in the output as written.
+  const userExternals = build.initialOptions.external ?? [];
+  const withoutVersion = parsed.name + (parsed.path ?? "");
+  if (
+    isExternalImport(args.path, userExternals) ||
+    isExternalImport(withoutVersion, userExternals)
+  ) {
+    return { external: true, path: args.path };
+  }
+
+  // A Node builtin stays external. A browser has no builtins, and npm has packages named like
+  // them, such as "events" and "buffer". So in a browser build such a name can still mean the
+  // npm package.
   const external = isExternalImport(args.path, externals);
-  const mayNameBrowserPackage =
-    isBrowserBuild(build) &&
-    !args.path.startsWith("node:") &&
-    !isExternalImport(args.path, build.initialOptions.external ?? []);
+  const mayNameBrowserPackage = isBrowserBuild(build) && !args.path.startsWith("node:");
   if (external && !mayNameBrowserPackage) {
     return {
       external: true,
       path: args.path,
     };
   }
+
+  // A file of the project wins over a package of the same name: tsconfig `paths` and `baseUrl`
+  // map such a name to a file, and in a stylesheet "theme.css" is the file beside it.
+  const projectFile = await findProjectFile(context, args);
+  if (projectFile) return projectFile;
 
   // The `packageJson` option names a file that cannot be read, or the lockfile is not valid.
   // The build has failed with that error at its start, so nothing is requested for it.

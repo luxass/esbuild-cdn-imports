@@ -135,6 +135,31 @@ Read this list even if you pass no removed option.
 - **URLs in a CDN build.** A CDN build names other packages by URL. The plugin now requests such a package like a bare import of it, with the package's own `cdn`, `mode`, and `build`. Version 2 used the URL as written and only replaced a pinned version. On esm.sh the query of such a URL now comes from your options, not from the URL. On jsDelivr the plugin replaces a tag or range in such a URL with the exact version.
 - **Option errors.** `CDNImports()` throws an error for an unknown `cdn`, `mode`, `duplicates`, or `build.target`, and for `build` on jsDelivr.
 
+### esbuild options and your own files
+
+Version 2 answered for every import that looked like a package, before esbuild read its own options. Version 3 follows esbuild in these cases. The [README](./README.md#how-imports-resolve) describes each rule.
+
+- **Files of your project.** A name that tsconfig `paths` or `baseUrl` maps to a file now loads that file. So does `@import "theme.css"` or `url(logo.png)` in your own stylesheet when the file is beside the stylesheet. Version 2 requested each of them from the CDN as a package. If you listed such names in `exclude` to work around this, you can remove them. A workspace package that `node_modules` links to a directory of your project now loads from that directory too. A package that is installed in `node_modules` still comes from the CDN.
+- **esbuild `alias`.** The option now applies. `alias: { react: "preact/compat" }` loads `preact/compat` from the CDN for `import "react"`. Version 2 ignored the option and loaded React.
+- **esbuild `external`.** An entry now also matches an import with a version: `external: ["react"]` keeps `import "react@19.1.0"` in the output. An entry can now match an `https://` import in your own files. Version 2 loaded both.
+- **esbuild `packages: "external"`.** With this option the plugin now requests nothing: esbuild keeps every package import in the output. Version 2 ignored the option and bundled the packages.
+- **Runtime modules.** An import with a scheme in your own files, such as `cloudflare:email`, now stays external, with a warning. Version 2 left it to esbuild, which failed the build unless `external` listed it. This also applies to a name such as `virtual:config` when the plugin that provides it comes after this one. Register that plugin first, or list the name in `exclude`. The [README](./README.md#other-plugins) describes this.
+
+### Stylesheets, assets, and loaders
+
+- **`url()` with an absolute URL.** `url(https://example.com/a.png)` in a stylesheet now stays as written, as in esbuild alone. Version 2 downloaded the file. An `@import` of an absolute URL is still bundled.
+- **Paths in a CDN stylesheet.** `url(fonts/a.woff2)` and `@import "base.css"` in a stylesheet of a package now name the file beside the stylesheet. Version 2 requested a package named `fonts` or `base.css`, so a stylesheet such as KaTeX's did not build. `url(#name)` stays as written.
+- **A file with no loader.** A font, an image, or a `.wasm` file that has no loader now fails the build with an error that names the URL and the `loader` entry to add. Version 2 loaded such a file with `defaultLoader`, which was JavaScript unless you set it, and esbuild reported a syntax error. `defaultLoader` still applies when you set it.
+- **`.module.css`.** A file whose name ends with `.module.css` now uses esbuild's `local-css` loader, as a local file does: the import gives the class names. Set `loader: { ".module.css": "css" }` for a global stylesheet. An entry of `loader` with more than one part, such as `.module.css`, now applies.
+- **Names of emitted files.** With the `file` and `copy` loaders, a query in the URL of a file is no longer a part of the name of the emitted file. `import url from "https://example.com/a.wasm?v=2"` now emits `a-<hash>.wasm`, and the import gives `./a-<hash>.wasm?v=2`. Version 2 named the file `a-<hash>.wasm?v=2`.
+- **`with { type: "json" }`.** An import with this attribute now uses the JSON loader for every URL.
+
+### Published files
+
+- **`sideEffects`.** The plugin now passes the `sideEffects` field of a package's `package.json` on to esbuild. A script of a package with `"sideEffects": false` leaves the bundle when nothing uses its exports, and esbuild removes `import "pkg"` of such a package with its warning `ignored-bare-import`. This is what esbuild does for a package in `node_modules`. The warning can also name an import inside a package, which esbuild hides for `node_modules`; `logOverride: { "ignored-bare-import": "silent" }` turns it off. Bundles can get smaller. A package that declares the field although a file does have an effect loses that effect. A CDN build is not affected.
+- **TypeScript source.** A relative import in a published TypeScript file now finds `./impl.ts` for `./impl` and for `./impl.js`, as esbuild does for local files. Version 2 requested the path as written. Imports in JavaScript files are requested as before.
+- **`import "pkg/"`.** A trailing slash names the package itself. For a CDN build on esm.sh and esm.unpkg.com, `pkg/` is now the same module as `pkg`.
+
 ### Versions
 
 An exact version is one published version, such as `19.3.1`. A tag such as `latest` and a range such as `^19.0.0` are not exact. The [README](./README.md#versions-1) describes the rule in full.

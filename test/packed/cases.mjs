@@ -5,6 +5,7 @@ import { browserLibraryCases } from "./browser-library-cases.mjs";
 import { buildFallbackCases } from "./build-fallback-cases.mjs";
 import { buildFileVersionCases } from "./build-file-version-cases.mjs";
 import { buildSettingsCases } from "./build-settings-cases.mjs";
+import { ecosystemCases } from "./ecosystem-cases.mjs";
 import { exportCases } from "./export-cases.mjs";
 import { identityCases } from "./identity-cases.mjs";
 import { lockfileCases } from "./lockfile-cases.mjs";
@@ -47,4 +48,5 @@ export const cases = [
   ...buildFileVersionCases,
   ...buildSettingsCases,
   ...sharedRequireCases,
+  ...ecosystemCases,
 ];

@@ -16,7 +16,7 @@ export type ResolvedPackageMode = "cdn-build" | "published";
 /** The package that a URL in a provider's build names, such as `/npm/react@19.0.0/jsx-runtime/+esm`. */
 export interface BuiltPackageUrl {
   name: string;
-  /** The version, tag, or range in the URL, decoded. */
+  /** The version, tag, or range in the URL, decoded; the range `*` for a URL with no version. */
   requested: string;
   /** The path after the version, with its leading slash and without the provider's build suffix. */
   subpath: string;

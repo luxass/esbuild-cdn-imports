@@ -2,10 +2,14 @@ import type { ESMOptions } from "cdn-resolve";
 import { buildESMUrl } from "cdn-resolve";
 
 import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
+import { ANY_PACKAGE_VERSION } from "../package-versions";
 import type { CdnBuildOptions } from "../plugin-options";
 
 // A leading "*" marks a build that leaves every dependency external.
 const ESM_SH_PACKAGE = /^\/\*?((?:@[^/@]+\/)?[^/@*]+)@([^/]+)(\/.*)?$/u;
+// A build names a package that its importer does not declare with no version, such as
+// /react-dom?target=es2022 for an optional peer dependency. esm.sh answers with the newest version.
+const ESM_SH_UNVERSIONED_PACKAGE = /^\/\*?((?:@[^/@]+\/)?[^/@*]+)(\/.*)?$/u;
 // esm.sh build output lives under a target segment: /react@19.1.0/es2022/react.mjs.
 const ESM_SH_BUILD_OUTPUT = /^\/(?:es\d{4}|esnext|deno|denonext|node|X-[\w-]+)\//u;
 
@@ -56,14 +60,30 @@ export function toEsmShPublishedFileUrl(url: URL): URL {
   return published;
 }
 
-/** Reads the package of an esm.sh package URL such as `/react@>=18.0.0?target=es2022`; a build output path names none. */
+/**
+ * Reads the package of an esm.sh package URL with no version, such as `/react-dom?target=es2022`
+ * or `/preact/compat?target=es2022`. Only a package URL has a `target`: esm.sh writes one on each
+ * package URL in a build, and its substitutes for Node builtins, such as `/node/process.mjs`,
+ * have none.
+ */
+function readUnversionedEsmShPackageUrl(url: URL): BuiltPackageUrl | undefined {
+  if (!url.searchParams.has("target")) return undefined;
+  const [, name, subpath = ""] = ESM_SH_UNVERSIONED_PACKAGE.exec(url.pathname) ?? [];
+  if (!name || ESM_SH_BUILD_OUTPUT.test(subpath)) return undefined;
+  return { name, requested: ANY_PACKAGE_VERSION, subpath };
+}
+
+/**
+ * Reads the package of an esm.sh package URL such as `/react@>=18.0.0?target=es2022`; a build
+ * output path names none. A package URL with no version asks for any version.
+ */
 export function readEsmShBuiltPackageUrl(url: URL): BuiltPackageUrl | undefined {
-  const [, name, version, subpath = ""] = ESM_SH_PACKAGE.exec(url.pathname) ?? [];
-  if (!name || !version) return undefined;
-  // A build output path belongs to the package URL that re-exported it, which was planned already.
-  if (ESM_SH_BUILD_OUTPUT.test(subpath)) return undefined;
   // A file that was requested as published is no build, whoever names it.
   if (url.searchParams.has("raw")) return undefined;
+  const [, name, version, subpath = ""] = ESM_SH_PACKAGE.exec(url.pathname) ?? [];
+  if (!name || !version) return readUnversionedEsmShPackageUrl(url);
+  // A build output path belongs to the package URL that re-exported it, which was planned already.
+  if (ESM_SH_BUILD_OUTPUT.test(subpath)) return undefined;
   return { name, requested: decodeURIComponent(version), subpath };
 }
 

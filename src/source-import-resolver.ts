@@ -4,6 +4,7 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 import type { CdnImportsContext } from "./cdn-imports-context";
 import { cdnProviders } from "./cdn-provider-registry";
 import { markProjectDependenciesShared } from "./duplicate-package-report";
+import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias-option";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
 import { describeUserFileImporter } from "./package-importer";
@@ -13,11 +14,14 @@ import { isBrowserBuild } from "./published-package-resolver";
 /**
  * Resolves an import written in the user's own files; `null` leaves the import to esbuild.
  * The version of a package is, in order: its `versions` pin, the version in the specifier, the
- * range that the project's `package.json` declares, and `latest`.
+ * range that the project's `package.json` declares, and `latest`. An import that esbuild's
+ * `alias` option replaces is resolved as the import of its target; `aliasApplied` says that
+ * `args.path` is such a target already.
  */
 export async function resolveSourceImport(
   context: CdnImportsContext,
   args: OnResolveArgs,
+  { aliasApplied = false }: { aliasApplied?: boolean } = {},
 ): Promise<OnResolveResult | null | undefined> {
   const { resolvedOptions, build, externals, debugLog, projectPackageJsonReader } = context;
   const { packageVersionLockfile } = context;
@@ -31,6 +35,19 @@ export async function resolveSourceImport(
       return resolvedOptions.relativeImportsHandler(args, build);
     }
     return null;
+  }
+
+  // esbuild's `alias` option replaces one package with another. esbuild applies it after the
+  // plugins, so the plugin applies it here, one time for an import. As in esbuild, the alias
+  // comes first: `exclude` and esbuild's `external` option then apply to the target.
+  if (!aliasApplied) {
+    const target = applyEsbuildAlias(build.initialOptions.alias, args.path);
+    if (target !== undefined) {
+      debugLog("Applied esbuild's alias option:", { original: args.path, target });
+      // esbuild resolves a file path, and it applies the alias itself to do so.
+      if (isAliasedFilePath(target)) return null;
+      return resolveSourceImport(context, { ...args, path: target }, { aliasApplied: true });
+    }
   }
 
   // A provider may accept a path copied from its own pages, as jsDelivr does for /npm/….

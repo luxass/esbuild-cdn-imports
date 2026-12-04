@@ -32,7 +32,7 @@ await build({
       cdn: "esm",
       versions: {
         // The version of the package to use
-        // If not specified, the latest version will be used
+        // If not specified, the range in your package.json is used, and then the latest version
         react: "19.1.0",
         "react-dom": "19.1.0",
       },
@@ -58,6 +58,7 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `mode`                   | `"auto" \| "cdn-build" \| "published"` | `"auto"` | CDN build or published files.                                  |
 | `build`                  | object                                 | `{}`     | Settings for CDN builds.                                       |
 | `versions`               | `Record<string, string>`               | `{}`     | The version of a package: exact, a range, or a tag.            |
+| `packageJson`            | `boolean \| string`                    | `true`   | The versions of your own imports, from your `package.json`.    |
 | `packages`               | `Record<string, PackageSettings>`      | `{}`     | `cdn`, `mode`, and `build` for single packages.                |
 | `duplicates`             | `"warn" \| "error" \| "ignore"`        | `"warn"` | What the plugin does when the bundle contains a package twice. |
 | `exclude`                | `string[]`                             | `[]`     | Packages that the plugin leaves to esbuild.                    |
@@ -65,7 +66,7 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `relativeImportsHandler` | function                               | not set  | A callback for relative imports in your own files.             |
 | `debug`                  | `boolean`                              | `false`  | Logs each resolve and load step with `console.debug`.          |
 
-The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, or `build.target`, for `build` on jsDelivr, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
+The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, or `build.target`, for `build` on jsDelivr, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
 
 ### `cdn`
 
@@ -131,9 +132,56 @@ These options look alike but do different things:
 
 ### `versions`
 
-A value is an exact version, a range, or a tag: `{ react: "19.1.0", preact: "^10.26.0", zod: "next" }`. A package without an entry uses the version in the import, then the range that the importing package declares, then `latest`.
+A value is an exact version, a range, or a tag: `{ react: "19.1.0", preact: "^10.26.0", zod: "next" }`. A package without an entry uses the version in the import, then the range that the importer declares, then `latest`. For an import in a package, the importer is that package. For an import in your own files, the importer is your project, and [`packageJson`](#packagejson) sets where the plugin reads its ranges.
 
 You do not need a pin to get one copy of a package. [Versions](#versions-1) describes how the plugin selects one exact version for each package. Use a pin when a build must get the same version each time.
+
+### `packageJson`
+
+The plugin reads the versions of your own imports from the `package.json` of your project. An import in your own files with no version and no [`versions`](#versions) pin requests the range that this file declares for the package.
+
+```json
+{
+  "dependencies": {
+    "react": "^18.2.0"
+  }
+}
+```
+
+```js
+// Requests react@^18.2.0. Without the entry in package.json, it requests react@latest.
+import { createElement } from "react";
+```
+
+| Value            | Effect                                                                                                                                                                                             |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `true` (default) | The plugin uses the nearest `package.json` at or above the directory of the file that contains the import.                                                                                         |
+| a path           | The plugin uses this `package.json` for all your files. The path names the file, or the directory that holds it. A relative path starts at esbuild's `absWorkingDir`, or at the current directory. |
+| `false`          | The plugin reads no `package.json`.                                                                                                                                                                |
+
+The plugin reads four fields in this order: `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`. The first field that declares the package wins.
+
+These rules apply:
+
+- **The nearest file is the project.** With `true`, the search stops at the first `package.json` that it finds. If that file does not list the package, the import means `latest`. The plugin does not read a `package.json` above it. Node.js finds the `package.json` of a file in the same way. In a monorepo, each package therefore gets the versions of its own `package.json`. If the root file holds your versions, set `packageJson` to its path.
+- **Some ranges count as not declared.** A CDN cannot resolve `workspace:`, `catalog:`, `file:`, `link:`, a git URL, an `http:` or `https:` URL, `*`, or an empty string. The plugin ignores such an entry and reads the next field.
+- **An `npm:` alias names the real package.** With `"my-react": "npm:react@^18.2.0"`, the import `my-react` requests `react@^18.2.0`.
+- **The range is not a pin.** It is the request of the imports in your own files only. A library gets the same version if the range of the library allows it, as [Versions](#versions-1) describes. A library whose range excludes that version gets a version of its own, and the plugin reports the two versions. Use [`versions`](#versions) to request one version for every importer.
+- **A declared package is a shared package.** The plugin reports two versions of it, as [`duplicates`](#duplicates) describes.
+- **A declared package can have the name of a Node builtin.** If the file declares `events` or `buffer`, an import of that name in a browser build means the npm package. [How imports resolve](#how-imports-resolve) describes this.
+- **The plugin does not read `overrides` or `resolutions`.** It also does not read your lockfile or the `node_modules` directory. The CDN selects the newest version that the range allows. That version can be newer than the version that you installed. To get one fixed version, pin an exact version in `versions`.
+
+If the plugin finds no `package.json`, or cannot use the file that it finds, nothing is declared and each import means `latest`. This applies to `true` only. A file that the plugin cannot use is one that it cannot read, or one that does not contain a JSON object. Source from esbuild's `stdin` option has no directory unless you set `resolveDir`, so `true` reads no file for it. esbuild itself reads the `package.json` files above your files on disk, and it fails the build if one of them has a JSON syntax error.
+
+If `packageJson` is a path and the plugin cannot use that file, the build fails when it starts. The error names the path:
+
+```text
+Cannot read the package.json that the "packageJson" option names: /projects/app/config/package.json. The file does not exist.
+```
+
+The plugin reads each `package.json` one time in a build. In watch and serve mode, each rebuild reads the files again. With `debug: true`, the plugin logs the file and the range for each import that gets its version from a `package.json`.
+
+A CDN build of a library can name an exact version of a package on another major version than your range. For example, jsDelivr's build of `zustand@5.0.3` names `react@19.0.0`, and your `package.json` declares `"react": "^18.2.0"`. The plugin then reads the `package.json` of zustand. It declares the range `react@>=18.0.0`, and React 18 satisfies it. So zustand gets your React 18, and the bundle contains one React. [The version already in the build wins](#the-version-already-in-the-build-wins) describes this rule.
 
 ### `packages`
 
@@ -164,9 +212,10 @@ The plugin has two reports:
 - **Two versions.** The build has two versions of a shared package. The report names the package, both versions, and who imports each version: a file of yours, or the importing package as `name@version`. It also names the pin that requests one version, such as `versions: { "react": "19.3.1" }`.
 - **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. This occurs when one file has an `import` of the package and another file calls `require()` for it. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "react": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count.
 
-A shared package is a package that your code and a library must use as one instance, as React is. The plugin treats a package as shared in three cases:
+A shared package is a package that your code and a library must use as one instance, as React is. The plugin treats a package as shared in four cases:
 
 - A file of yours imports the package, or a file of it.
+- The `package.json` of your project declares it. [`packageJson`](#packagejson) describes which file that is and which entries count.
 - A package in the build declares it in `peerDependencies`. The plugin reads this from the `package.json` of a package that it requests as published files.
 - `versions` has a pin for the package.
 
@@ -178,7 +227,7 @@ This is the report of two versions:
 Two versions of one package are in the bundle: react@19.3.1, which src/app.js imports as react@latest, and react@18.3.1, which some-library@2.0.0 imports as react@^18.0.0. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { "react": "18.3.1" } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.
 ```
 
-The pin in the report is the version that the other package asked for, when one of the two importers is a file of yours. A pin always applies to your own imports, but it applies to a library's dependency only when the library allows the pin's major version. If both importers are packages, the report names the newer version.
+The pin in the report is the version that the other package asked for, when one of the two importers is a file of yours. A pin always applies to your own imports, but it applies to a library's dependency only when the library allows the pin. If both importers are packages, the report names the newer version.
 
 In two cases the plugin knows why the bundle has two versions: a `versions` pin that the range of a dependency excludes, and a CDN build that needs another major version than a pin. The warning for that case is then the report. It names the cause, and `duplicates` applies to it. A pinned package is a shared package, so with `"error"` the build fails when a pin cannot apply.
 
@@ -198,7 +247,23 @@ The plugin gives each package request an exact version before it writes the URL 
 
 > One package gets one exact version in a build, unless two requests cannot share one.
 
-The plugin selects the version of a request in this order:
+An import in your own files requests a version in this order:
+
+1. The [`versions`](#versions) pin of the package.
+2. The version in the import, such as `import "react@19.0.0"`.
+3. The range that the `package.json` of your project declares for the package. [`packageJson`](#packagejson) describes which file the plugin reads.
+4. The tag `latest`.
+
+Here is an example. The `package.json` declares `"ms": "^2.0.0"` and `"react": "^18.2.0"`, and the options are `versions: { ms: "2.1.3" }`:
+
+```js
+import ms from "ms"; // ms@2.1.3, from the pin
+import { h } from "preact@10.26.9"; // preact@10.26.9, from the import
+import { createElement } from "react"; // react@^18.2.0, from package.json
+import { z } from "zod"; // zod@latest
+```
+
+What an import requests can be a tag or a range. The plugin then selects the exact version of each request, also of a request in a package, in this order:
 
 1. The [`versions`](#versions) pin of the package, where the pin applies. [How imports resolve](#how-imports-resolve) describes where it applies.
 2. An exact version that you or a package author wrote, such as `import "react@19.0.0"` or `"dependencies": { "dep": "1.2.3" }`. The plugin uses it as written.
@@ -207,7 +272,7 @@ The plugin selects the version of a request in this order:
 
 If the CDN gives no `package.json` for a tag or range, or one without an exact version, the plugin keeps the tag or range in the URL and reports a warning.
 
-Here is an example. Your code imports React and zustand, and the options pin nothing:
+Here is an example. Your code imports React and zustand. The options pin nothing, and your `package.json` declares neither package:
 
 ```js
 import { createElement } from "react";
@@ -218,19 +283,22 @@ import { create } from "zustand";
 2. zustand imports React too. Each CDN writes that import in its own way in its build of zustand. esm.sh writes the range `react@>=18.0.0`. jsDelivr and esm.unpkg.com write the exact version that was the newest when they made the build, for example `react@19.0.0`.
 3. The build already has React `19.3.1`. The range allows that version, and `19.0.0` has the same major version. So zustand gets React `19.3.1` too.
 
-The bundle contains one React, and you did not pin it.
+The bundle contains one React, and you did not pin it. If your `package.json` declares `"react": "^18.2.0"`, step 1 gets React `18.3.1`. On esm.sh, zustand's range allows that version. On jsDelivr and esm.unpkg.com, the build of zustand names React `19.0.0`, which is another major version. The plugin then reads the range that zustand declares, and that range allows `18.3.1` too. On each CDN the bundle contains one React, and it is the one that your project declares.
 
 ### The version already in the build wins
 
-A request can share a version that the build already has in three cases:
+A request can share a version that the build already has in four cases:
 
 - The request is a range, and the version satisfies it. `react@>=18.0.0` shares `19.3.1`.
 - The request is a tag, and the same tag got that version earlier in the build.
 - The request is an exact version in a URL that a CDN build names, and the version has the same major version. Below 1.0.0, it must have the same minor version. `react@19.0.0` in a jsDelivr build shares `19.3.1`.
+- The request is an exact version in a URL that a CDN build names, the version has another major version, and the package that the build belongs to declares a range that the version satisfies. `react@19.0.0` in jsDelivr's build of zustand shares `18.3.1`, because zustand declares `react@>=18.0.0`.
 
-In the third case the CDN selected the exact version, at the time when it made the build. No author wrote it. That version can be older or newer than the version your code gets, and the version in the build wins in both cases. If the build has more than one version that the request can share, the request gets the highest.
+In the third and fourth case the CDN selected the exact version, at the time when it made the build. No author wrote it. That version can be older or newer than the version your code gets, and the version in the build wins in both cases. If the build has more than one version that the request can share, the request gets the highest.
 
-A request does not share a version of another major version. If your code gets React 19 and a library asks for `react@^18.0.0`, the bundle contains both. The plugin reports them, because your code imports React, and that makes it a shared package. Two versions of a package that only libraries use as a regular dependency are normal, and the plugin does not report them. [`duplicates`](#duplicates) describes the report.
+A URL in a CDN build contains no range. The same major version is therefore an assumption, and the plugin uses it first because it needs no request. Only when the versions have different major versions does the plugin read the range. It requests the `package.json` of the package that the build belongs to, from the CDN of that build, and reads `optionalDependencies`, `dependencies`, and `peerDependencies`. This is one request for each such package in a build. The plugin makes no such request when the build has no version of the package yet, or has one with the same major version. If the plugin cannot read that `package.json`, or the file declares no range for the package, the request keeps its own version.
+
+A request does not share a version that its importer does not allow. If your code gets React 19 and a library asks for `react@^18.0.0`, the bundle contains both. The same applies to a CDN build of a library that declares `preact@10.x` when your code gets Preact 11. The plugin reports them, because your code imports React, and that makes it a shared package. Two versions of a package that only libraries use as a regular dependency are normal, and the plugin does not report them. [`duplicates`](#duplicates) describes the report.
 
 ### The order of requests
 
@@ -238,7 +306,7 @@ The version that a package gets can depend on which request comes first. Here is
 
 Both orders give one copy of `dep`, but not the same version. esbuild reads the two libraries at the same time, so the order can change between builds. To get the same version in each build, pin the package: `versions: { dep: "1.9.0" }`. A lockfile, which is a file that records the selected versions, will make the result stable without a pin. The plugin does not have a lockfile yet.
 
-The plugin starts each build with no versions. In watch and serve mode, each rebuild selects the versions again.
+The plugin starts each build with no versions. In watch and serve mode, each rebuild selects the versions again, and reads your `package.json` again.
 
 ## How imports resolve
 
@@ -250,7 +318,7 @@ The CDN selects the files of a build, so esbuild's `platform` and `conditions` m
 
 **URLs in a CDN build.** A CDN build names other packages by URL, such as `/npm/react@19.0.0/+esm`, `/react@>=18.0.0?target=es2022`, or `https://esm.unpkg.com/react@19.3.1`. The plugin requests such a package like a bare import of it. It uses the package's own `cdn`, `mode`, and `build`. So your import of a package and a build's import of it name one module. The plugin selects the version in this order:
 
-1. A `versions` pin, when the build's version allows the pin's major version (its minor version below 1.0.0). If the build asks for another major version than the pin, the plugin keeps the build's version and reports a warning.
+1. A `versions` pin, when the build's version allows the pin's major version (its minor version below 1.0.0). If the URL names an exact version of another major version, the plugin reads the range that the package of the build declares, as [Versions](#the-version-already-in-the-build-wins) describes. The pin applies when that range allows it. Otherwise the plugin keeps the build's version and reports a warning.
 2. The version that `build.deps` names for the package.
 3. The version in the URL.
 
@@ -270,7 +338,7 @@ esm.sh has no build for a package whose entry is a JSON file, such as `spdx-lice
 
 **Published files.** This is the default on UNPKG, for every `require()`, and for a Node build. On jsDelivr it also applies to builds with custom conditions. The plugin resolves the package like npm and a bundler do:
 
-1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. A pin always applies to your own imports and to peer dependencies. For a package's regular dependency it applies when the declared range allows the pin's major version (its minor version below 1.0.0), as `^19.2.0` allows a pin of `19.1.0`. A package that needs another major version, as `^4.0.0` beside a pin of `6.2.1`, gets that version as well, with a warning. The plugin then selects the exact version, as [Versions](#versions-1) describes, and uses it in every file URL. A range shares a version that the build already has, so two ranges that allow one version share one module. The `package.json` that answers a tag or range is also the `package.json` of the exact version, so the plugin requests it one time.
+1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. For an import in your own files, the range comes from the `package.json` of your project, as [`packageJson`](#packagejson) describes. A pin always applies to your own imports and to peer dependencies. For a package's regular dependency it applies when the declared range allows the pin's major version (its minor version below 1.0.0), as `^19.2.0` allows a pin of `19.1.0`. A package that needs another major version, as `^4.0.0` beside a pin of `6.2.1`, gets that version as well, with a warning. The plugin then selects the exact version, as [Versions](#versions-1) describes, and uses it in every file URL. A range shares a version that the build already has, so two ranges that allow one version share one module. The `package.json` that answers a tag or range is also the `package.json` of the exact version, so the plugin requests it one time.
 2. It selects the entry from `exports`, or from the legacy fields, using esbuild's `platform`, `conditions`, and `mainFields`. Like esbuild, it reads `browser`, `module`, then `main` for a browser build, and `main` before `module` otherwise. A package with no entry field loads `index.js`.
 3. On the browser platform it applies the `browser` field object. A file or module mapped to another file is replaced. One mapped to `false` becomes an empty module.
 4. It resolves `#name` imports through the package's `imports` field.
@@ -278,7 +346,7 @@ esm.sh has no build for a package whose entry is a JSON file, such as `spdx-lice
 
 An import such as `cloudflare:email` inside a package names a runtime module, not an npm package. The plugin leaves it external and reports a warning, unless esbuild's `external` option already lists it.
 
-Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, the name means the npm package when `versions` pins it or when the importing package declares it as a dependency. `require("events/")`, with a trailing slash, always means the npm package.
+Node builtins such as `fs` stay external. npm also has packages with a builtin's name, such as `events` and `buffer`. In a browser build, the name means the npm package when `versions` pins it or when the importer declares it as a dependency. For an import in a package, the importer is that package. For an import in your own files, the importer is your project: an entry in its `package.json` has this effect, in each of the four fields that [`packageJson`](#packagejson) reads. An import with the `node:` prefix always means the builtin, and a name in esbuild's `external` option stays external. In a Node build, the name always means the builtin. `require("events/")`, with a trailing slash, always means the npm package.
 
 On jsDelivr, the plugin always requests a stylesheet or other non-JavaScript file such as `pkg/style.css` as a published file, because jsDelivr only builds JavaScript.
 
@@ -320,6 +388,7 @@ The resolver is split by the question each module answers:
 | Which URL does a package request become?                           | `src/npm-package-resolver.ts`                                                                                                |
 | How is a published package resolved to a file?                     | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts`   |
 | Which exact version does a package request get?                    | `src/package-version-resolver.ts`, `src/package-versions.ts`, `src/package-manifest-store.ts`, `src/package-version-lock.ts` |
+| Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                                |
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`, `src/package-resolve-messages.ts`                              |
 | How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                             |
 

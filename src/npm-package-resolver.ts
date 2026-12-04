@@ -18,9 +18,11 @@ import type { PackageResolveMessages } from "./package-resolve-messages";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
 import {
   findExactPackageVersion,
+  findVersionInImporterDeclaredRange,
   resolvePackageVersion,
   warnUnresolvedPackageVersion,
 } from "./package-version-resolver";
+import { isExactNpmVersion } from "./package-versions";
 import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
 import type { CdnBuildOptions } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
@@ -143,7 +145,8 @@ function buildLeavesPackageExternal(build: CdnBuildOptions, packageName: string)
  * version, then its own plan. The version is a compatible `versions` pin, then the version that
  * `build.deps` names, then the version in the URL. An exact version there is the one that the
  * CDN chose when it made the build, so a version that the bundle already has on the same major
- * line replaces it.
+ * line replaces it. A pin, or a version in the bundle, on another major line replaces it when
+ * the importing package declares a range that accepts that version.
  */
 export async function resolveBuiltPackageUrlImport(
   context: CdnImportsContext,
@@ -170,13 +173,25 @@ export async function resolveBuiltPackageUrlImport(
 
   let version = readBuildDependencyVersion(build, named.name) ?? named.requested;
   let conflict: PackageResolveMessages | undefined;
+  const importer = describeCdnModuleImporter({ responseUrl: importerUrl }, "cdn-build-url");
   const pin = resolvedOptions.versions[named.name];
   if (pin && pin !== version) {
     // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
     // React). The user's pin must win there too, or the bundle gets a second copy. A range pin
     // is resolved as it is for the app's own import, so that it compares as an exact version.
-    const pinned = await findExactPackageVersion(context, provider, named.name, pin, "user-file");
-    if (pinned.version === version || pinSatisfiesRequest(pinned.version, version)) {
+    const pinned = await findExactPackageVersion(context, provider, named.name, pin, {
+      origin: "user-file",
+    });
+    const pinApplies =
+      pinned.version === version ||
+      pinSatisfiesRequest(pinned.version, version) ||
+      // The CDN chose the exact version on another major line than the pin. The importing
+      // package may still accept the pin: its declared range says so, and the URL does not.
+      (isExactNpmVersion(version) &&
+        (await findVersionInImporterDeclaredRange(context, importer, named.name, [
+          pinned.version,
+        ])) !== undefined);
+    if (pinApplies) {
       // The pin as written: the request below resolves it to the same exact version.
       version = pin;
     } else {
@@ -190,7 +205,6 @@ export async function resolveBuiltPackageUrlImport(
   }
 
   if (hasPackageResolveErrors(conflict)) return addPackageResolveMessages({}, conflict);
-  const importer = describeCdnModuleImporter({ responseUrl: importerUrl }, "cdn-build-url");
   const result = await resolveNpmPackage(
     context,
     { name: named.name, version, path: named.subpath },

@@ -1,6 +1,6 @@
 import { builtinModules } from "node:module";
 
-import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
+import type { OnResolveArgs, OnResolveResult, OnStartResult, PluginBuild } from "esbuild";
 
 import type { DuplicatePackageReports } from "./duplicate-package-report";
 import { createDuplicatePackageReports } from "./duplicate-package-report";
@@ -11,6 +11,8 @@ import { createPackageManifestStore } from "./package-manifest-store";
 import type { BuildPackageVersions } from "./package-version-resolver";
 import { createBuildPackageVersions } from "./package-version-resolver";
 import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
+import type { ProjectPackageJsonReader } from "./project-package-json";
+import { createProjectPackageJsonReader } from "./project-package-json";
 import type { PublishedFileProbe } from "./published-file-probe";
 import { createPublishedFileProbe } from "./published-file-probe";
 
@@ -35,14 +37,20 @@ export interface CdnImportsContext {
   /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
   packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
+  /** Reads the project's `package.json`, which declares the versions of imports in the user's files; see the `packageJson` option. */
+  projectPackageJsonReader: ProjectPackageJsonReader;
   /** The exact version that this build resolved for each package request, and who asked first. */
   buildPackageVersions: BuildPackageVersions;
   /** The duplicate packages that this build has reported, so that each package is reported once. */
   duplicatePackageReports: DuplicatePackageReports;
   /** Returns a warning list for a message the first time a build reports it, then nothing. */
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
-  /** Starts a new build: forgets cached CDN answers, resolved versions, and the warnings and duplicates already reported. */
-  startBuild: () => void;
+  /**
+   * Starts a new build: forgets cached CDN answers, project `package.json` files, resolved
+   * versions, and the warnings and duplicates already reported. Gives a build error when the
+   * `packageJson` option names a file that cannot be read.
+   */
+  startBuild: () => Promise<OnStartResult>;
   /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
   resolveBareImport: (
     specifier: string,
@@ -87,6 +95,7 @@ export function createCdnImportsContext(
     debugLog,
     packageManifestStores,
     publishedFileProbe,
+    projectPackageJsonReader: createProjectPackageJsonReader(resolvedOptions.packageJson, debugLog),
     buildPackageVersions: createBuildPackageVersions(),
     duplicatePackageReports: createDuplicatePackageReports(),
     warnOnce(text) {
@@ -94,13 +103,17 @@ export function createCdnImportsContext(
       reportedWarnings.add(text);
       return [{ text }];
     },
-    startBuild() {
+    async startBuild() {
       for (const store of Object.values(packageManifestStores)) store.clear();
       publishedFileProbe.clear();
       reportedWarnings.clear();
       // A rebuild resolves every tag and range again, and reports its own duplicates.
       context.buildPackageVersions = createBuildPackageVersions();
       context.duplicatePackageReports = createDuplicatePackageReports();
+      // A rebuild reads the project's `package.json` again: the user may have edited it.
+      const workingDirectory = build.initialOptions.absWorkingDir ?? process.cwd();
+      const error = await context.projectPackageJsonReader.startBuild(workingDirectory);
+      return error === undefined ? {} : { errors: [{ text: error }] };
     },
     resolveBareImport: (specifier, kind, parent) =>
       resolveBareCdnImport(context, specifier, kind, parent),

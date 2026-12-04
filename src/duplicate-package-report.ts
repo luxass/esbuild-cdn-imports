@@ -7,6 +7,7 @@ import { isCommonJsImport } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
 import type { PackageResolveMessages } from "./package-resolve-messages";
 import { readDependencyRequest } from "./package-versions";
+import type { ProjectPackageJson } from "./project-package-json";
 import { isPublishedAssetPath } from "./published-file-probe";
 
 /** One exact version of a package in the build: what the first request for it asked, and who asked. */
@@ -28,10 +29,13 @@ interface PackageModeUse {
 export interface DuplicatePackageReports {
   /**
    * Packages that the app and a library must use as one instance: a file of the user imports
-   * the package, or a published package in the build declares it as a peer dependency. A
-   * package with a `versions` pin is shared too, and is not listed here.
+   * the package, the project's `package.json` declares it, or a published package in the build
+   * declares it as a peer dependency. A package with a `versions` pin is shared too, and is
+   * not listed here.
    */
   sharedPackages: Set<string>;
+  /** The paths of the project `package.json` files whose dependencies are already in `sharedPackages`. */
+  projectFilesMarkedShared: Set<string>;
   /** Packages with a reported second version, by the general report or by a warning that names the cause. */
   packagesWithVersionReport: Set<string>;
   /** Packages with a reported second mode. */
@@ -44,6 +48,7 @@ export interface DuplicatePackageReports {
 export function createDuplicatePackageReports(): DuplicatePackageReports {
   return {
     sharedPackages: new Set(),
+    projectFilesMarkedShared: new Set(),
     packagesWithVersionReport: new Set(),
     packagesWithModeReport: new Set(),
     javaScriptModeUses: new Map(),
@@ -98,9 +103,10 @@ function reportSecondPackageVersion(
 
 /**
  * Reports whether two versions of a package break things, because the app and a library must
- * use one instance of it: a file of the user imports it, a published package in the build
- * declares it as a peer dependency, or the user pinned it. Two versions of any other package
- * are what npm installs too, as `ansi-styles` 4 beside 6 in one dependency tree.
+ * use one instance of it: a file of the user imports it, the project's `package.json` declares
+ * it, a published package in the build declares it as a peer dependency, or the user pinned it.
+ * Two versions of any other package are what npm installs too, as `ansi-styles` 4 beside 6 in
+ * one dependency tree.
  */
 export function isSharedPackage(context: CdnImportsContext, packageName: string): boolean {
   return (
@@ -150,6 +156,18 @@ export function markPeerDependenciesShared(
       typeof range === "string" ? readDependencyRequest(name, range).name : name,
     ),
   );
+}
+
+/** Records each package that the project's `package.json` declares as a shared package, once per file and build; see `markSharedPackage`. */
+export function markProjectDependenciesShared(
+  context: CdnImportsContext,
+  project: ProjectPackageJson,
+): PackageResolveMessages[] {
+  const { projectFilesMarkedShared } = context.duplicatePackageReports;
+  if (projectFilesMarkedShared.has(project.path)) return [];
+  projectFilesMarkedShared.add(project.path);
+  // An `npm:` alias is listed by the package that is really published.
+  return [...project.dependencies.values()].map(({ name }) => markSharedPackage(context, name));
 }
 
 /** Reports whether a package request is for JavaScript; a stylesheet or an asset path cannot be in the bundle as two copies of code. */

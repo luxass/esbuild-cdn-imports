@@ -33,6 +33,16 @@ function validateDuplicatesReport(duplicates: unknown): void {
   );
 }
 
+// `null`, a number, or an empty path would otherwise turn the option off, or name the working
+// directory, without a word.
+function validateProjectPackageJsonOption(packageJson: unknown): void {
+  if (packageJson === undefined || typeof packageJson === "boolean") return;
+  if (typeof packageJson === "string" && packageJson !== "") return;
+  throw new Error(
+    `Unknown packageJson setting in the "packageJson" option: ${JSON.stringify(packageJson)}. Use true, false, or the path of a package.json file or of the directory that holds it.`,
+  );
+}
+
 function validateJsdelivrHasNoBuildOptions(cdn: unknown, build: unknown, option: string): void {
   if (cdn !== "jsdelivr" || build === undefined || build === null) return;
   // An empty object, as a config may build one, sets nothing.
@@ -64,7 +74,7 @@ function validateCdnBuildBundle(bundle: unknown, option: string): void {
   );
 }
 
-/** Rejects options that version 3 removed, unknown `cdn`, `mode`, `duplicates`, and `build.target` values, and `build` on jsDelivr. */
+/** Rejects options that version 3 removed, unknown `cdn`, `mode`, `duplicates`, `packageJson`, and `build.target` values, and `build` on jsDelivr. */
 export function validateCdnImportsOptions(options: Options | undefined): void {
   if (options === undefined) return;
 
@@ -84,6 +94,7 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
   validateCdnName(options.cdn, "cdn");
   validatePackageMode(options.mode, "mode");
   validateDuplicatesReport(options.duplicates);
+  validateProjectPackageJsonOption(options.packageJson);
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;
   validateJsdelivrHasNoBuildOptions(globalCdn, options.build, "build");

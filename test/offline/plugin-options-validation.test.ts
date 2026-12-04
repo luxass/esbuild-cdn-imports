@@ -270,3 +270,32 @@ describe("the duplicates option", () => {
     );
   });
 });
+
+describe("the packageJson option", () => {
+  it.each([true, false, "package.json", "./packages/app", "/projects/app/package.json"])(
+    "accepts %j",
+    (packageJson) => {
+      expect(() => CDNImports({ packageJson })).not.toThrow();
+    },
+  );
+
+  it("accepts a present but undefined value, which means the default", () => {
+    expect(() => CDNImports({ packageJson: undefined })).not.toThrow();
+  });
+
+  it.each([
+    { name: "null", packageJson: null },
+    { name: "a number", packageJson: 1 },
+    { name: "an empty path", packageJson: "" },
+    { name: "an object", packageJson: { path: "package.json" } },
+    { name: "a list of paths", packageJson: ["package.json"] },
+  ])("rejects $name and lists the values", ({ packageJson }) => {
+    expect(() => CDNImports(untyped({ packageJson }))).toThrow(
+      `Unknown packageJson setting in the "packageJson" option: ${JSON.stringify(packageJson)}. Use true, false, or the path of a package.json file or of the directory that holds it.`,
+    );
+  });
+
+  it("does not read the file when the plugin is created: a build reports a path that cannot be read", () => {
+    expect(() => CDNImports({ packageJson: "/no/such/directory/package.json" })).not.toThrow();
+  });
+});

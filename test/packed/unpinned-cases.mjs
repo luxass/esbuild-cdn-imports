@@ -257,6 +257,9 @@ export const unpinnedCases = [
     versions: signalsForPreact10,
     source: signalsSource,
     expected: signalsResult,
+    // Before the bundle gets a second major version, the plugin reads what the library
+    // declares. The peer range 10.x excludes Preact 11, so the report stays.
+    requiredRequests: [/\/@preact\/signals@1\.3\.2\/package\.json$/u],
     requiredWarnings: [twoPreactVersionsReport],
     pluginLimitation: secondPreactCopy,
   },

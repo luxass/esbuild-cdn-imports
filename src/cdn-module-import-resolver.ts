@@ -130,5 +130,10 @@ export async function resolveCdnModuleImport(
     };
   }
 
-  return context.resolveBareImport(specifier, args.kind, parent);
+  return context.resolveBareImport(
+    specifier,
+    args.kind,
+    parent,
+    parent?.responseUrl ?? args.importer,
+  );
 }

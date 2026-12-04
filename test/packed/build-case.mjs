@@ -9,6 +9,7 @@ import { build, version } from "esbuild";
 import { CDNImports } from "esbuild-plugin-cdn-imports";
 
 import { cases, providers } from "./cases.mjs";
+import { resolveHooks } from "./resolve-hooks.mjs";
 import { sandboxArgs } from "./runtime-sandbox.mjs";
 
 const fixture = cases.find(({ id }) => id === process.argv[2]);
@@ -17,6 +18,13 @@ assert(
   "Unknown packed consumer case or provider",
 );
 assert.equal(version, "0.25.5");
+// A case record holds data only, so a case names its `resolvePackage` hook with `resolveHook`.
+assert(
+  !fixture.resolveHook || Object.hasOwn(resolveHooks, fixture.resolveHook),
+  "Unknown resolvePackage hook of a packed consumer case",
+);
+// What the hook was asked and what it answered, for the report of the case.
+const resolveHookCalls = [];
 const require = createRequire(import.meta.url);
 const commonjs = require("esbuild-plugin-cdn-imports");
 const requests = [];
@@ -56,6 +64,7 @@ console.log(
     id: fixture.id,
     provider: fixture.provider,
     ...result,
+    ...(fixture.resolveHook ? { resolveHookCalls } : {}),
     requests,
     proxyConnects: [...connectedHosts],
   }),
@@ -92,6 +101,7 @@ async function runCase() {
           ...providers[fixture.provider],
           versions: fixture.versions,
           ...fixture.pluginOptions,
+          ...(fixture.resolveHook ? { resolvePackage: recordResolveHookCalls } : {}),
           ...pluginOptions,
         }),
       ],
@@ -316,6 +326,14 @@ async function checkCaseLockfile(directory, before) {
     }
   }
   return { lockfile: { before, after }, lockfileErrors };
+}
+
+// Calls the hook that the case names, and keeps the request and the answer for the report.
+async function recordResolveHookCalls(request) {
+  const override = await resolveHooks[fixture.resolveHook](request);
+  const { name, version, subpath, kind, importer } = request;
+  resolveHookCalls.push({ name, version, subpath, kind, importer, override });
+  return override;
 }
 
 function proxyErrors() {

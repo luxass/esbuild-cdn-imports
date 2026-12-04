@@ -11,10 +11,10 @@ import {
 } from "./duplicate-package-report";
 import { isExternalImport } from "./import-specifier";
 import { getDeclaredDependency } from "./package-entries";
-import type { PackageImporter } from "./package-importer";
+import type { PackageImporter, PackageRequestImporter } from "./package-importer";
 import { describeCdnModuleImporter } from "./package-importer";
-import { planPackageRequest } from "./package-request-plan";
-import type { PackageResolveMessages } from "./package-resolve-messages";
+import { planPackageRequest, readConfiguredPackageSettings } from "./package-request-plan";
+import { askPackageResolveHook } from "./package-resolve-hook";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
 import { describeMissingFrozenLockfileEntry } from "./package-version-lock";
 import {
@@ -25,26 +25,86 @@ import {
 } from "./package-version-resolver";
 import { isExactNpmVersion } from "./package-versions";
 import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
-import type { CdnBuildOptions } from "./plugin-options";
+import type { CdnBuildOptions, PackageResolveOverride } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
 
+/** How a package request is written at its import: what the steps after the `resolvePackage` hook need besides the package and its importer. */
+export interface WrittenPackageImport {
+  /** The specifier that an external import keeps: the import as written, or the package name and subpath for a URL in a CDN build. */
+  specifier: string;
+  /**
+   * The warning that a `versions` pin does not apply to this request, so that the bundle gets
+   * a second version of the package. It names the cause, so it is the report of that second
+   * version. It is written only when the hook leaves the version as it is.
+   */
+  pinConflict?: string;
+}
+
 /**
- * Resolves an npm package to a `cdn-imports` URL: its exact version, then the package's own
- * plan. The caller has already applied the pin rules, so `parsed.version` is what the request
- * asks for: an exact version, a range, or a tag.
+ * Resolves an npm package to a `cdn-imports` URL: the `resolvePackage` hook, then its exact
+ * version, then the package's own plan. The caller has already applied the pin rules, so
+ * `parsed.version` is what the request asks for: an exact version, a range, or a tag. This is
+ * the one place that calls the hook, for each of the three kinds of request: an import in a
+ * file of the user, a bare import in a CDN module, and a package URL in a CDN build.
  */
 export async function resolveNpmPackage(
   context: CdnImportsContext,
   parsed: Pick<ReturnType<typeof parsePackage>, "name" | "version" | "path">,
   kind: OnResolveArgs["kind"],
-  importer: PackageImporter,
+  importer: PackageRequestImporter,
+  written: WrittenPackageImport,
 ): Promise<OnResolveResult> {
+  const { resolvedOptions } = context;
   const subpath = parsed.path ?? "";
   const request = { name: parsed.name, subpath, kind };
+
+  // The hook decides first, also for a request that the state of this build would answer: it
+  // may send this importer to another version, CDN, or mode than the last one.
+  let hookOverride: PackageResolveOverride | undefined;
+  if (resolvedOptions.resolvePackage) {
+    const answer = await askPackageResolveHook(
+      resolvedOptions.resolvePackage,
+      {
+        name: parsed.name,
+        version: parsed.version,
+        // "pkg/" names the package itself.
+        subpath: subpath === "/" ? "" : subpath,
+        kind,
+        importer: importer.resolveRequestImporter,
+      },
+      readConfiguredPackageSettings(resolvedOptions, parsed.name),
+    );
+    if ("errors" in answer) return { errors: answer.errors };
+    hookOverride = answer.override;
+    if (hookOverride) {
+      context.debugLog("Override from the resolvePackage hook:", {
+        requested: `${parsed.name}@${parsed.version}${subpath}`,
+        importer: importer.label,
+        override: hookOverride,
+      });
+    }
+  }
+  // Neither answer is a package request any more: no version rule, no plan, and no report.
+  if (hookOverride?.external) return { external: true, path: written.specifier };
+  if (hookOverride?.url !== undefined) {
+    // Normalised, so that this ID equals the one that an import of the same URL gets.
+    return { path: new URL(hookOverride.url).href, namespace: "cdn-imports" };
+  }
+
+  const requested = hookOverride?.version ?? parsed.version;
+  // The warning describes the version that the pin rules left. A version from the hook
+  // replaces that one, so the warning would describe a request that is not made.
+  const pinConflict =
+    written.pinConflict !== undefined && hookOverride?.version === undefined
+      ? reportPackageVersionConflict(context, parsed.name, written.pinConflict)
+      : undefined;
+  if (hasPackageResolveErrors(pinConflict)) return addPackageResolveMessages({}, pinConflict);
+
   const { provider, mode, build } = planPackageRequest(
-    context.resolvedOptions,
+    resolvedOptions,
     context.build.initialOptions,
     request,
+    hookOverride,
   );
 
   // A package that a file of the user imports is shared: the app and a library must use one
@@ -52,19 +112,32 @@ export async function resolveNpmPackage(
   const sharedMessages =
     importer.origin === "user-file" ? markSharedPackage(context, parsed.name) : undefined;
 
+  // An exact version in a CDN build URL gives way to a version that the build already has,
+  // because the CDN chose it. An exact version from the hook is one that the user wrote, so it
+  // is used as written, like the version of a bare import.
+  const versionImporter: PackageImporter =
+    hookOverride?.version !== undefined && importer.origin === "cdn-build-url"
+      ? { ...importer, origin: "cdn-module" }
+      : importer;
+
   // Every request gets its exact version before its module ID is written, on every CDN and in
   // both modes. A tag or range would be a second ID for the module that an exact URL names.
   const { version, unresolved, ...versionMessages } = await resolvePackageVersion(
     context,
     provider,
-    { name: parsed.name, requested: parsed.version, importer },
+    { name: parsed.name, requested, importer: versionImporter },
   );
   // A frozen lockfile has no entry for this tag or range. The import fails, and nothing is
   // requested for it.
   const { frozenLockfile } = context.buildPackageVersions.versionLock;
   if (unresolved === "frozen-lockfile-entry-missing" && frozenLockfile) {
     const text = describeMissingFrozenLockfileEntry(frozenLockfile, parsed.name, version);
-    return addPackageResolveMessages({ errors: [{ text }] }, sharedMessages, versionMessages);
+    return addPackageResolveMessages(
+      { errors: [{ text }] },
+      sharedMessages,
+      versionMessages,
+      pinConflict,
+    );
   }
   // Published-file resolution reads the same manifest. When that cannot be read, it reports
   // so itself, with what follows for the package's entry.
@@ -76,7 +149,7 @@ export async function resolveNpmPackage(
     ? recordJavaScriptPackageMode(context, { ...request, version, mode }, importer)
     : undefined;
 
-  const messages = [sharedMessages, versionMessages, unresolvedMessages, modeMessages];
+  const messages = [sharedMessages, versionMessages, unresolvedMessages, modeMessages, pinConflict];
   // With duplicates: "error" a report fails the build, so the second copy is not requested.
   if (hasPackageResolveErrors(...messages)) return addPackageResolveMessages({}, ...messages);
 
@@ -91,12 +164,17 @@ export async function resolveNpmPackage(
   return addPackageResolveMessages(result, ...messages);
 }
 
-/** Resolves a bare specifier inside a CDN module: a pin, then its own version, then the importer's declared range. */
+/**
+ * Resolves a bare specifier inside a CDN module: a pin, then its own version, then the
+ * importer's declared range. `importerUrl` is the URL of the module that holds the import, which
+ * the `resolvePackage` hook is told.
+ */
 export async function resolveBareCdnImport(
   context: CdnImportsContext,
   specifier: string,
   kind: OnResolveArgs["kind"],
   parent: CdnModuleData | undefined,
+  importerUrl: string,
 ): Promise<OnResolveResult> {
   const { versions } = context.resolvedOptions;
 
@@ -119,24 +197,17 @@ export async function resolveBareCdnImport(
   const pin = versions[parsed.name] || (request && versions[request.name]);
   if (request) parsed.name = request.name;
 
-  let conflict: PackageResolveMessages | undefined;
+  let pinConflict: string | undefined;
   if (pin && request && !declared.peer && !pinSatisfiesRequest(pin, request.version)) {
     // A dependency may need another major version than the app uses, as wrap-ansi@7 needs
     // ansi-styles@4. A peer dependency is different: it must be the app's own copy.
     parsed.version = request.version;
-    // This names the cause, so it is the report of the second version of this package.
-    conflict = reportPackageVersionConflict(
-      context,
-      parsed.name,
-      `"versions" pins ${parsed.name} to ${pin}, but ${parent?.manifest?.name ?? "a package"} depends on ${parsed.name}@${request.version}. The bundle contains that version for it as well.`,
-    );
+    pinConflict = `"versions" pins ${parsed.name} to ${pin}, but ${parent?.manifest?.name ?? "a package"} depends on ${parsed.name}@${request.version}. The bundle contains that version for it as well.`;
   } else {
     parsed.version = pin || request?.version || parsed.version;
   }
-  if (hasPackageResolveErrors(conflict)) return addPackageResolveMessages({}, conflict);
-  const importer = describeCdnModuleImporter(parent, "cdn-module");
-  const result = await resolveNpmPackage(context, parsed, kind, importer);
-  return addPackageResolveMessages(result, conflict);
+  const importer = describeCdnModuleImporter(parent, "cdn-module", importerUrl);
+  return resolveNpmPackage(context, parsed, kind, importer, { specifier, pinConflict });
 }
 
 function readBuildDependencyVersion(build: CdnBuildOptions, packageName: string) {
@@ -155,6 +226,9 @@ function buildLeavesPackageExternal(build: CdnBuildOptions, packageName: string)
  * CDN chose when it made the build, so a version that the bundle already has on the same major
  * line replaces it. A pin, or a version in the bundle, on another major line replaces it when
  * the importing package declares a range that accepts that version.
+ *
+ * The `build.external` rule and the pin rules run here, in front of the `resolvePackage` hook:
+ * the hook is told the version that they leave.
  */
 export async function resolveBuiltPackageUrlImport(
   context: CdnImportsContext,
@@ -180,8 +254,12 @@ export async function resolveBuiltPackageUrlImport(
   }
 
   let version = readBuildDependencyVersion(build, named.name) ?? named.requested;
-  let conflict: PackageResolveMessages | undefined;
-  const importer = describeCdnModuleImporter({ responseUrl: importerUrl }, "cdn-build-url");
+  let pinConflict: string | undefined;
+  const importer = describeCdnModuleImporter(
+    { responseUrl: importerUrl },
+    "cdn-build-url",
+    importerUrl,
+  );
   const pin = resolvedOptions.versions[named.name];
   if (pin && pin !== version) {
     // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
@@ -203,21 +281,17 @@ export async function resolveBuiltPackageUrlImport(
       // The pin as written: the request below resolves it to the same exact version.
       version = pin;
     } else {
-      // This names the cause, so it is the report of the second version of this package.
-      conflict = reportPackageVersionConflict(
-        context,
-        named.name,
-        `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${version}. The bundle contains that version as well.`,
-      );
+      pinConflict = `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${version}. The bundle contains that version as well.`;
     }
   }
 
-  if (hasPackageResolveErrors(conflict)) return addPackageResolveMessages({}, conflict);
-  const result = await resolveNpmPackage(
+  return resolveNpmPackage(
     context,
     { name: named.name, version, path: named.subpath },
     kind,
     importer,
+    // An external import of this request keeps the bare specifier, as the `build.external`
+    // rule above does: a path such as "/npm/react@19.0.0/+esm" names nothing outside its CDN.
+    { specifier: bareSpecifier, pinConflict },
   );
-  return addPackageResolveMessages(result, conflict);
 }

@@ -179,6 +179,7 @@ The [README](./README.md#packagejson) describes the option.
 - `duplicates`: `"warn"` (the default), `"error"`, or `"ignore"` for a package that the bundle contains twice.
 - `packageJson`: `true` (the default) reads the versions of your own imports from the nearest `package.json`. A path names the file to read. `false` reads no file.
 - `lockfile`: off by default. `true` keeps the exact version of each tag and range in the file `cdn-imports-lock.json`. Later builds use that version and do not ask the CDN again. `{ frozen: true }` is for CI: a tag or range that the file does not have fails the build. The [README](./README.md#lockfile) describes the option.
+- `resolvePackage`: a function that the plugin calls for each package request, before it selects the version, the CDN, and the mode. It sees the importer. It can return a version, a CDN, a mode, build settings, a URL for the module, or `external: true` for that request. The [README](./README.md#resolvepackage) describes the option.
 
 ```js
 CDNImports({

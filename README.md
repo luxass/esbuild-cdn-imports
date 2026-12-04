@@ -979,7 +979,7 @@ The resolver is split by the question each module answers:
 | Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                                |
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`, `src/package-resolve-messages.ts`                              |
 | How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/cdn-module-load-result.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`            |
-| What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`, `src/cdn-build-failure-reason.ts`                                                               |
+| What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`                                                                                                  |
 | What does a `require()` of a shared package get?                   | `src/shared-package-commonjs-view.ts`, with the rule in `src/npm-package-resolver.ts`                                        |
 | Is a name that looks like a package a file of my project?          | `src/project-file-resolver.ts`                                                                                               |
 | Which module ID does a file that esbuild emits get?                | `src/emitted-file-module-id.ts`                                                                                              |
@@ -989,15 +989,15 @@ The resolver is split by the question each module answers:
 | Which imports and which files of a package does the plugin refuse? | `src/package-request-check.ts`, `src/package-file-url.ts`, `src/package-manifest-response.ts`                                |
 | How does an error or a warning reach the user in a safe form?      | `src/plugin-error.ts`, `src/message-text.ts`                                                                                 |
 
-Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
+Everything that is specific to one CDN lives in one module, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
 
-| Folder          | Holds                                                                                                           |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `src/jsdelivr/` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
-| `src/esm-sh/`   | esm.sh package URLs and build file paths with their build settings, the `?raw` mark, and failed builds          |
-| `src/unpkg/`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
+| Module                     | Holds                                                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `src/jsdelivr-provider.ts` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
+| `src/esm-sh-provider.ts`   | esm.sh package URLs and build file paths with their build settings, the `?raw` mark, and failed builds          |
+| `src/unpkg-provider.ts`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
 
-To support another CDN, add a folder with a provider and register it in `src/cdn-provider-registry.ts`.
+To support another CDN, write one such module and register it in `src/cdn-provider-registry.ts`.
 
 Run `pnpm test:offline` for fixed resolver cases and `pnpm test:fuzz` for generated cases. See [Provider fuzz tests](./test/fuzz/README.md) to run more cases or replay a failure. `pnpm test:live` runs the real CDN fixtures.
 

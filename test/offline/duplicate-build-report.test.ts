@@ -4,11 +4,11 @@ import type { BuildFailure, BuildOptions, Plugin } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { CdnBuildFileVariant, CdnProvider } from "../../src/cdn-provider";
-import { esmShProvider } from "../../src/esm-sh/esm-sh-provider";
+import { esmShProvider } from "../../src/esm-sh-provider";
 import type { CdnBuildOptions, Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { jsdelivrProvider } from "../../src/jsdelivr/jsdelivr-provider";
-import { unpkgProvider } from "../../src/unpkg/unpkg-provider";
+import { jsdelivrProvider } from "../../src/jsdelivr-provider";
+import { unpkgProvider } from "../../src/unpkg-provider";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import { cdnModuleIds } from "./synthetic-cdn-packages";

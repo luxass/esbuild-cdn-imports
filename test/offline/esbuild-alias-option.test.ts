@@ -1,8 +1,7 @@
-import type { BuildResult } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import { applyEsbuildAlias, isAliasedFilePath } from "../../src/esbuild-alias";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, readBuildValue, expectCdnModuleIds } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
@@ -11,17 +10,6 @@ const serve = useCdnHttp();
 
 const answer = "export const actual = 42;";
 const alias = { react: "preact/compat" };
-
-function expectCdnInputs(result: BuildResult, urls: string[]) {
-  const inputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
-    input.startsWith("cdn-imports:"),
-  );
-  expect(inputs.sort()).toEqual(urls.map((url) => `cdn-imports:${url}`).sort());
-}
-
-function readBundleValue(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
 
 describe("applyEsbuildAlias", () => {
   it.each([
@@ -65,8 +53,8 @@ describe("esbuild's alias option", () => {
       { cdn: "jsdelivr", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [compat]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [compat]);
   });
 
   it("replaces the start of a subpath import", async () => {
@@ -77,8 +65,8 @@ describe("esbuild's alias option", () => {
       { cdn: "jsdelivr", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [runtime]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [runtime]);
   });
 
   // esbuild applies the alias first, and matches `external` against the target.
@@ -88,7 +76,7 @@ describe("esbuild's alias option", () => {
       { cdn: "jsdelivr", versions },
       { alias, external: ["preact"], format: "esm" },
     );
-    expectCdnInputs(result, []);
+    expectCdnModuleIds(result, []);
     expect(result.outputFiles?.[0]?.text).toContain('import "preact/compat"');
   });
 
@@ -104,8 +92,8 @@ describe("esbuild's alias option", () => {
       { cdn: "jsdelivr", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, compat]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, compat]);
   });
 
   it("replaces a package that an esm.sh build names by URL", async () => {
@@ -120,8 +108,8 @@ describe("esbuild's alias option", () => {
       { cdn: "esm", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, compat]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, compat]);
   });
 
   it("replaces a bare import in a published file, with the version of the project and not of the importer", async () => {
@@ -148,8 +136,8 @@ describe("esbuild's alias option", () => {
       { cdn: "unpkg", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [entry, compat]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [entry, compat]);
   });
 
   it("gives the app and a library one module for the target", async () => {
@@ -166,7 +154,7 @@ describe("esbuild's alias option", () => {
       { cdn: "jsdelivr", versions },
       { alias },
     );
-    expect(readBundleValue(result)).toBe(true);
-    expectCdnInputs(result, [library, compat]);
+    expect(readBuildValue(result)).toBe(true);
+    expectCdnModuleIds(result, [library, compat]);
   });
 });

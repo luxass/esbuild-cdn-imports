@@ -6,19 +6,12 @@ import type { BuildOptions } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, readCdnCaseValue, cdnModuleIds } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 const serve = useCdnHttp();
 const npm = "https://cdn.jsdelivr.net/npm";
 const esm = "https://esm.sh";
-
-function cdnInputs(result: Awaited<ReturnType<typeof buildCdnCase>>) {
-  return Object.keys(result.metafile?.inputs ?? {})
-    .filter((input) => input.startsWith("cdn-imports:"))
-    .map((input) => input.slice("cdn-imports:".length))
-    .sort();
-}
 
 // The app and the library must read one mutable object, as React's hook dispatcher is.
 const core = "export const state = { value: 0 };";
@@ -43,7 +36,7 @@ describe("a versions pin on a package URL that a provider's build names", () => 
       versions: { lib: "1.0.0", react: "19.1.0" },
     });
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/+esm`]);
+    expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/+esm`]);
   });
 
   it("replaces the peer range that esm.sh's build of a library imports", async () => {
@@ -66,7 +59,7 @@ describe("a versions pin on a package URL that a provider's build names", () => 
       versions: { lib: "1.0.0", react: "19.1.0" },
     });
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
-    expect(cdnInputs(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       `${esm}/lib@1.0.0?target=es2022`,
       `${esm}/react@19.1.0/es2022/react.mjs`,
       `${esm}/react@19.1.0?target=es2022`,
@@ -163,7 +156,7 @@ describe("a versions pin on a package URL that a provider's build names", () => 
       versions: { lib: "1.0.0", react: "~19.1.0" },
     });
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.4/+esm`]);
+    expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.4/+esm`]);
   });
 
   it("leaves an explicit URL import in the user's files as written", async () => {
@@ -173,7 +166,7 @@ describe("a versions pin on a package URL that a provider's build names", () => 
       cdn: "jsdelivr",
       versions: { react: "19.1.0" },
     });
-    expect(cdnInputs(result)).toEqual([url]);
+    expect(cdnModuleIds(result)).toEqual([url]);
   });
 });
 
@@ -296,7 +289,7 @@ describe("a project package.json entry for a package named like a Node builtin",
       serve(eventsPackage);
       const result = await buildInProject({ [field]: { events: "^3.0.0" } }, source);
       expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
-      expect(cdnInputs(result)).toEqual([`${root}/events.js`]);
+      expect(cdnModuleIds(result)).toEqual([`${root}/events.js`]);
     },
   );
 
@@ -313,7 +306,7 @@ describe("a project package.json entry for a package named like a Node builtin",
     ]);
     const result = await buildInProject(declared, source, { cdn });
     expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
-    expect(cdnInputs(result)).toEqual([url]);
+    expect(cdnModuleIds(result)).toEqual([url]);
   });
 
   it("loads a subpath of the npm package", async () => {
@@ -365,7 +358,7 @@ describe("a project package.json entry for a package named like a Node builtin",
       cdnBody("https://unpkg.com/events@3.1.0/events.js", "module.exports = { actual: 42 };"),
     ]);
     const result = await buildInProject(declared, source, { versions: { events: "3.1.0" } });
-    expect(cdnInputs(result)).toEqual(["https://unpkg.com/events@3.1.0/events.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/events@3.1.0/events.js"]);
   });
 
   const externalCases: Array<{
@@ -425,6 +418,6 @@ describe("a project package.json entry for a package named like a Node builtin",
     expect(importsOf(result)).toEqual([
       { path: "buffer", kind: "import-statement", external: true },
     ]);
-    expect(cdnInputs(result)).toEqual([`${root}/events.js`]);
+    expect(cdnModuleIds(result)).toEqual([`${root}/events.js`]);
   });
 });

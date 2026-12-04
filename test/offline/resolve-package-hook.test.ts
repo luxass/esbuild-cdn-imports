@@ -2,17 +2,24 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import type { BuildFailure, BuildOptions, BuildResult, Plugin } from "esbuild";
+import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 import { build, context } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Options, PackageResolveOverride, PackageResolveRequest } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+  readErrorTexts,
+  buildCdnCaseFailure,
+} from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn } from "./synthetic-cdn-packages";
 import {
-  cdnModuleIds,
   syntheticCdns,
   syntheticImporterManifest,
   syntheticLibrary,
@@ -70,20 +77,6 @@ function buildProject(entry: string, plugin: Options, options: BuildOptions = {}
   });
 }
 
-/** Runs a build that must fail and returns esbuild's failure with its errors and warnings. */
-async function buildFailureOf(
-  source: string,
-  plugin: Options,
-  options: BuildOptions = {},
-): Promise<BuildFailure> {
-  try {
-    await buildCdnCaseWithWarnings(source, plugin, options);
-  } catch (error) {
-    return error as BuildFailure;
-  }
-  throw new Error("Expected the build to fail");
-}
-
 /** A hook that keeps each request that it gets, and answers with `decide`. */
 function recordingHook(decide: ResolvePackageHook = () => undefined) {
   const requests: PackageResolveRequest[] = [];
@@ -101,18 +94,6 @@ function requestsFor(requests: PackageResolveRequest[], name: string): PackageRe
 
 function sortedByName(requests: PackageResolveRequest[]): PackageResolveRequest[] {
   return [...requests].sort((first, second) => first.name.localeCompare(second.name));
-}
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
-
-function errorsOf(failure: BuildFailure): string[] {
-  return failure.errors.map(({ text }) => text);
 }
 
 /** The imports that esbuild left in the output, as the bundle writes them. */
@@ -176,7 +157,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toEqual(["1.0.0", "2.3.0", "4.0.0", "3.1.0"]);
+      expect(readBuildValue(result)).toEqual(["1.0.0", "2.3.0", "4.0.0", "3.1.0"]);
       const importer = { type: "user-file", path: join(projectRoot, "src/app.js") };
       const kind = "import-statement";
       expect(sortedByName(hook.requests)).toStrictEqual([
@@ -272,7 +253,7 @@ describe("the request that the hook gets", () => {
       ...jsdelivr.options,
       resolvePackage: hook.resolvePackage,
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(hook.requests.map(({ name, version }) => ({ name, version }))).toEqual([
       { name: "dep", version: "^1.0.0" },
     ]);
@@ -317,7 +298,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       expect(requestsFor(hook.requests, "dep")).toStrictEqual([
         {
           name: "dep",
@@ -348,7 +329,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.3.0");
+      expect(readBuildValue(result)).toBe("1.3.0");
       expect(requestsFor(hook.requests, "dep")).toStrictEqual([
         {
           name: "dep",
@@ -373,7 +354,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       // The import of the URL itself is no package request, so the hook is not asked about it.
       expect(hook.requests).toStrictEqual([
         {
@@ -400,7 +381,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       expect(requestsFor(hook.requests, "dep")).toStrictEqual([
         {
           name: "dep",
@@ -441,7 +422,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       expect(requestsFor(hook.requests, "dep")).toStrictEqual([
         {
           name: "dep",
@@ -472,7 +453,7 @@ describe("the request that the hook gets", () => {
         resolvePackage: hook.resolvePackage,
       });
 
-      expect(valueOf(result)).toBe("1.3.0");
+      expect(readBuildValue(result)).toBe("1.3.0");
       expect(requestsFor(hook.requests, "dep")).toStrictEqual([
         {
           name: "dep",
@@ -498,7 +479,7 @@ describe("the request that the hook gets", () => {
         { ...options, resolvePackage: hook.resolvePackage },
       );
 
-      expect(valueOf(result)).toBe("1.2.0");
+      expect(readBuildValue(result)).toBe("1.2.0");
       expect(hook.requests).toStrictEqual([
         {
           name: "dep",
@@ -528,7 +509,7 @@ describe("the request that the hook gets", () => {
       resolvePackage: hook.resolvePackage,
     });
 
-    expect(valueOf(result)).toBe("1.5.0");
+    expect(readBuildValue(result)).toBe("1.5.0");
     expect(requestsFor(hook.requests, "dep").map(({ version }) => version)).toEqual(["1.5.0"]);
   });
 
@@ -637,7 +618,7 @@ describe("a hook that returns nothing", () => {
       ...syntheticPackage(esmSh, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
     ]);
     const result = await buildCdnCase(appSource, { ...esmSh.options, resolvePackage: hook });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([esmSh.buildUrl("dep@1.4.0")]);
   });
 });
@@ -651,7 +632,7 @@ describe("the version that the hook returns", () => {
       versions: { dep: "1.0.0" },
       resolvePackage: hook.resolvePackage,
     });
-    expect(valueOf(result)).toBe("2.0.0");
+    expect(readBuildValue(result)).toBe("2.0.0");
     // The hook saw the pin, and replaced it.
     expect(hook.requests.map(({ version }) => version)).toEqual(["1.0.0"]);
     expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@2.0.0")]);
@@ -663,7 +644,7 @@ describe("the version that the hook returns", () => {
       ...jsdelivr.options,
       resolvePackage: () => ({ version: "2.0.0" }),
     });
-    expect(valueOf(result)).toBe("2.0.0");
+    expect(readBuildValue(result)).toBe("2.0.0");
   });
 
   it("wins over the range of the project's package.json", async () => {
@@ -681,7 +662,7 @@ describe("the version that the hook returns", () => {
       ...jsdelivr.options,
       resolvePackage: hook.resolvePackage,
     });
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
     expect(hook.requests.map(({ version }) => version)).toEqual(["^1.0.0"]);
   });
 
@@ -696,7 +677,7 @@ describe("the version that the hook returns", () => {
       ...unpkg.options,
       resolvePackage: () => ({ version: "next" }),
     });
-    expect(valueOf(result)).toBe("3.0.0-beta.1");
+    expect(readBuildValue(result)).toBe("3.0.0-beta.1");
   });
 
   describe.each(syntheticCdns)("for a bare import in a published file, on $label", (cdn) => {
@@ -717,7 +698,7 @@ describe("the version that the hook returns", () => {
         ...options,
         resolvePackage: (request) => (request.name === "dep" ? { version: "2.0.0" } : undefined),
       });
-      expect(valueOf(result)).toBe("2.0.0");
+      expect(readBuildValue(result)).toBe("2.0.0");
     });
   });
 
@@ -746,8 +727,8 @@ describe("the version that the hook returns", () => {
         resolvePackage: (request) =>
           request.name === "dep" && isImportedByLib(request) ? { version: "1.2.5" } : undefined,
       });
-      expect(valueOf(result)).toEqual(["1.4.0", "1.2.5"]);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.5"]);
+      expect(readWarningTexts(result)).toEqual([
         'Two versions of one package are in the bundle: dep@1.4.0, which <stdin> imports, and dep@1.2.5, which lib@1.0.0 imports. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { "dep": "1.2.5" } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.',
       ]);
     });
@@ -763,7 +744,7 @@ describe("the version that the hook returns", () => {
         resolvePackage: (request) =>
           request.name === "dep" && isImportedByLib(request) ? { version: "^1.0.0" } : undefined,
       });
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
     });
 
     it('fails the build with duplicates: "error" when it brings a second version', async () => {
@@ -771,13 +752,13 @@ describe("the version that the hook returns", () => {
         ...syntheticPackage(cdn, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
         ...libraryBuild,
       ]);
-      const failure = await buildFailureOf(appAndLibrarySource, {
+      const failure = await buildCdnCaseFailure(appAndLibrarySource, {
         ...options,
         duplicates: "error",
         resolvePackage: (request) =>
           request.name === "dep" && isImportedByLib(request) ? { version: "2.0.0" } : undefined,
       });
-      expect(errorsOf(failure)).toEqual([
+      expect(readErrorTexts(failure)).toEqual([
         expect.stringContaining(
           "Two versions of one package are in the bundle: dep@1.4.0, which <stdin> imports, and dep@2.0.0, which lib@1.0.0 imports.",
         ),
@@ -812,7 +793,7 @@ describe("the version that the hook returns", () => {
         versions: { dep: "2.0.0" },
         resolvePackage: hook.resolvePackage,
       });
-      expect(valueOf(result)).toBe("2.0.0");
+      expect(readBuildValue(result)).toBe("2.0.0");
       expect(requestsFor(hook.requests, "dep").map(({ version }) => version)).toEqual(["^1.2.0"]);
     });
 
@@ -829,8 +810,8 @@ describe("the version that the hook returns", () => {
         versions: { dep: "2.0.0" },
         resolvePackage: (request) => (request.name === "dep" ? { mode: "published" } : undefined),
       });
-      expect(valueOf(result)).toBe("1.4.0");
-      expect(warningsOf(result)).toEqual([pinConflict]);
+      expect(readBuildValue(result)).toBe("1.4.0");
+      expect(readWarningTexts(result)).toEqual([pinConflict]);
     });
 
     it("replaces the version that a CDN build names on another major line than the pin", async () => {
@@ -855,7 +836,7 @@ describe("the version that the hook returns", () => {
         versions: { dep: "2.0.0" },
         resolvePackage: hook.resolvePackage,
       });
-      expect(valueOf(result)).toBe("2.0.0");
+      expect(readBuildValue(result)).toBe("2.0.0");
       expect(requestsFor(hook.requests, "dep").map(({ version }) => version)).toEqual(["1.2.0"]);
     });
   });
@@ -871,7 +852,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
       cdn: "esm",
       resolvePackage: () => ({ cdn: "jsdelivr" }),
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@1.4.0")]);
   });
 
@@ -887,7 +868,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
         ...cdn.options,
         resolvePackage: () => ({ mode }),
       });
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       expect(cdnModuleIds(result)).toEqual([moduleId]);
     },
   );
@@ -903,7 +884,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
       mode: "published",
       resolvePackage: () => ({ mode: "cdn-build" }),
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([esmSh.buildUrl("dep@1.4.0")]);
   });
 
@@ -913,7 +894,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
       ...esmSh.options,
       resolvePackage: () => ({ mode: "published" }),
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([esmSh.fileUrl("dep@1.4.0/index.js")]);
   });
 
@@ -969,7 +950,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
         build: { target: "es2020" },
       }),
     });
-    expect(valueOf(result)).toBe("2.0.0");
+    expect(readBuildValue(result)).toBe("2.0.0");
     expect(cdnModuleIds(result)).toEqual([moduleId]);
   });
 
@@ -992,7 +973,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
         resolvePackage: (request) =>
           request.name === "dep" && isImportedByLib(request) ? { mode: "published" } : undefined,
       });
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
       expect(cdnModuleIds(result)).toEqual(
         [
           cdn.buildUrl("dep@1.4.0"),
@@ -1000,7 +981,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
           cdn.fileUrl("dep@1.4.0/index.js"),
         ].sort(),
       );
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         'Two modes of one package are in the bundle: dep@1.4.0 as a CDN build, which <stdin> imports, and as published files, which lib@1.0.0 imports. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "dep": { mode: "published" } } to the plugin options.',
       ]);
     });
@@ -1017,7 +998,7 @@ describe("the url that the hook returns", () => {
       ...jsdelivr.options,
       resolvePackage: () => ({ url: moduleUrl }),
     });
-    expect(valueOf(result)).toBe("from the URL");
+    expect(readBuildValue(result)).toBe("from the URL");
     expect(cdnModuleIds(result)).toEqual([moduleUrl]);
   });
 
@@ -1035,7 +1016,7 @@ describe("the url that the hook returns", () => {
         }),
       },
     );
-    expect(valueOf(result)).toEqual(["from the URL", "from the URL"]);
+    expect(readBuildValue(result)).toEqual(["from the URL", "from the URL"]);
     expect(cdnModuleIds(result)).toEqual([moduleUrl]);
   });
 
@@ -1066,7 +1047,7 @@ describe("the url that the hook returns", () => {
       ...jsdelivr.options,
       resolvePackage: hook.resolvePackage,
     });
-    expect(valueOf(result)).toBe("from the helper");
+    expect(readBuildValue(result)).toBe("from the helper");
     expect(requestsFor(hook.requests, "inner").map(({ importer }) => importer)).toStrictEqual([
       { type: "cdn-module", url: moduleUrl },
     ]);
@@ -1089,7 +1070,7 @@ describe("the url that the hook returns", () => {
         mode: "published",
         resolvePackage: (request) => (request.name === "dep" ? { url: moduleUrl } : undefined),
       });
-      expect(valueOf(result)).toBe("from the URL");
+      expect(readBuildValue(result)).toBe("from the URL");
     });
 
     it("replaces a package URL in a CDN build", async () => {
@@ -1108,7 +1089,7 @@ describe("the url that the hook returns", () => {
         mode: "cdn-build",
         resolvePackage: (request) => (request.name === "dep" ? { url: moduleUrl } : undefined),
       });
-      expect(valueOf(result)).toBe("from the URL");
+      expect(readBuildValue(result)).toBe("from the URL");
       expect(cdnModuleIds(result)).toEqual([cdn.buildUrl("lib@1.0.0"), moduleUrl].sort());
     });
   });
@@ -1148,7 +1129,7 @@ describe("external: true from the hook", () => {
       ...jsdelivr.options,
       resolvePackage: () => ({ external: false }),
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   describe.each(syntheticCdns)("on $label", (cdn) => {
@@ -1197,19 +1178,19 @@ describe("an asynchronous hook", () => {
         return { version: "2.0.0" };
       },
     });
-    expect(valueOf(result)).toBe("2.0.0");
+    expect(readBuildValue(result)).toBe("2.0.0");
   });
 });
 
 describe("a hook that fails", () => {
   it("is a build error on the import when it throws, with the hook, the package, and the cause", async () => {
     const cause = new Error("no registry for dep");
-    const failure = await buildFailureOf('import "dep/feature";', {
+    const failure = await buildCdnCaseFailure('import "dep/feature";', {
       resolvePackage() {
         throw cause;
       },
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       'The "resolvePackage" hook threw an error for dep@latest/feature: no registry for dep',
     ]);
     const [error] = failure.errors;
@@ -1219,22 +1200,22 @@ describe("a hook that fails", () => {
   });
 
   it("is a build error when it rejects", async () => {
-    const failure = await buildFailureOf('import "dep@^1.0.0";', {
+    const failure = await buildCdnCaseFailure('import "dep@^1.0.0";', {
       resolvePackage: () => Promise.reject(new Error("the lookup timed out")),
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       'The "resolvePackage" hook threw an error for dep@^1.0.0: the lookup timed out',
     ]);
   });
 
   it("names the cause when the hook throws a value that is no Error", async () => {
-    const failure = await buildFailureOf('import "dep";', {
+    const failure = await buildCdnCaseFailure('import "dep";', {
       resolvePackage() {
         // eslint-disable-next-line no-throw-literal
         throw "not found";
       },
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       'The "resolvePackage" hook threw an error for dep@latest: not found',
     ]);
   });
@@ -1249,13 +1230,13 @@ describe("a hook that fails", () => {
         libraryBody,
       ),
     );
-    const failure = await buildFailureOf('import "lib@1.0.0";', {
+    const failure = await buildCdnCaseFailure('import "lib@1.0.0";', {
       ...jsdelivr.options,
       resolvePackage(request) {
         if (request.name === "dep") throw new Error("boom");
       },
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       'The "resolvePackage" hook threw an error for dep@1.2.0: boom',
     ]);
     expect(failure.errors[0]?.location?.file).toBe(`cdn-imports:${jsdelivr.buildUrl("lib@1.0.0")}`);
@@ -1361,11 +1342,11 @@ describe("a return value that is not valid", () => {
     { name: "an empty version", returned: { version: "" }, cause: noVersion('""') },
   ])("is a build error on the import: $name", async ({ returned, options, cause }) => {
     // The build stops at the import, so it requests nothing.
-    const failure = await buildFailureOf('import "dep/feature";', {
+    const failure = await buildCdnCaseFailure('import "dep/feature";', {
       ...options,
       resolvePackage: () => returned as PackageResolveOverride,
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `The "resolvePackage" hook returned an invalid value for dep@latest/feature: ${cause}`,
     ]);
     expect(failure.errors[0]?.location?.file).toBe("<stdin>");
@@ -1391,12 +1372,12 @@ describe("a return value that is not valid", () => {
         libraryBody,
       ),
     );
-    const failure = await buildFailureOf('import "lib@1.0.0";', {
+    const failure = await buildCdnCaseFailure('import "lib@1.0.0";', {
       ...unpkg.options,
       resolvePackage: (request) =>
         request.name === "dep" ? ({ cdn: "npm" } as unknown as PackageResolveOverride) : undefined,
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       'The "resolvePackage" hook returned an invalid value for dep@^1.2.0: Unknown CDN name in the "cdn" field: "npm". Use one of "esm", "jsdelivr", "unpkg".',
     ]);
     expect(failure.errors[0]?.location?.file).toBe(
@@ -1439,7 +1420,7 @@ describe("how often the hook is called", () => {
         { ...cdn.options, mode: "cdn-build", resolvePackage: hook.resolvePackage },
       );
 
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", "1.4.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0", "1.4.0"]);
       const askedBy = requestsFor(hook.requests, "dep").map(({ version, importer }) => ({
         version,
         importer: importer.type === "user-file" ? importer.path : importer.package?.name,
@@ -1488,7 +1469,7 @@ describe("how often the hook is called", () => {
       for (const version of ["1.4.0", "2.0.0"]) {
         serve(syntheticPackage(jsdelivr, "cdn-build", `dep@${version}`, dependencyBody(version)));
         const result = await watch.rebuild();
-        expect(valueOf(result)).toBe(version);
+        expect(readBuildValue(result)).toBe(version);
         serve.verify();
       }
     } finally {
@@ -1534,7 +1515,7 @@ describe("what runs in front of the hook", () => {
         ],
       },
     );
-    expect(valueOf(result)).toEqual(["local", "1.4.0"]);
+    expect(readBuildValue(result)).toEqual(["local", "1.4.0"]);
     expect(hook.requests.map(({ name }) => name)).toEqual(["dep"]);
   });
 
@@ -1598,7 +1579,7 @@ describe("the two examples of the README", () => {
         },
       },
     );
-    expect(valueOf(result)).toEqual(["plain", "first", "second"]);
+    expect(readBuildValue(result)).toEqual(["plain", "first", "second"]);
     expect(cdnModuleIds(result)).toEqual([
       jsdelivr.buildUrl("@scope/first@2.0.0"),
       jsdelivr.buildUrl("@scope/second@3.0.0/feature"),
@@ -1653,9 +1634,9 @@ describe("the two examples of the README", () => {
           },
         },
       );
-      expect(valueOf(result)).toEqual({ app: "19.3.1", legacy: "18.3.1", modern: "19.3.1" });
+      expect(readBuildValue(result)).toEqual({ app: "19.3.1", legacy: "18.3.1", modern: "19.3.1" });
       // The trade: one package has two versions, and the report of duplicates says so.
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining(
           "Two versions of one package are in the bundle: react@19.3.1, which <stdin> imports as react@latest, and react@18.3.1, which legacy-widgets@1.0.0 imports.",
         ),

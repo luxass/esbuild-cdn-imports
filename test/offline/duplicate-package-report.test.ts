@@ -1,4 +1,4 @@
-import type { BuildFailure, Plugin, PluginBuild } from "esbuild";
+import type { Plugin, PluginBuild } from "esbuild";
 import { context } from "esbuild";
 import { describe, expect, it } from "vitest";
 
@@ -7,10 +7,16 @@ import { isSharedPackage } from "../../src/duplicate-package-report";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { resolveCdnImportsOptions } from "../../src/plugin-options";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+  buildCdnCaseFailure,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 import {
-  cdnModuleIds,
   syntheticCdns,
   syntheticImporterManifest,
   syntheticLibrary,
@@ -22,24 +28,6 @@ import {
 // package that the app and a library must share, or as a CDN build and as published files. The
 // `duplicates` option decides what a report is.
 const serve = useCdnHttp();
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
-
-/** Runs a build that must fail and returns esbuild's failure with its errors and warnings. */
-async function buildFailureOf(source: string, options: Options): Promise<BuildFailure> {
-  try {
-    await buildCdnCaseWithWarnings(source, options);
-  } catch (error) {
-    return error as BuildFailure;
-  }
-  throw new Error("Expected the build to fail");
-}
 
 const [esmSh, jsdelivr, unpkg] = syntheticCdns as [
   (typeof syntheticCdns)[number],
@@ -85,8 +73,8 @@ describe("the report of two versions of one package", () => {
     it("is one warning by default, with both versions, both importers, and the pin to add", async () => {
       serve(routes());
       const result = await buildCdnCaseWithWarnings(appSource, options);
-      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-      expect(warningsOf(result)).toEqual([twoVersionsText]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+      expect(readWarningTexts(result)).toEqual([twoVersionsText]);
     });
 
     it("goes away with the pin that the report names, which gives one version", async () => {
@@ -101,27 +89,27 @@ describe("the report of two versions of one package", () => {
         ),
       );
       const result = await buildCdnCase(appSource, { ...options, versions: { dep: "2.1.0" } });
-      expect(valueOf(result)).toEqual(["2.1.0", "2.1.0"]);
+      expect(readBuildValue(result)).toEqual(["2.1.0", "2.1.0"]);
     });
 
     it('is the same warning with duplicates: "warn"', async () => {
       serve(routes());
       const result = await buildCdnCaseWithWarnings(appSource, { ...options, duplicates: "warn" });
-      expect(warningsOf(result)).toEqual([twoVersionsText]);
+      expect(readWarningTexts(result)).toEqual([twoVersionsText]);
     });
 
     it('is a build error with duplicates: "error"', async () => {
       // The build stops at the import that brings the second version, so that one is not loaded.
       serve(routes().filter(({ url }) => url !== cdn.buildUrl("dep@2.1.0")));
-      const failure = await buildFailureOf(appSource, { ...options, duplicates: "error" });
+      const failure = await buildCdnCaseFailure(appSource, { ...options, duplicates: "error" });
       expect(failure.errors.map(({ text }) => text)).toEqual([twoVersionsText]);
-      expect(warningsOf(failure)).toEqual([]);
+      expect(readWarningTexts(failure)).toEqual([]);
     });
 
     it('is silent with duplicates: "ignore", and the bundle still has both versions', async () => {
       serve(routes());
       const result = await buildCdnCase(appSource, { ...options, duplicates: "ignore" });
-      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
       expect(cdnModuleIds(result)).toContain(cdn.buildUrl("dep@2.1.0"));
     });
   });
@@ -138,7 +126,7 @@ describe("the report of two versions of one package", () => {
       cdnBody(`${esm}/lib@1.0.0/es2022/lib.mjs`, libraryBody("/dep@^2.0.0?target=es2022")),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource, esmSh.options);
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(
         "dep@1.4.0, which <stdin> imports as dep@latest, and dep@2.1.0, which lib@1.0.0 imports as dep@^2.0.0.",
       ),
@@ -156,13 +144,13 @@ describe("the report of two versions of one package", () => {
         sourcefile: "src/app.js",
       },
     });
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(
         "dep@1.4.0, which src/app.js imports, and dep@2.1.0, which src/app.js imports.",
       ),
     ]);
     // Both importers follow a pin, so the report names the newer version.
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining('add versions: { "dep": "2.1.0" } to the plugin options.'),
     ]);
   });
@@ -215,7 +203,7 @@ describe("the report of two versions of one package", () => {
           serve(regularDependencies);
           // buildCdnCase fails on any warning, and esbuild rejects on any error.
           const result = await buildCdnCase(source, { ...unpkg.options, duplicates });
-          expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+          expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
         },
       );
 
@@ -237,7 +225,7 @@ describe("the report of two versions of one package", () => {
             syntheticImporterManifest(jsdelivr, "b@1.0.0", { dependencies: { dep: "^2.0.0" } }),
           ]);
           const result = await buildCdnCase(source, { ...jsdelivr.options, duplicates });
-          expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+          expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
         },
       );
     });
@@ -263,14 +251,14 @@ describe("the report of two versions of one package", () => {
       it("is reported when a library brings the second version", async () => {
         serve(routesWithAppImport());
         const result = await buildCdnCaseWithWarnings(sourceWithAppImport, unpkg.options);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-        expect(warningsOf(result)).toEqual([reportOfAppAndLibrary]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+        expect(readWarningTexts(result)).toEqual([reportOfAppAndLibrary]);
       });
 
       it('fails the build with duplicates: "error"', async () => {
         // The build stops at the import that brings the second version.
         serve(routesWithAppImport().filter(({ url }) => !url.includes("dep@1.4.0")));
-        const failure = await buildFailureOf(sourceWithAppImport, {
+        const failure = await buildCdnCaseFailure(sourceWithAppImport, {
           ...unpkg.options,
           duplicates: "error",
         });
@@ -318,8 +306,8 @@ describe("the report of two versions of one package", () => {
         const result = await buildCdnCaseWithWarnings(sourceWithLateFile, unpkg.options, {
           plugins: [plugin, CDNImports(unpkg.options)],
         });
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-        expect(warningsOf(result)).toEqual([reportOfBothLibraries]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+        expect(readWarningTexts(result)).toEqual([reportOfBothLibraries]);
         // The report is written at the import that made the package shared.
         expect(result.warnings[0]?.location?.file).toBe("late-user-file:late.js");
       });
@@ -364,22 +352,25 @@ describe("the report of two versions of one package", () => {
       it("is reported when a later request brings the second version", async () => {
         serve(peerDeclaredFirst());
         const result = await buildCdnCaseWithWarnings(source, unpkg.options);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-        expect(warningsOf(result)).toEqual([reportOfBothLibraries]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+        expect(readWarningTexts(result)).toEqual([reportOfBothLibraries]);
       });
 
       it('fails the build with duplicates: "error"', async () => {
         // The CDN says which version the range of "b" means, and the build stops there.
         serve(peerDeclaredFirst().filter(({ url }) => url !== unpkg.fileUrl("dep@2.1.0/index.js")));
-        const failure = await buildFailureOf(source, { ...unpkg.options, duplicates: "error" });
+        const failure = await buildCdnCaseFailure(source, {
+          ...unpkg.options,
+          duplicates: "error",
+        });
         expect(failure.errors.map(({ text }) => text)).toEqual([reportOfBothLibraries]);
       });
 
       it("is reported when the peer is declared after the build got both versions", async () => {
         serve(peerDeclaredLate());
         const result = await buildCdnCaseWithWarnings(source, unpkg.options);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-        expect(warningsOf(result)).toEqual([reportOfBothLibraries]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+        expect(readWarningTexts(result)).toEqual([reportOfBothLibraries]);
         // The report is written at the import of the package that declares the peer.
         expect(result.warnings[0]?.location?.lineText).toContain('from "c"');
       });
@@ -387,7 +378,10 @@ describe("the report of two versions of one package", () => {
       it('fails the build then too with duplicates: "error"', async () => {
         // The build stops when it reads the manifest of "c", so the file of "c" is not requested.
         serve(peerDeclaredLate().filter(({ url }) => url !== unpkg.fileUrl("c@1.0.0/index.js")));
-        const failure = await buildFailureOf(source, { ...unpkg.options, duplicates: "error" });
+        const failure = await buildCdnCaseFailure(source, {
+          ...unpkg.options,
+          duplicates: "error",
+        });
         expect(failure.errors.map(({ text }) => text)).toEqual([reportOfBothLibraries]);
       });
     });
@@ -412,13 +406,13 @@ describe("the report of two versions of one package", () => {
       it("is reported by the warning that names the pin", async () => {
         serve(routesWithPin());
         const result = await buildCdnCaseWithWarnings(source, pinned);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-        expect(warningsOf(result)).toEqual([pinCannotApply]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+        expect(readWarningTexts(result)).toEqual([pinCannotApply]);
       });
 
       it('fails the build with duplicates: "error"', async () => {
         serve(routesWithPin().filter(({ url }) => !/dep@(?:2\.1\.0|%5E2\.0\.0)\//u.test(url)));
-        const failure = await buildFailureOf(source, { ...pinned, duplicates: "error" });
+        const failure = await buildCdnCaseFailure(source, { ...pinned, duplicates: "error" });
         expect(failure.errors.map(({ text }) => text)).toEqual([pinCannotApply]);
       });
 
@@ -448,7 +442,7 @@ describe("the report of two versions of one package", () => {
     const result = await buildCdnCaseWithWarnings(imports.join("\n"), jsdelivr.options);
     // esbuild resolves the imports of one file in source order, so the report names the first
     // two versions. The third version of each package adds no report.
-    expect(warningsOf(result).sort()).toEqual([
+    expect(readWarningTexts(result).sort()).toEqual([
       expect.stringContaining("dep@1.0.0, which <stdin> imports, and dep@2.0.0, which"),
       expect.stringContaining("other@1.0.0, which <stdin> imports, and other@2.0.0, which"),
     ]);
@@ -482,7 +476,7 @@ describe("the report of two versions of one package", () => {
           ...syntheticPackage(jsdelivr, "published", "dep@2.1.0", "exports.version = 2;"),
         ]);
         const result = await watch.rebuild();
-        expect(warningsOf(result).sort(), `${build} build`).toEqual([
+        expect(readWarningTexts(result).sort(), `${build} build`).toEqual([
           expect.stringContaining("Two modes of one package are in the bundle: dep@2.1.0"),
           expect.stringContaining("Two versions of one package are in the bundle: dep@"),
         ]);
@@ -545,21 +539,21 @@ describe("the report of two versions of one package", () => {
       it("prints the warning that names the cause, and no second warning for the two versions", async () => {
         serve(routes());
         const result = await buildCdnCaseWithWarnings(source, options);
-        expect(valueOf(result)).toEqual([6, 4]);
-        expect(warningsOf(result)).toEqual([text]);
+        expect(readBuildValue(result)).toEqual([6, 4]);
+        expect(readWarningTexts(result)).toEqual([text]);
       });
 
       it('makes that warning the build error with duplicates: "error"', async () => {
         // The build stops at the import that the pin cannot serve, so nothing is requested for it.
         serve(routes().filter(({ url }) => !/styles@(?:4\.3\.0|%5E4\.0\.0)\//u.test(url)));
-        const failure = await buildFailureOf(source, { ...options, duplicates: "error" });
+        const failure = await buildCdnCaseFailure(source, { ...options, duplicates: "error" });
         expect(failure.errors.map(({ text }) => text)).toEqual([text]);
       });
 
       it('prints nothing with duplicates: "ignore"', async () => {
         serve(routes());
         const result = await buildCdnCase(source, { ...options, duplicates: "ignore" });
-        expect(valueOf(result)).toEqual([6, 4]);
+        expect(readBuildValue(result)).toEqual([6, 4]);
       });
     });
   });
@@ -609,22 +603,22 @@ describe("the report of one package as a CDN build and as published files", () =
     it("is one warning by default, with the importer, the requirer, and the setting to add", async () => {
       serve([built, packageBuild, ...library(), ...published]);
       const result = await buildCdnCaseWithWarnings(source, options);
-      expect(valueOf(result)).toBe(0);
-      expect(warningsOf(result)).toEqual([twoModesText]);
+      expect(readBuildValue(result)).toBe(0);
+      expect(readWarningTexts(result)).toEqual([twoModesText]);
     });
 
     it('is a build error with duplicates: "error"', async () => {
       // The build stops at the require(), and the published files of pkg are not loaded.
       serve([built, packageBuild, ...library()]);
-      const failure = await buildFailureOf(source, { ...options, duplicates: "error" });
+      const failure = await buildCdnCaseFailure(source, { ...options, duplicates: "error" });
       expect(failure.errors.map(({ text }) => text)).toEqual([twoModesText]);
-      expect(warningsOf(failure)).toEqual([]);
+      expect(readWarningTexts(failure)).toEqual([]);
     });
 
     it('is silent with duplicates: "ignore", and the bundle still has both copies', async () => {
       serve([built, packageBuild, ...library(), ...published]);
       const result = await buildCdnCase(source, { ...options, duplicates: "ignore" });
-      expect(valueOf(result)).toBe(0);
+      expect(readBuildValue(result)).toBe(0);
       expect(cdnModuleIds(result)).toEqual(
         [
           cdn.buildUrl("built@1.0.0"),
@@ -641,7 +635,7 @@ describe("the report of one package as a CDN build and as published files", () =
         ...options,
         packages: { ...options.packages, pkg: { mode: "published" } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(cdnModuleIds(result)).toEqual(
         [
           cdn.buildUrl("built@1.0.0"),
@@ -654,7 +648,7 @@ describe("the report of one package as a CDN build and as published files", () =
     it("goes away with a pin, which makes the package shared: the require() gets a view of the build", async () => {
       serve([built, packageBuild, ...library()]);
       const result = await buildCdnCase(source, { ...options, versions: { pkg: "1.2.3" } });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(cdnModuleIds(result)).toEqual(
         [
           cdn.buildUrl("built@1.0.0"),
@@ -678,8 +672,8 @@ describe("the report of one package as a CDN build and as published files", () =
             kind === "require-call" ? { mode: "published" } : undefined,
         },
       );
-      expect(valueOf(result)).toBe(0);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe(0);
+      expect(readWarningTexts(result)).toEqual([
         'Two modes of one package are in the bundle: pkg@1.2.3 as a CDN build, which <stdin> imports, and as published files, which <stdin> requires. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.',
       ]);
     });
@@ -694,7 +688,7 @@ describe("the report of one package as a CDN build and as published files", () =
         cdnBody(cdn.fileUrl("pkg@1.2.3/other.js"), "exports.other = 1;"),
       ]);
       const result = await buildCdnCaseWithWarnings(source, options);
-      expect(warningsOf(result)).toEqual([twoModesText]);
+      expect(readWarningTexts(result)).toEqual([twoModesText]);
     });
   });
 
@@ -719,7 +713,7 @@ describe("the report of one package as a CDN build and as published files", () =
         resolvePackage: ({ kind }) => (kind === "require-call" ? { mode: "published" } : undefined),
       },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it.each([
@@ -747,7 +741,7 @@ describe("the report of one package as a CDN build and as published files", () =
         { ...jsdelivr.options, versions: { pkg: "1.2.3" } },
         { loader: { ".css": "text" } },
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     },
   );
 });

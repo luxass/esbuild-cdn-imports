@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CDNImports } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors } from "./build-failure";
+import { readBuildErrors } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 
 // The configuration that the README gives for a service that bundles code from its users

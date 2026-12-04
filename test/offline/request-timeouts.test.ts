@@ -2,7 +2,7 @@ import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 
 // `limits.requestTimeout`, `limits.buildTimeout`, and the request slots of a build.

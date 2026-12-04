@@ -1,7 +1,6 @@
-import type { BuildResult } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, readBuildValue, expectCdnModuleIds } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
@@ -9,17 +8,6 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 const serve = useCdnHttp();
 
 const answer = "export const actual = 42;";
-
-function expectCdnInputs(result: BuildResult, urls: string[]) {
-  const inputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
-    input.startsWith("cdn-imports:"),
-  );
-  expect(inputs.sort()).toEqual(urls.map((url) => `cdn-imports:${url}`).sort());
-}
-
-function readBundleValue(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
 
 // A CDN build names a package that its importer does not declare with no version. esm.sh's
 // build of mobx-react-lite@4.1.0 imports "/react-dom?target=es2022", and jsDelivr's build
@@ -39,8 +27,8 @@ describe("a package URL with no version in a jsDelivr build", () => {
       ...jsdelivr,
       versions: { dep: "1.2.3" },
     });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 
   it("gets the pin for a subpath and for a scoped package", async () => {
@@ -58,8 +46,8 @@ describe("a package URL with no version in a jsDelivr build", () => {
       ...jsdelivr,
       versions: { dep: "1.2.3", "@fixture/dep": "4.5.6" },
     });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, hooks, scoped]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, hooks, scoped]);
   });
 
   it("shares the version that the app's own import of the package got", async () => {
@@ -73,8 +61,8 @@ describe("a package URL with no version in a jsDelivr build", () => {
       'export { actual } from "dep@^2.0.0"; export { fromLibrary } from "library@1.0.0";',
       jsdelivr,
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 
   it("asks jsDelivr for the newest version when the build has none", async () => {
@@ -85,8 +73,8 @@ describe("a package URL with no version in a jsDelivr build", () => {
       cdnBody(dependency, answer),
     ]);
     const result = await buildCdnCase('export { actual } from "library@1.0.0";', jsdelivr);
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 });
 
@@ -105,8 +93,8 @@ describe("a package URL with no version in an esm.sh build", () => {
       cdn: "esm",
       versions: { dep: "1.2.3" },
     });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 
   it("gets the pin for a subpath and for a scoped package", async () => {
@@ -124,8 +112,8 @@ describe("a package URL with no version in an esm.sh build", () => {
       cdn: "esm",
       versions: { dep: "1.2.3", "@fixture/dep": "4.5.6" },
     });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, compat, scoped]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, compat, scoped]);
   });
 
   it("shares the version that the app's own import of the package got", async () => {
@@ -139,8 +127,8 @@ describe("a package URL with no version in an esm.sh build", () => {
       'export { actual } from "dep"; export { fromLibrary } from "library@1.0.0";',
       { cdn: "esm", packageJson: false },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 
   it("asks esm.sh for the newest version when the build has none", async () => {
@@ -151,8 +139,8 @@ describe("a package URL with no version in an esm.sh build", () => {
       cdnBody(dependency, answer),
     ]);
     const result = await buildCdnCase('export { actual } from "library@1.0.0";', { cdn: "esm" });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, dependency]);
   });
 
   it("uses a substitute for a Node builtin as written", async () => {
@@ -162,7 +150,7 @@ describe("a package URL with no version in an esm.sh build", () => {
       cdnBody(substitute, answer),
     ]);
     const result = await buildCdnCase('export { actual } from "library@1.0.0";', { cdn: "esm" });
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [library, substitute]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [library, substitute]);
   });
 });

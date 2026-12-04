@@ -3,8 +3,15 @@ import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  readBuildValue,
+  expectCdnModuleIds,
+  cdnModuleIds,
+  outputImports,
+} from "./build-cdn-case";
+import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
 // and a request for anything else (a manifest, a probe, a second copy) fails the test.
@@ -24,13 +31,9 @@ const FILE_FORMS: Record<ImportKind, string[]> = {
   require: [".js", ".json", ".node", ".cjs"],
 };
 
-function missing(url: string): Route {
-  return { url, response: () => new HttpResponse(null, { status: 404 }) };
-}
-
 /** Probe routes that answer 404 for `path` plus each suffix. */
 function misses(path: string, suffixes: string[]): Route[] {
-  return suffixes.map((suffix) => missing(path + suffix));
+  return suffixes.map((suffix) => cdnMissing(path + suffix));
 }
 
 /**
@@ -93,25 +96,6 @@ function sameToken(first: string, second: string): string {
           export const actual = first === second;`;
 }
 
-function valueOf(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function cdnInputs(result: BuildResult): string[] {
-  return Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
-    input.startsWith("cdn-imports:"),
-  );
-}
-
-/** Checks that esbuild recorded exactly these URLs as CDN module IDs. */
-function expectCdnInputs(result: BuildResult, urls: string[]) {
-  expect(cdnInputs(result).sort()).toEqual(urls.map((url) => `cdn-imports:${url}`).sort());
-}
-
-function outputImports(result: BuildResult) {
-  return Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
-}
-
 function cssOutput(result: BuildResult): string | undefined {
   return result.outputFiles?.find((file) => file.path.endsWith(".css"))?.text;
 }
@@ -135,8 +119,8 @@ describe("packages named like Node builtins", () => {
       cdnBody(events, leaf("require", "npm events")),
     ]);
     const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe("npm events");
-    expectCdnInputs(result, [parentEntry, events]);
+    expect(readBuildValue(result)).toBe("npm events");
+    expectCdnModuleIds(result, [parentEntry, events]);
     expect(outputImports(result)).toEqual([]);
   });
 
@@ -174,7 +158,7 @@ describe("packages named like Node builtins", () => {
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), unpkg, {
         platform,
       });
-      expectCdnInputs(result, [parentEntry]);
+      expectCdnModuleIds(result, [parentEntry]);
       expect(outputImports(result)).toEqual([
         { path: specifier, kind: "require-call", external: true },
       ]);
@@ -200,8 +184,8 @@ describe("packages named like Node builtins", () => {
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), unpkg, {
         platform,
       });
-      expect(valueOf(result)).toBe("npm string_decoder");
-      expectCdnInputs(result, [parentEntry, decoder]);
+      expect(readBuildValue(result)).toBe("npm string_decoder");
+      expectCdnModuleIds(result, [parentEntry, decoder]);
       expect(outputImports(result)).toEqual([]);
     },
   );
@@ -231,8 +215,8 @@ describe("dotted module names", () => {
       ),
     ]);
     const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe(file);
-    expectCdnInputs(result, [`${root}/${entry}`, `${root}/${file}`]);
+    expect(readBuildValue(result)).toBe(file);
+    expectCdnModuleIds(result, [`${root}/${entry}`, `${root}/${file}`]);
   });
 
   it("requests ./data.json as written without a probe", async () => {
@@ -243,8 +227,8 @@ describe("dotted module names", () => {
       }),
     );
     const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${root}/index.js`, `${root}/data.json`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${root}/index.js`, `${root}/data.json`]);
   });
 
   it("requests ./style.css as written without a probe", async () => {
@@ -257,7 +241,7 @@ describe("dotted module names", () => {
     // No ".css" loader is configured, so only the plugin's own list keeps the path as written.
     const result = await buildCdnCase('import "pkg@1.0.0";', unpkg, { outdir: "out" });
     expect(cssOutput(result)).toMatch(/\.fixture\s*\{/u);
-    expectCdnInputs(result, [`${root}/index.js`, `${root}/style.css`]);
+    expectCdnModuleIds(result, [`${root}/index.js`, `${root}/style.css`]);
   });
 });
 
@@ -287,8 +271,8 @@ describe("browser map values that name another package", () => {
         cdnBody(replacement, leaf("require", "isomorphic-ws")),
       ]);
       const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), unpkg);
-      expect(valueOf(result)).toBe("isomorphic-ws");
-      expectCdnInputs(result, [`${root}/index.js`, replacement]);
+      expect(readBuildValue(result)).toBe("isomorphic-ws");
+      expectCdnModuleIds(result, [`${root}/index.js`, replacement]);
     },
   );
 
@@ -305,8 +289,8 @@ describe("browser map values that name another package", () => {
       ),
     );
     const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe("package file");
-    expectCdnInputs(result, [`${root}/index.js`, `${root}/lib/ws-browser.js`]);
+    expect(readBuildValue(result)).toBe("package file");
+    expectCdnModuleIds(result, [`${root}/index.js`, `${root}/lib/ws-browser.js`]);
   });
 });
 
@@ -329,8 +313,8 @@ describe('UNPKG with mode: "published"', () => {
         cdnBody(url, leaf("import", 42)),
       ]);
       const result = await buildCdnCase(entrySource("import", "dep"), published, { conditions });
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [url]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [url]);
     },
   );
 
@@ -350,8 +334,8 @@ describe('UNPKG with mode: "published"', () => {
       cdnBody(importer, 'export { token } from "dep";'),
     ]);
     const result = await buildCdnCase(sameToken("dep", "a@1.0.0"), published);
-    expect(valueOf(result)).toBe(true);
-    expectCdnInputs(result, [dep, importer]);
+    expect(readBuildValue(result)).toBe(true);
+    expectCdnModuleIds(result, [dep, importer]);
   });
 
   it("applies the package's browser map to the files of the package", async () => {
@@ -362,8 +346,8 @@ describe('UNPKG with mode: "published"', () => {
       cdnBody(`${dep}/lib/browser.js`, leaf("require", "browser")),
     ]);
     const result = await buildCdnCase(entrySource("require", "dep"), published);
-    expect(valueOf(result)).toBe("browser");
-    expectCdnInputs(result, [`${dep}/index.js`, `${dep}/lib/browser.js`]);
+    expect(readBuildValue(result)).toBe("browser");
+    expectCdnModuleIds(result, [`${dep}/index.js`, `${dep}/lib/browser.js`]);
   });
 
   it("resolves a #name import in a file of the package", async () => {
@@ -374,8 +358,8 @@ describe('UNPKG with mode: "published"', () => {
       cdnBody(`${dep}/src/impl.js`, leaf("import", 42)),
     ]);
     const result = await buildCdnCase(entrySource("import", "dep/index.js"), published);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${dep}/index.js`, `${dep}/src/impl.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${dep}/index.js`, `${dep}/src/impl.js`]);
   });
 
   it("keeps the requested version in the URL and warns when the manifest reports no version", async () => {
@@ -385,8 +369,8 @@ describe('UNPKG with mode: "published"', () => {
       cdnBody(`${moving}/index.js`, leaf("import", 42)),
     ]);
     const result = await buildCdnCaseWithWarnings(entrySource("import", "dep"), published);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${moving}/index.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${moving}/index.js`]);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining("Could not read the exact version of dep@latest from UNPKG"),
     ]);
@@ -412,23 +396,23 @@ describe("non-JavaScript subpaths on jsDelivr in auto mode", () => {
       jsdelivr,
       { loader },
     );
-    expect(valueOf(result)).toBe(file.endsWith(".json") ? body : JSON.stringify(body));
-    expectCdnInputs(result, [`${exact}/${file}`]);
+    expect(readBuildValue(result)).toBe(file.endsWith(".json") ? body : JSON.stringify(body));
+    expectCdnModuleIds(result, [`${exact}/${file}`]);
   });
 
   it("bundles pkg/style.css with the default CSS loader from the published file", async () => {
     serve([latestPkg(), cdnBody(`${exact}/style.css`, stylesheet)]);
     const result = await buildCdnCase('import "pkg/style.css";', jsdelivr, { outdir: "out" });
     expect(cssOutput(result)).toMatch(/\.fixture\s*\{/u);
-    expectCdnInputs(result, [`${exact}/style.css`]);
+    expectCdnModuleIds(result, [`${exact}/style.css`]);
   });
 
   it("still requests the jsDelivr build for pkg/feature.js", async () => {
     const built = `${exact}/feature.js/+esm`;
     serve([latestPkg(), cdnBody(built, leaf("import", 42))]);
     const result = await buildCdnCase(entrySource("import", "pkg/feature.js"), jsdelivr);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [built]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [built]);
   });
 
   it("requests the published file for @import in a CSS entry point", async () => {
@@ -440,7 +424,7 @@ describe("non-JavaScript subpaths on jsDelivr in auto mode", () => {
       outdir: "out",
     });
     expect(cssOutput(result)).toMatch(/\.fixture\s*\{/u);
-    expectCdnInputs(result, [`${exact}/style.css`]);
+    expectCdnModuleIds(result, [`${exact}/style.css`]);
   });
 });
 
@@ -455,8 +439,8 @@ describe("version pin on jsDelivr", () => {
       cdn: "jsdelivr",
     });
     expect(result.warnings).toEqual([]);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [built]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [built]);
   });
 });
 
@@ -485,8 +469,8 @@ describe("a relative import that leaves the package root", () => {
         ...unpkg,
         versions,
       });
-      expect(valueOf(result)).toBe(exact);
-      expectCdnInputs(result, [`${unpkgBase}/pkg@1.0.0/index.js`, other, dep]);
+      expect(readBuildValue(result)).toBe(exact);
+      expectCdnModuleIds(result, [`${unpkgBase}/pkg@1.0.0/index.js`, other, dep]);
     },
   );
 });
@@ -503,8 +487,8 @@ describe("module IDs are normalised URLs", () => {
       cdnBody(library, 'export { token } from "/dep@^1";'),
     ]);
     const result = await buildCdnCase(sameToken("dep@^1", "library@1.0.0"), { cdn: "esm" });
-    expect(valueOf(result)).toBe(true);
-    expectCdnInputs(result, [dep, library]);
+    expect(readBuildValue(result)).toBe(true);
+    expectCdnModuleIds(result, [dep, library]);
   });
 
   it.each([
@@ -523,8 +507,8 @@ describe("module IDs are normalised URLs", () => {
     async ({ written, normalised }) => {
       serve([cdnBody(normalised, "export const token = {};")]);
       const result = await buildCdnCase(sameToken(written, normalised), unpkg);
-      expect(valueOf(result)).toBe(true);
-      expectCdnInputs(result, [normalised]);
+      expect(readBuildValue(result)).toBe(true);
+      expectCdnModuleIds(result, [normalised]);
     },
   );
 });
@@ -537,8 +521,8 @@ describe("a package specifier with a trailing slash", () => {
       cdnBody(main, "export const token = {};"),
     ]);
     const result = await buildCdnCase(sameToken("pkg", "pkg/"), unpkg);
-    expect(valueOf(result)).toBe(true);
-    expectCdnInputs(result, [main]);
+    expect(readBuildValue(result)).toBe(true);
+    expectCdnModuleIds(result, [main]);
   });
 
   it("resolves require(dep/) inside a package to dep's main entry at the declared range", async () => {
@@ -554,8 +538,8 @@ describe("a package specifier with a trailing slash", () => {
       cdnBody(main, leaf("require", 42)),
     ]);
     const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${unpkgBase}/parent@1.0.0/index.js`, main]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${unpkgBase}/parent@1.0.0/index.js`, main]);
   });
 });
 
@@ -570,8 +554,8 @@ describe('a manifest with "exports": null', () => {
   ] as const)("falls back to $file for $kind, as Node does", async ({ kind, file }) => {
     serve([...packageRoutes(unpkgBase, "pkg@1.0.0", { [file]: leaf(kind, file) }, fields)]);
     const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe(file);
-    expectCdnInputs(result, [`${root}/${file}`]);
+    expect(readBuildValue(result)).toBe(file);
+    expectCdnModuleIds(result, [`${root}/${file}`]);
   });
 });
 
@@ -599,8 +583,8 @@ describe("a subpath that is a directory with its own package.json", () => {
         }),
       ]);
       const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0/operators"), unpkg);
-      expect(valueOf(result)).toBe(file);
-      expectCdnInputs(result, [`${root}/${file}`]);
+      expect(readBuildValue(result)).toBe(file);
+      expectCdnModuleIds(result, [`${root}/${file}`]);
     },
   );
 
@@ -612,8 +596,8 @@ describe("a subpath that is a directory with its own package.json", () => {
       cdnManifest(`${root}/addDays/package.json`, { main: "./index.js" }),
     ]);
     const result = await buildCdnCase(entrySource("require", "pkg@1.0.0/addDays"), unpkg);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${root}/addDays/index.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${root}/addDays/index.js`]);
   });
 
   it("probes the index forms when operators/package.json does not exist", async () => {
@@ -621,11 +605,11 @@ describe("a subpath that is a directory with its own package.json", () => {
       ...packageRoutes(unpkgBase, "pkg@1.0.0", { "operators/index.mjs": leaf("import", 42) }),
       ...misses(operators, FILE_FORMS.import),
       missingManifest,
-      missing(`${operators}/index.js`),
+      cdnMissing(`${operators}/index.js`),
     ]);
     const result = await buildCdnCase(entrySource("import", "pkg@1.0.0/operators"), unpkg);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${operators}/index.mjs`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${operators}/index.mjs`]);
   });
 
   it('does not request source/package.json for a package with "main": "source"', async () => {
@@ -639,15 +623,15 @@ describe("a subpath that is a directory with its own package.json", () => {
       ...misses(`${root}/source`, FILE_FORMS.import),
     ]);
     const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), unpkg);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [`${root}/source/index.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${root}/source/index.js`]);
   });
 });
 
 describe("packages named like Object.prototype members", () => {
   // A lookup on a plain object would find Object.prototype.constructor and put its source in a URL.
   function expectNoFunctionText(result: BuildResult) {
-    expect(cdnInputs(result).join("\n")).not.toMatch(/function|native code/u);
+    expect(cdnModuleIds(result).join("\n")).not.toMatch(/function|native code/u);
   }
 
   it.each([
@@ -668,8 +652,8 @@ describe("packages named like Object.prototype members", () => {
     async ({ options, routes, file }) => {
       serve([...routes, cdnBody(file, leaf("import", 42))]);
       const result = await buildCdnCase(entrySource("import", "constructor"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [file]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [file]);
       expectNoFunctionText(result);
     },
   );
@@ -696,8 +680,8 @@ describe("packages named like Object.prototype members", () => {
         cdnBody(dep, leaf("require", 42)),
       ]);
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), unpkg);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${unpkgBase}/parent@1.0.0/index.js`, dep]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${unpkgBase}/parent@1.0.0/index.js`, dep]);
       expectNoFunctionText(result);
     },
   );
@@ -712,7 +696,7 @@ describe("esbuild external patterns", () => {
       format: "esm",
       external: ["@scope/*"],
     });
-    expectCdnInputs(result, []);
+    expectCdnModuleIds(result, []);
     expect(outputImports(result)).toEqual([scoped]);
   });
 
@@ -726,7 +710,7 @@ describe("esbuild external patterns", () => {
       format: "esm",
       external: ["@scope/*"],
     });
-    expectCdnInputs(result, [`${root}/index.js`]);
+    expectCdnModuleIds(result, [`${root}/index.js`]);
     expect(outputImports(result)).toEqual([scoped]);
   });
 
@@ -740,7 +724,7 @@ describe("esbuild external patterns", () => {
       format: "esm",
       external: ["*.png"],
     });
-    expectCdnInputs(result, [`${root}/index.js`]);
+    expectCdnModuleIds(result, [`${root}/index.js`]);
     expect(outputImports(result)).toEqual([
       { path: "./logo.png", kind: "import-statement", external: true },
     ]);

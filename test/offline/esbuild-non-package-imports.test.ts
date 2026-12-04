@@ -5,22 +5,24 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   buildFeature,
   buildFeatureWithWarnings,
-  cdnInputUrls,
-  esmSh,
+  cdnModuleIds,
   featureBuildOptions,
+  outputImports,
+  useTemporaryDirectory,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import {
+  esmSh,
   jsdelivr,
   modeOptions,
-  outputImports,
   publishedFiles,
   publishedPackage,
   unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+} from "./synthetic-cdn-packages";
 import { syntheticManifest } from "./synthetic-cdn-packages";
 
 // Imports that name no npm package: relative and absolute paths, Node builtins, "#name"
@@ -119,7 +121,7 @@ describe("Node builtins", () => {
     async (platform) => {
       const result = await buildFeature(source, unpkg.options, { format: "esm", platform });
       expect(outputImports(result)).toEqual([kept("node:fs"), kept("path")]);
-      expect(cdnInputUrls(result)).toEqual([]);
+      expect(cdnModuleIds(result)).toEqual([]);
     },
   );
 
@@ -157,7 +159,7 @@ describe('import "#name" in a file of the user', () => {
     });
     const { result, actual } = await buildProject("src/main.js", unpkg.options);
     expect(actual).toBe(42);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   // esbuild behaviour: esbuild resolves "#dep" in its own resolver and looks for the package
@@ -186,7 +188,7 @@ describe("a URL as the specifier", () => {
       runnable,
     );
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
-    expect(cdnInputUrls(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       "https://example.test/lib/x.js",
       "https://example.test/lib/y.js",
     ]);
@@ -383,14 +385,14 @@ describe('a package name with a trailing slash: import "dep/"', () => {
     serve(publishedPackage(unpkg, "dep@1.0.0", { "index.js": tokenModule }));
     const result = await buildFeature(source, unpkg.options, runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(true);
-    expect(cdnInputUrls(result)).toEqual([unpkg.fileUrl("dep@1.0.0/index.js")]);
+    expect(cdnModuleIds(result)).toEqual([unpkg.fileUrl("dep@1.0.0/index.js")]);
   });
 
   it("is the same module as the package for a CDN build on jsDelivr", async () => {
     serve([cdnBody(jsdelivr.buildUrl("dep@1.0.0"), tokenModule)]);
     const result = await buildFeature(source, jsdelivr.options, runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(true);
-    expect(cdnInputUrls(result)).toEqual([jsdelivr.buildUrl("dep@1.0.0")]);
+    expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@1.0.0")]);
   });
 
   // The slash is no part of the URL of the build. "https://esm.sh/dep@1.0.0/?target=es2022"
@@ -406,7 +408,7 @@ describe('a package name with a trailing slash: import "dep/"', () => {
     serve([cdnBody(module, tokenModule)]);
     const result = await buildFeature(source, plugin, runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(true);
-    expect(cdnInputUrls(result)).toEqual([module]);
+    expect(cdnModuleIds(result)).toEqual([module]);
   });
 });
 
@@ -439,6 +441,6 @@ describe("a specifier that is no valid package name", () => {
       runnable,
     );
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/JSONStream@1.3.5/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/JSONStream@1.3.5/index.js"]);
   });
 });

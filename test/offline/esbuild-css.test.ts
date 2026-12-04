@@ -7,28 +7,29 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   buildFeature,
   buildStylesheet,
-  cdnBytes,
-  cdnInputUrls,
-  cdnMissing,
-  esmSh,
+  cdnModuleIds,
   featureBuildOptions,
-  jsdelivr,
-  modeOptions,
   outputFile,
   outputText,
+  useTemporaryDirectory,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import { cdnBytes, cdnMissing } from "./cdn-http";
+import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
+import {
+  esmSh,
+  jsdelivr,
+  modeOptions,
   publishedCdns,
   publishedFiles,
   publishedManifest,
   publishedPackage,
   unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
-import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
+} from "./synthetic-cdn-packages";
 import { syntheticCdnModes, syntheticManifest } from "./synthetic-cdn-packages";
 
 // esbuild bundles CSS as it bundles JavaScript: an `@import` rule and a `url()` token are
@@ -61,7 +62,7 @@ describe("a CSS entry point that imports a stylesheet of a package", () => {
       serve(publishedPackage(cdn, "pkg@1.0.0", { "style.css": rule }));
       const result = await buildStylesheet('@import "pkg@1.0.0/style.css";', published(cdn));
       expect(outputText(result, "stdin.css")).toMatch(hasRule);
-      expect(cdnInputUrls(result)).toEqual([cdn.fileUrl("pkg@1.0.0/style.css")]);
+      expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("pkg@1.0.0/style.css")]);
     },
   );
 
@@ -72,7 +73,7 @@ describe("a CSS entry point that imports a stylesheet of a package", () => {
     ]);
     const result = await buildStylesheet('@import "pkg/style.css";', unpkg.options);
     expect(outputText(result, "stdin.css")).toMatch(hasRule);
-    expect(cdnInputUrls(result)).toEqual([unpkg.fileUrl("pkg@1.4.0/style.css")]);
+    expect(cdnModuleIds(result)).toEqual([unpkg.fileUrl("pkg@1.4.0/style.css")]);
   });
 
   it("requests the stylesheet from esm.sh by its build URL in auto mode, and a relative @import in it as written", async () => {
@@ -86,7 +87,7 @@ describe("a CSS entry point that imports a stylesheet of a package", () => {
     const css = outputText(result, "stdin.css");
     expect(css).toMatch(hasRule);
     expect(css.indexOf(".base")).toBeLessThan(css.indexOf(".fixture"));
-    expect(cdnInputUrls(result)).toEqual(["https://esm.sh/pkg@1.0.0/base.css", stylesheet]);
+    expect(cdnModuleIds(result)).toEqual(["https://esm.sh/pkg@1.0.0/base.css", stylesheet]);
   });
 
   it('requests the published file from jsDelivr with mode: "cdn-build", because jsDelivr builds JavaScript only', async () => {
@@ -97,7 +98,7 @@ describe("a CSS entry point that imports a stylesheet of a package", () => {
       modeOptions(jsdelivr, "cdn-build"),
     );
     expect(outputText(result, "stdin.css")).toMatch(hasRule);
-    expect(cdnInputUrls(result)).toEqual([jsdelivr.fileUrl("pkg@1.0.0/style.css")]);
+    expect(cdnModuleIds(result)).toEqual([jsdelivr.fileUrl("pkg@1.0.0/style.css")]);
   });
 
   it('requests the stylesheet from esm.unpkg.com with mode: "cdn-build" on UNPKG', async () => {
@@ -108,7 +109,7 @@ describe("a CSS entry point that imports a stylesheet of a package", () => {
       modeOptions(unpkg, "cdn-build"),
     );
     expect(outputText(result, "stdin.css")).toMatch(hasRule);
-    expect(cdnInputUrls(result)).toEqual([stylesheet]);
+    expect(cdnModuleIds(result)).toEqual([stylesheet]);
   });
 });
 
@@ -140,7 +141,7 @@ describe("@import url(https://…) and url(https://…) in a stylesheet of the u
     const css = outputText(result, "stdin.css");
     expect(css).toMatch(hasRule);
     expect(css).not.toContain("@import");
-    expect(cdnInputUrls(result)).toEqual([remote]);
+    expect(cdnModuleIds(result)).toEqual([remote]);
   });
 
   it("resolves a relative @import in that stylesheet against its URL", async () => {
@@ -174,7 +175,7 @@ describe("@import url(https://…) and url(https://…) in a stylesheet of the u
     );
     expect(cssUrls(outputText(result, "stdin.css"))).toEqual([url, url]);
     expect(result.outputFiles).toHaveLength(1);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("keeps url() with an absolute URL in a stylesheet from a CDN as written", async () => {
@@ -189,7 +190,7 @@ describe("@import url(https://…) and url(https://…) in a stylesheet of the u
       "https://example.test/bg.png",
       "//example.test/bg.png",
     ]);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/pkg@1.0.0/style.css"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/pkg@1.0.0/style.css"]);
   });
 
   it("keeps url() with an absolute URL in a stylesheet that a URL import brings", async () => {
@@ -314,7 +315,7 @@ describe("url() in a stylesheet from a CDN", () => {
       expect(basename(font.path)).toMatch(/^fixture-[A-Z0-9]{8}\.woff2$/u);
       expect(basename(image.path)).toMatch(/^image-[A-Z0-9]{8}\.png$/u);
       // The module ID of each emitted file is its URL with no query.
-      const assetIds = cdnInputUrls(result).filter((url) => !url.includes("style.css"));
+      const assetIds = cdnModuleIds(result).filter((url) => !url.includes("style.css"));
       expect(assetIds.map((url) => new URL(url).pathname)).toEqual([
         expect.stringMatching(/\/pkg@1\.0\.0\/fonts\/fixture\.woff2$/u),
         expect.stringMatching(/\/pkg@1\.0\.0\/image\.png$/u),
@@ -417,7 +418,7 @@ describe("url() in a stylesheet from a CDN", () => {
     const result = await buildStylesheet('@import "pkg@1.0.0/css/style.css";', unpkg.options, {
       loader: { ".png": "file" },
     });
-    expect(cdnInputUrls(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       "https://unpkg.com/pkg@1.0.0/assets/image.png",
       "https://unpkg.com/pkg@1.0.0/css/style.css",
     ]);
@@ -433,7 +434,7 @@ describe("url() in a stylesheet from a CDN", () => {
     const result = await buildStylesheet('@import "pkg@1.0.0/style.css";', unpkg.options, {
       loader: { ".png": "file" },
     });
-    expect(cdnInputUrls(result)).toContain("https://unpkg.com/other@2.0.0/image.png");
+    expect(cdnModuleIds(result)).toContain("https://unpkg.com/other@2.0.0/image.png");
   });
 
   it("applies assetNames and publicPath to a font of a CDN stylesheet", async () => {
@@ -527,7 +528,7 @@ describe("a path without ./ in a stylesheet from a CDN", () => {
       });
       // The ledger checks the URL of the request. The module ID is that URL; on esm.sh it can
       // have a query, which is the subject of other tests, as the name of the emitted file is.
-      const modulePaths = cdnInputUrls(result).map((url) => url.replace(/\?.*$/u, ""));
+      const modulePaths = cdnModuleIds(result).map((url) => url.replace(/\?.*$/u, ""));
       expect(modulePaths).toContain(`${cdn.base}/pkg@1.0.0/dist/fonts/fixture.woff2`);
       const emitted = result.outputFiles.filter((file) =>
         Buffer.from(file.contents).equals(Buffer.from(woff2Bytes)),
@@ -546,7 +547,7 @@ describe("a path without ./ in a stylesheet from a CDN", () => {
     );
     const result = await buildStylesheet('@import "pkg@1.0.0/style.css";', unpkg.options);
     expect(outputText(result, "stdin.css")).toMatch(/\.base[\s\S]*\.fixture/u);
-    expect(cdnInputUrls(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       "https://unpkg.com/pkg@1.0.0/base.css",
       "https://unpkg.com/pkg@1.0.0/style.css",
     ]);
@@ -621,7 +622,7 @@ describe("a path without ./ in a stylesheet from a CDN", () => {
       { loader: { ".woff2": "file" } },
     );
     expect(outputText(result, "stdin.css")).toContain(".base");
-    expect(cdnInputUrls(result)).toContain("https://example.test/v2/css/fonts/fixture.woff2");
+    expect(cdnModuleIds(result)).toContain("https://example.test/v2/css/fonts/fixture.woff2");
   });
 
   // The importing package declares "icons", so the path is a file of that package. The ledger
@@ -639,7 +640,7 @@ describe("a path without ./ in a stylesheet from a CDN", () => {
     const result = await buildStylesheet('@import "pkg@1.0.0/style.css";', unpkg.options, {
       loader: { ".svg": "file" },
     });
-    expect(cdnInputUrls(result)).toContain("https://unpkg.com/icons@2.0.0/home.svg");
+    expect(cdnModuleIds(result)).toContain("https://unpkg.com/icons@2.0.0/home.svg");
   });
 
   // esbuild's order for a stylesheet on disk: the relative file, and then a package.
@@ -654,7 +655,7 @@ describe("a path without ./ in a stylesheet from a CDN", () => {
     ]);
     const result = await buildStylesheet('@import "pkg@1.0.0/style.css";', unpkg.options);
     expect(outputText(result, "stdin.css")).toMatch(/\.tokens[\s\S]*\.fixture/u);
-    expect(cdnInputUrls(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       "https://unpkg.com/pkg@1.0.0/style.css",
       "https://unpkg.com/tokens@1.3.0/base.css",
     ]);
@@ -695,7 +696,7 @@ describe("@import chains across packages", () => {
       const css = outputText(result, "stdin.css");
       expect(css.indexOf(".tokens")).toBeGreaterThan(-1);
       expect(css.indexOf(".tokens")).toBeLessThan(css.indexOf(".theme"));
-      expect(cdnInputUrls(result)).toEqual([
+      expect(cdnModuleIds(result)).toEqual([
         cdn.fileUrl("theme@1.0.0/style.css"),
         cdn.fileUrl("tokens@1.3.0/base.css"),
       ]);
@@ -845,7 +846,7 @@ describe("a stylesheet of the user beside CDN imports", () => {
     });
     const result = await build(projectOptions("app.css", unpkg.options));
     expect(outputText(result, "app.css")).toMatch(/\.other[\s\S]*\.app/u);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   // The same for a url() token: "image.png" is the file beside the stylesheet.
@@ -858,7 +859,7 @@ describe("a stylesheet of the user beside CDN imports", () => {
       projectOptions("app.css", unpkg.options, { loader: { ".png": "file" } }),
     );
     expect(Buffer.from(outputFile(result, ".png").contents)).toEqual(Buffer.from(pngBytes));
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("resolves a file with @ in its name, and keeps the query and fragment of a token", async () => {
@@ -880,7 +881,7 @@ describe("a stylesheet of the user beside CDN imports", () => {
       expect.stringMatching(/^\.\/logo@2x-[A-Z0-9]{8}\.png$/u),
       expect.stringMatching(/^\.\/sprite-[A-Z0-9]{8}\.png\?v=2#top$/u),
     ]);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("resolves a stylesheet that a JavaScript file of the user imports, and its paths, from disk", async () => {
@@ -894,7 +895,7 @@ describe("a stylesheet of the user beside CDN imports", () => {
       projectOptions("main.js", unpkg.options, { loader: { ".png": "file" } }),
     );
     expect(outputText(result, "main.css")).toMatch(/\.dark[\s\S]*\.app/u);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it('still requests a package for @import "pkg/style.css" when no such file is beside the stylesheet', async () => {
@@ -905,7 +906,7 @@ describe("a stylesheet of the user beside CDN imports", () => {
     ]);
     const result = await build(projectOptions("app.css", unpkg.options));
     expect(outputText(result, "app.css")).toMatch(hasRule);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/pkg@1.0.0/style.css"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/pkg@1.0.0/style.css"]);
   });
 
   it("keeps url(#blur) and a data: URL of the user's stylesheet as they are", async () => {

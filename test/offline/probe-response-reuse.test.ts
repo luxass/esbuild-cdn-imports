@@ -7,7 +7,7 @@ import { CDNImports } from "../../src/index";
 import { resolveNetworkPolicy } from "../../src/network-policy";
 import { resolveRequestLimits } from "../../src/request-limits";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
 
 // The ledger fails a test when a route is requested more or less often than it was served,
 // so each file route below proves that the probe and the loader shared one request.
@@ -19,7 +19,6 @@ const manifest = cdnManifest(`${root}/package.json`, {
   version: "1.0.0",
   main: "./index.js",
 });
-const missing = (url: string) => ({ url, response: () => new HttpResponse(null, { status: 404 }) });
 
 it("requests a file once when a probe finds it", async () => {
   serve([
@@ -41,7 +40,7 @@ it("requests each candidate once when an import and a require() name the same pa
     // import tries .js, .mjs, .json; require() tries .js, .json, .node, .cjs. Both then find
     // lib/index.js, and the candidates they share are requested once.
     ...[".js", ".mjs", ".json", ".node", ".cjs"].map((extension) =>
-      missing(`${root}/lib${extension}`),
+      cdnMissing(`${root}/lib${extension}`),
     ),
     cdnBody(`${root}/lib/index.js`, "exports.value = 21;"),
   ]);
@@ -68,8 +67,8 @@ it("chooses the loader of a probed file from its own URL", async () => {
   serve([
     manifest,
     cdnBody(`${root}/index.js`, 'import data from "./data"; export const actual = data.value;'),
-    missing(`${root}/data.js`),
-    missing(`${root}/data.mjs`),
+    cdnMissing(`${root}/data.js`),
+    cdnMissing(`${root}/data.mjs`),
     cdnBody(`${root}/data.json`, '{"value":42}'),
   ]);
   const result = await buildCdnCase('export { actual } from "pkg";', unpkg);
@@ -116,7 +115,7 @@ describe("the fetcher's answers in one build", () => {
   it("answers each caller of one URL with one request, whatever the status", async () => {
     const fetcher = createFetcher();
     fetcher.startBuild();
-    serve([cdnBody(`${root}/index.js`, "export {};"), missing(`${root}/missing.js`)]);
+    serve([cdnBody(`${root}/index.js`, "export {};"), cdnMissing(`${root}/missing.js`)]);
     const found = await Promise.all([
       fetcher.fetch(`${root}/index.js`),
       fetcher.fetch(`${root}/index.js`, { errorBody: false }),
@@ -130,7 +129,7 @@ describe("the fetcher's answers in one build", () => {
   it("requests a failed answer again for a caller that wants its body", async () => {
     const fetcher = createFetcher();
     fetcher.startBuild();
-    serve([missing(`${root}/missing.js`), missing(`${root}/missing.js`)]);
+    serve([cdnMissing(`${root}/missing.js`), cdnMissing(`${root}/missing.js`)]);
     await fetcher.fetch(`${root}/missing.js`, { errorBody: false });
     expect((await fetcher.fetch(`${root}/missing.js`)).status).toBe(404);
     // The answer with its body now serves both kinds of caller.

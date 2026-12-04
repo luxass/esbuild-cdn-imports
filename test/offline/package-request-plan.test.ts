@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CdnName, Options, PackageMode } from "../../src/index";
 import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "../../src/shared-package-commonjs-view";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, readBuildValue, cdnModuleIds } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once, and a
@@ -16,13 +16,6 @@ const unpkg = "https://unpkg.com";
 const unpkgEsm = "https://esm.unpkg.com";
 const publishedBase: Record<CdnName, string> = { esm, jsdelivr: npm, unpkg };
 
-function cdnInputs(result: BuildResult): string[] {
-  return Object.keys(result.metafile?.inputs ?? {})
-    .filter((input) => input.startsWith("cdn-imports:"))
-    .map((input) => input.slice("cdn-imports:".length))
-    .sort();
-}
-
 /** The CDN builds that the bundle holds a CommonJS view of, for a require() of a shared package. */
 function commonJsViewInputs(result: BuildResult): string[] {
   const prefix = `${SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE}:`;
@@ -30,10 +23,6 @@ function commonJsViewInputs(result: BuildResult): string[] {
     .filter((input) => input.startsWith(prefix))
     .map((input) => input.slice(prefix.length))
     .sort();
-}
-
-function valueOf(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
 }
 
 describe("the mode table", () => {
@@ -167,7 +156,7 @@ describe("the mode table", () => {
         { cdn, mode, versions: { pkg: "1.0.0" } },
         esbuildOptions,
       );
-      expect(cdnInputs(result)).toEqual([url]);
+      expect(cdnModuleIds(result)).toEqual([url]);
       // Only a require() of a build goes through a view, and the view is of that build.
       expect(commonJsViewInputs(result)).toEqual(
         kind === "require" && outcome === "build" ? [url] : [],
@@ -176,7 +165,7 @@ describe("the mode table", () => {
         const css = result.outputFiles?.find((file) => file.path.endsWith(".css"))?.text;
         expect(css).toMatch(/\.fixture\s*\{/u);
       } else {
-        expect(valueOf(result)).toBe(42);
+        expect(readBuildValue(result)).toBe(42);
       }
     },
   );
@@ -196,8 +185,8 @@ describe("the mode table", () => {
       { cdn: "esm", versions: { pkg: "1.0.0" } },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${esm}/pkg@1.0.0/node.js?raw=true`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([`${esm}/pkg@1.0.0/node.js?raw=true`]);
   });
 
   it("keeps the esm.sh build in auto mode for the neutral platform", async () => {
@@ -207,7 +196,7 @@ describe("the mode table", () => {
       { cdn: "esm", versions: { pkg: "1.0.0" } },
       { platform: "neutral" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("uses jsDelivr published files in auto mode for the neutral platform", async () => {
@@ -224,7 +213,7 @@ describe("the mode table", () => {
       { cdn: "jsdelivr", versions: { pkg: "1.0.0" } },
       { platform: "neutral" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps jsDelivr's build in auto mode for an empty esbuild conditions list", async () => {
@@ -234,7 +223,7 @@ describe("the mode table", () => {
       { cdn: "jsdelivr", versions: { pkg: "1.0.0" } },
       { conditions: [] },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 
@@ -324,8 +313,8 @@ describe("build defaults derived from esbuild's options", () => {
   it.each(derivedCases)("$name", async ({ options, esbuild, url }) => {
     serve([cdnBody(url, answer)]);
     const result = await buildCdnCase(source, { ...options, versions: { pkg: "1.0.0" } }, esbuild);
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([url]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([url]);
   });
 
   it("sends no build setting with a published file or its package.json", async () => {
@@ -347,7 +336,7 @@ describe("build defaults derived from esbuild's options", () => {
       },
       { platform: "node", conditions: ["worker"] },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 
@@ -378,8 +367,8 @@ describe("the packages option", () => {
       versions: { "app-lib": "1.0.0", dep: "2.0.0" },
       packages: { dep: { cdn: "jsdelivr", mode: "published" } },
     });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([
       `${npm}/dep@2.0.0/index.js`,
       `${esm}/app-lib@1.0.0?target=es2022`,
     ]);
@@ -394,7 +383,7 @@ describe("the packages option", () => {
       versions: { "@scope/ui": "1.0.0", other: "1.0.0" },
       packages: { "@scope/ui": { cdn: "jsdelivr" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("matches a pattern against the package name, and leaves other packages alone", async () => {
@@ -414,7 +403,7 @@ describe("the packages option", () => {
         packages: { "@scope/*": { mode: "published" } },
       },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it.each([
@@ -430,7 +419,7 @@ describe("the packages option", () => {
       versions: { [name]: "1.0.0" },
       packages: { [pattern]: { cdn: "unpkg", mode: "cdn-build" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it.each([
@@ -444,7 +433,7 @@ describe("the packages option", () => {
       versions: { [name]: "1.0.0" },
       packages: { [pattern]: { cdn: "unpkg", mode: "cdn-build" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   describe("precedence", () => {
@@ -462,7 +451,7 @@ describe("the packages option", () => {
           "*": { cdn: "unpkg" },
         },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("lets the longest matching pattern win, whatever the order of the keys", async () => {
@@ -477,7 +466,7 @@ describe("the packages option", () => {
           "@scope/ui-buttons-*": { cdn: "unpkg" },
         },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("lets the first of two matching patterns of equal length win", async () => {
@@ -486,7 +475,7 @@ describe("the packages option", () => {
         versions,
         packages: { "@scope/*": { cdn: "jsdelivr" }, "*-button": { cdn: "unpkg" } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("applies one entry only: a pattern that loses adds nothing to the winner", async () => {
@@ -500,7 +489,7 @@ describe("the packages option", () => {
           "@scope/ui-button": { mode: "cdn-build" },
         },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("keeps each global setting that the entry does not name", async () => {
@@ -512,7 +501,7 @@ describe("the packages option", () => {
         versions,
         packages: { "@scope/ui-button": { cdn: "unpkg" } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
   });
 
@@ -537,7 +526,7 @@ describe("the packages option", () => {
           dep: { build: { target: "esnext", conditions: ["worker"], external: ["scheduler"] } },
         },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("keeps the global value for a key that the package sets to undefined", async () => {
@@ -547,7 +536,7 @@ describe("the packages option", () => {
         build: { dev: true, target: "es2020" },
         packages: { dep: { build: { target: undefined, dev: undefined } } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("merges the build of a package on another CDN, and derives its target there", async () => {
@@ -568,7 +557,7 @@ describe("the packages option", () => {
         },
         { platform: "node" },
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
 
     it("ignores the global build for a package that an entry sends to jsDelivr", async () => {
@@ -581,7 +570,7 @@ describe("the packages option", () => {
         build: { dev: true, target: "es2020" },
         packages: { dep: { cdn: "jsdelivr" } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
     });
   });
 });
@@ -617,9 +606,9 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { mode: "published" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     // No /npm/react@19.1.0/+esm: the URL in the build resolved to the app's own module.
-    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/index.js`]);
+    expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/index.js`]);
   });
 
   it("applies a compatible pin first, then the plan, to the version that a jsDelivr build names", async () => {
@@ -633,8 +622,8 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { mode: "published" } },
     });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/index.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.1.0/index.js`]);
   });
 
   it("requests another CDN for a package that an esm.sh build names by a peer range", async () => {
@@ -647,8 +636,8 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { cdn: "jsdelivr" } },
     });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([
       `${npm}/react@19.1.0/+esm`,
       `${esm}/lib@1.0.0?target=es2022`,
     ]);
@@ -665,8 +654,8 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { cdn: "esm" } },
     });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([
       `${esm}/react@19.1.0?target=es2022`,
       `${unpkgEsm}/lib@1.0.0`,
     ]);
@@ -686,7 +675,7 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { cdn: "esm", mode: "published" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("requests the CDN build of a package in mode cdn-build that a published file imports", async () => {
@@ -705,8 +694,11 @@ describe("one module ID for a package that a CDN build of another package import
       versions,
       packages: { react: { mode: "cdn-build" } },
     });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${unpkgEsm}/react@19.1.0`, `${unpkg}/lib@1.0.0/index.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([
+      `${unpkgEsm}/react@19.1.0`,
+      `${unpkg}/lib@1.0.0/index.js`,
+    ]);
   });
 
   it("keeps the app's import and a build's URL apart only where the versions cannot be shared", async () => {
@@ -718,8 +710,8 @@ describe("one module ID for a package that a CDN build of another package import
       cdnBody(`${npm}/react@19.0.0/+esm`, core),
     ]);
     const result = await buildCdnCase(appSource, { cdn: "jsdelivr", versions: { lib: "1.0.0" } });
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.0.0/+esm`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.0.0/+esm`]);
   });
 
   it("uses the version that build.deps names for a package without a pin", async () => {
@@ -734,7 +726,7 @@ describe("one module ID for a package that a CDN build of another package import
       versions: { lib: "1.0.0" },
       build: { deps: ["react@19.1.0"] },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("leaves a package external that build.external and esbuild's external both list", async () => {
@@ -771,6 +763,6 @@ describe("one module ID for a package that a CDN build of another package import
       cdnBody(`${esm}/react@19.0.0/index.js?raw`, "export default 2;"),
     ]);
     const result = await buildCdnCase('export { actual } from "lib";', { versions });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });

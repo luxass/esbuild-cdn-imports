@@ -1,12 +1,17 @@
-import type { Metafile } from "esbuild";
 import { build } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  readBuildValue,
+  expectCdnModuleIds,
+  outputImports,
+} from "./build-cdn-case";
+import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
 
 const serve = useCdnHttp();
 
@@ -30,10 +35,6 @@ const PROBE_SUFFIXES: Record<ImportKind, string[]> = {
   import: ".js .mjs .json /index.js /index.mjs /index.json".split(" "),
 };
 
-function missing(url: string): Route {
-  return { url, response: () => new HttpResponse(null, { status: 404 }) };
-}
-
 /**
  * Routes of one probe: a 404 for each candidate before `hit`. The probe requests the hit with
  * GET and the loader reuses that response, so the file's own route answers it. Without `hit`,
@@ -42,7 +43,7 @@ function missing(url: string): Route {
 function probeRoutes(path: string, kind: ImportKind, hit?: string): Route[] {
   const suffixes = PROBE_SUFFIXES[kind];
   const misses = hit === undefined ? suffixes : suffixes.slice(0, suffixes.indexOf(hit));
-  return misses.map((suffix) => missing(path + suffix));
+  return misses.map((suffix) => cdnMissing(path + suffix));
 }
 
 /**
@@ -87,21 +88,6 @@ function leaf(kind: ImportKind, value: unknown, path = ""): string {
   return kind === "require" ? `exports.actual = ${json};` : `export const actual = ${json};`;
 }
 
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function expectCdnInputs(result: { metafile?: Metafile }, urls: string[]) {
-  const inputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
-    input.startsWith("cdn-imports:"),
-  );
-  expect(inputs.sort()).toEqual(urls.map((url) => `cdn-imports:${url}`).sort());
-}
-
-function outputImports(result: { metafile?: Metafile }) {
-  return Object.values(result.metafile?.outputs ?? {}).flatMap((output) => output.imports);
-}
-
 describe.each(rawProviders)("published package resolution on $provider", (rawProvider) => {
   const { provider, base, options } = rawProvider;
   const root = `${base}/pkg@1.0.0`;
@@ -124,8 +110,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         cdnBody(`${exact}/child.js`, leaf("import", 42)),
       ]);
       const result = await buildCdnCase(entrySource("import", "pkg"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${exact}/index.js`, `${exact}/child.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${exact}/index.js`, `${exact}/child.js`]);
     });
 
     it("keeps the selected version and warns when the manifest reports no version", async () => {
@@ -135,8 +121,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         cdnBody(`${moving}/index.js`, leaf("import", 42)),
       ]);
       const result = await buildCdnCaseWithWarnings(entrySource("import", "pkg"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${moving}/index.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${moving}/index.js`]);
       // The module ID holds a tag, which the plugin now reports on every CDN and in both modes.
       expect(result.warnings.map(({ text }) => text)).toEqual([
         expect.stringContaining(`Could not read the exact version of pkg@latest from ${provider}`),
@@ -156,8 +142,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
          export const actual = main + feature;`,
         options,
       );
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${root}/index.js`, `${root}/feature.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${root}/index.js`, `${root}/feature.js`]);
     });
 
     const entryVersionCases: {
@@ -194,8 +180,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ...options,
           versions,
         });
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [file]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [file]);
       },
     );
 
@@ -273,8 +259,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ...options,
           versions,
         });
-        expect(valueOf(result)).toBe(selected);
-        expectCdnInputs(result, [
+        expect(readBuildValue(result)).toBe(selected);
+        expectCdnModuleIds(result, [
           `${base}/parent@1.0.0/index.js`,
           `${base}/dep@${selected}/index.js`,
         ]);
@@ -291,8 +277,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ...options,
         versions: { parent: "4.4.3", dep: "5.5.0" },
       });
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${base}/parent@4.4.3/index.js`, `${base}/dep@5.5.0/index.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${base}/parent@4.4.3/index.js`, `${base}/dep@5.5.0/index.js`]);
     });
 
     it.each(["dep", "dep/feature.js", "@scope/dep", "@scope/dep/feature.js"])(
@@ -310,8 +296,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           cdnBody(file, leaf("import", 42)),
         ]);
         const result = await buildCdnCase(entrySource("import", "parent@1.0.0"), options);
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [`${base}/parent@1.0.0/index.js`, file]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [`${base}/parent@1.0.0/index.js`, file]);
       },
     );
 
@@ -323,8 +309,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         }),
       );
       const result = await buildCdnCase(entrySource("require", "pkg@1.4.0"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${base}/pkg@1.4.0/index.js`, `${base}/pkg@1.4.0/feature.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${base}/pkg@1.4.0/index.js`, `${base}/pkg@1.4.0/feature.js`]);
     });
 
     it("loads one dependency file, and asks the CDN once, for two ranges that share a version", async () => {
@@ -355,8 +341,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
          export const actual = first === second;`,
         options,
       );
-      expect(valueOf(result)).toBe(true);
-      expectCdnInputs(result, [
+      expect(readBuildValue(result)).toBe(true);
+      expectCdnModuleIds(result, [
         `${base}/a@1.0.0/index.js`,
         `${base}/b@1.0.0/index.js`,
         `${base}/dep@1.4.0/index.js`,
@@ -385,8 +371,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         cdnBody(`${base}/dep@3.0.0/index.js`, leaf("require", 42)),
       ]);
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${base}/parent@1.0.0/index.js`, `${base}/dep@3.0.0/index.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${base}/parent@1.0.0/index.js`, `${base}/dep@3.0.0/index.js`]);
     });
 
     it("resolves an npm: alias to the aliased package and range", async () => {
@@ -404,8 +390,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         cdnBody(`${base}/other@2.3.0/index.js`, leaf("require", 42)),
       ]);
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${base}/parent@1.0.0/index.js`, `${base}/other@2.3.0/index.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${base}/parent@1.0.0/index.js`, `${base}/other@2.3.0/index.js`]);
     });
 
     it.each([
@@ -427,8 +413,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           entrySource("import", "pkg@1.2.3/feature.js"),
           options,
         );
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [file]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [file]);
         // The fallback skips the entry fields and dependency versions, so the build says so.
         expect(result.warnings.map(({ text }) => text)).toEqual([
           expect.stringContaining("Could not read package.json of pkg@1.2.3"),
@@ -481,8 +467,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
       const { kind, platform, fields, file } = entryCase;
       serve(rawPackage("pkg@1.0.0", { [file]: leaf(kind, file) }, fields));
       const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options, { platform });
-      expect(valueOf(result)).toBe(file);
-      expectCdnInputs(result, [`${root}/${file}`]);
+      expect(readBuildValue(result)).toBe(file);
+      expectCdnModuleIds(result, [`${root}/${file}`]);
     });
 
     it("rejects a subpath that the exports map does not expose", async () => {
@@ -500,8 +486,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ...probeRoutes(`${root}/index`, kind, ".js"),
         ]);
         const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options);
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [`${root}/index.js`]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [`${root}/index.js`]);
       },
     );
   });
@@ -527,8 +513,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
             ? { loader: { [extension]: "js" } }
             : undefined,
         );
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [`${root}/index.js`, `${root}/${file}`]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [`${root}/index.js`, `${root}/${file}`]);
       },
     );
 
@@ -553,8 +539,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           options,
           hit.endsWith(".node") ? { loader: { ".node": "js" } } : undefined,
         );
-        expect(valueOf(result)).toBe(hit);
-        expectCdnInputs(result, [`${root}/index.js`, `${root}/child${hit}`]);
+        expect(readBuildValue(result)).toBe(hit);
+        expectCdnModuleIds(result, [`${root}/index.js`, `${root}/child${hit}`]);
       },
     );
 
@@ -568,8 +554,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ...probeRoutes(`${root}/${main.replace("./", "")}`, kind, hit),
       ]);
       const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${root}/${file}`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${root}/${file}`]);
     });
 
     it.each(["import", "require"] as const)(
@@ -580,8 +566,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ...probeRoutes(`${root}/get`, kind, ".js"),
         ]);
         const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0/get"), options);
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [`${root}/get.js`]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [`${root}/get.js`]);
       },
     );
 
@@ -594,8 +580,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         cdnBody(`${utils}.js`, leaf("import", 42)),
       ]);
       const result = await buildCdnCase(entrySource("import", entry), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [entry, `${utils}.js`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [entry, `${utils}.js`]);
     });
 
     it.each(["util.inspect", "es.string.trim"])(
@@ -609,8 +595,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ...probeRoutes(`${root}/${name}`, "require", ".js"),
         ]);
         const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
-        expect(valueOf(result)).toBe(42);
-        expectCdnInputs(result, [`${root}/index.js`, `${root}/${name}.js`]);
+        expect(readBuildValue(result)).toBe(42);
+        expectCdnModuleIds(result, [`${root}/index.js`, `${root}/${name}.js`]);
       },
     );
 
@@ -628,8 +614,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ...probeRoutes(`${root}/${name}`, kind),
       ]);
       const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe(42);
-      expectCdnInputs(result, [`${root}/index.js`, `${root}/${name}`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${root}/index.js`, `${root}/${name}`]);
     });
 
     it("reuses one probe result for two modules that import the same path", async () => {
@@ -646,8 +632,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ...probeRoutes(`${root}/shared`, "import", "/index.js"),
       ]);
       const result = await buildCdnCase(entrySource("import", "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe(true);
-      expectCdnInputs(result, [
+      expect(readBuildValue(result)).toBe(true);
+      expectCdnModuleIds(result, [
         `${root}/index.js`,
         `${root}/a.js`,
         `${root}/b.js`,
@@ -673,8 +659,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ),
         );
         const result = await buildCdnCase(entrySource(kind, "pkg@1.0.0"), options);
-        expect(valueOf(result)).toBe("browser");
-        expectCdnInputs(result, [`${root}/lib/browser.js`]);
+        expect(readBuildValue(result)).toBe("browser");
+        expectCdnModuleIds(result, [`${root}/lib/browser.js`]);
       },
     );
 
@@ -699,8 +685,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
           ),
         );
         const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
-        expect(valueOf(result)).toBe("browser");
-        expectCdnInputs(result, [`${root}/lib/index.js`, `${root}/lib/browser.js`]);
+        expect(readBuildValue(result)).toBe("browser");
+        expectCdnModuleIds(result, [`${root}/lib/index.js`, `${root}/lib/browser.js`]);
       },
     );
 
@@ -713,7 +699,7 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ),
       );
       const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe("object:0");
+      expect(readBuildValue(result)).toBe("object:0");
     });
 
     it("turns an excluded bare specifier into an empty object", async () => {
@@ -725,7 +711,7 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ),
       );
       const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe("object:0");
+      expect(readBuildValue(result)).toBe("object:0");
       expect(outputImports(result)).toEqual([]);
     });
 
@@ -738,8 +724,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ),
       );
       const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options);
-      expect(valueOf(result)).toBe("shim");
-      expectCdnInputs(result, [`${root}/index.js`, `${root}/shims/stream.js`]);
+      expect(readBuildValue(result)).toBe("shim");
+      expectCdnModuleIds(result, [`${root}/index.js`, `${root}/shims/stream.js`]);
       expect(outputImports(result)).toEqual([]);
     });
 
@@ -758,8 +744,8 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
       const result = await buildCdnCase(entrySource("require", "pkg@1.0.0"), options, {
         platform: "node",
       });
-      expect(valueOf(result)).toBe("node");
-      expectCdnInputs(result, [`${root}/lib/node.js`]);
+      expect(readBuildValue(result)).toBe("node");
+      expectCdnModuleIds(result, [`${root}/lib/node.js`]);
       expect(outputImports(result)).toEqual([
         { path: "util", kind: "require-call", external: true },
       ]);
@@ -800,10 +786,10 @@ describe.each(rawProviders)("published package resolution on $provider", (rawPro
         ),
       ]);
       const result = await buildCdnCase(entrySource("require", "parent@1.0.0"), options);
-      expect(valueOf(result)).toBe(
+      expect(readBuildValue(result)).toBe(
         "parent browser impl,parent platform,dep impl,dep browser platform",
       );
-      expectCdnInputs(result, [
+      expectCdnModuleIds(result, [
         `${parent}/index.js`,
         `${parent}/impl.browser.js`,
         `${parent}/platform.js`,
@@ -902,8 +888,8 @@ describe("jsDelivr require() of a package that is not shared, in auto mode", () 
       cdnBody(`${base}/dep@2.3.0/index.js`, "exports.value = 2;"),
     ]);
     const result = await buildCdnCase(entrySource("require", "host@1.0.0"), options);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [
       `${base}/host@1.0.0/index.js`,
       `${exact}/lib/index.js`,
       `${exact}/lib/child.js`,
@@ -928,7 +914,7 @@ describe("jsDelivr require() of a package that is not shared, in auto mode", () 
       ),
     ]);
     const result = await buildCdnCase(entrySource("require", "host@1.0.0"), options);
-    expect(valueOf(result)).toBe("0,0");
+    expect(readBuildValue(result)).toBe("0,0");
   });
 });
 
@@ -962,7 +948,7 @@ it.each(transformedCases)(
   async ({ options, entry, specifier, dependency }) => {
     serve([cdnBody(entry, forward("import", specifier)), cdnBody(dependency, leaf("import", 42))]);
     const result = await buildCdnCase(entrySource("import", entry), options);
-    expect(valueOf(result)).toBe(42);
-    expectCdnInputs(result, [entry, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [entry, dependency]);
   },
 );

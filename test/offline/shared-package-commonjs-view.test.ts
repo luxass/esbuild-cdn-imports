@@ -15,15 +15,16 @@ import {
   SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE,
   writeCommonJsViewOfCdnBuild,
 } from "../../src/shared-package-commonjs-view";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+} from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn } from "./synthetic-cdn-packages";
-import {
-  cdnModuleIds,
-  syntheticCdns,
-  syntheticManifest,
-  syntheticPackage,
-} from "./synthetic-cdn-packages";
+import { syntheticCdns, syntheticManifest, syntheticPackage } from "./synthetic-cdn-packages";
 
 // The rule under test: a require() of a shared package, in `auto` and `cdn-build` mode, gets a
 // CommonJS view of the CDN build that an import of the same package and subpath gets. So the
@@ -39,14 +40,6 @@ type Route = ReturnType<typeof cdnBody>;
 const [esmSh, jsdelivr, unpkg] = syntheticCdns as [SyntheticCdn, SyntheticCdn, SyntheticCdn];
 // The CDNs whose `auto` mode gives an import a build in a browser build.
 const viewCdns = [jsdelivr, esmSh];
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
 
 /** The module IDs of the CDN builds that the bundle holds a CommonJS view of, sorted. */
 function commonJsViewIds(result: Pick<BuildResult, "metafile">): string[] {
@@ -174,7 +167,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
          export const actual = state.count;`,
         readerOptions(cdn),
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       expect(cdnModuleIds(result)).toEqual(
         [...cdnBuildIds(cdn, "shared@2.0.0"), cdn.fileUrl("lib@1.0.0/index.js")].sort(),
@@ -186,7 +179,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       // neither package by name, has no pin, and has no `package.json`.
       serve([...readerRoutes(cdn), ...libraryRoutes(cdn, peerDependency)]);
       const result = await buildCdnCase(readerSource, readerOptions(cdn));
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       expect(cdnModuleIds(result)).toEqual(oneSharedBuildIds(cdn));
     });
@@ -197,7 +190,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         ...readerOptions(cdn),
         packageJson: join(projectDirectory, "package.json"),
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       expect(cdnModuleIds(result)).toEqual(oneSharedBuildIds(cdn));
     });
@@ -208,7 +201,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         ...readerOptions(cdn),
         versions: { shared: "2.0.0" },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       expect(cdnModuleIds(result)).toEqual(oneSharedBuildIds(cdn));
     });
@@ -221,7 +214,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
          export const actual = state.count;`,
         cdn.options,
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
     });
   });
@@ -240,12 +233,12 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       serve(notSharedRoutes());
       const result = await buildCdnCaseWithWarnings(readerSource, readerOptions(cdn));
       // Two copies, each with its own state.
-      expect(valueOf(result)).toBe(0);
+      expect(readBuildValue(result)).toBe(0);
       expect(commonJsViewIds(result)).toEqual([]);
       expect(cdnModuleIds(result)).toEqual(
         [...oneSharedBuildIds(cdn), cdn.fileUrl("shared@2.0.0/index.js")].sort(),
       );
-      expect(warningsOf(result)).toEqual([twoModesOfSharedText(notSharedCause)]);
+      expect(readWarningTexts(result)).toEqual([twoModesOfSharedText(notSharedCause)]);
     });
 
     it("a package that only published files require keeps published files, with no report", async () => {
@@ -265,7 +258,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         'import value from "lib@1.0.0"; export const actual = value;',
         readerOptions(cdn),
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([]);
       expect(cdnModuleIds(result)).toEqual(
         [cdn.fileUrl("lib@1.0.0/index.js"), cdn.fileUrl("shared@2.0.0/index.js")].sort(),
@@ -288,7 +281,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         ...cdn.options,
         packages: { lib: { mode: "published" }, shared: { mode: "published" } },
       });
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([]);
       expect(cdnModuleIds(result)).toEqual(
         [
@@ -310,10 +303,10 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         resolvePackage: ({ name, kind }) =>
           name === "shared" && kind === "require-call" ? { mode: "published" } : undefined,
       });
-      expect(valueOf(result)).toBe(0);
+      expect(readBuildValue(result)).toBe(0);
       expect(commonJsViewIds(result)).toEqual([]);
       // The package is shared, so the report does not say that it is not.
-      expect(warningsOf(result)).toEqual([twoModesOfSharedText(twoModulesCause)]);
+      expect(readWarningTexts(result)).toEqual([twoModesOfSharedText(twoModulesCause)]);
     });
 
     it("a Node build in auto mode gives the import published files, so the require() gets them too", async () => {
@@ -325,7 +318,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         cdn.options,
         { platform: "node" },
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([]);
       expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("shared@2.0.0/index.js")]);
     });
@@ -341,7 +334,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         'export const actual = require("shared/data.json").count;',
         { ...cdn.options, versions: { shared: "2.0.0" } },
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([]);
     });
 
@@ -367,10 +360,10 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       ]);
       const result = await buildCdnCaseWithWarnings(readerSource, readerOptions(cdn));
       // The build got the 42 of "late", and the published copy got the 1 of "lib".
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       // The report was written at the first require(), when the package was not shared yet.
-      expect(warningsOf(result)).toEqual([twoModesOfSharedText(notSharedCause)]);
+      expect(readWarningTexts(result)).toEqual([twoModesOfSharedText(notSharedCause)]);
     });
   });
 
@@ -386,7 +379,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
        export const actual = state.count;`,
       readerOptions(cdn),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0/jsx-runtime")]);
   });
 
@@ -401,7 +394,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       cdn.options,
       { format: "cjs" },
     );
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       '"shared@2.0.0" should be marked as external for use with "require.resolve"',
     ]);
     expect(commonJsViewIds(result)).toEqual([]);
@@ -429,7 +422,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         packages: { lib: { mode: "published" }, other: { mode: "published" } },
       },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     const inputs = Object.keys(result.metafile?.inputs ?? {});
     expect(inputs.filter((input) => input.includes("shared@2.0.0")).sort()).toEqual(
       [
@@ -453,7 +446,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
        export const actual = state.count;`,
       readerOptions(cdn),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.3.0")]);
   });
 
@@ -479,10 +472,10 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
          export const actual = state.count;`,
         cdn.options,
       );
-      expect(valueOf(result)).toBe(42);
+      expect(readBuildValue(result)).toBe(42);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
       // One warning for the replacement, and no report of two modes.
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
       ]);
     });
@@ -503,9 +496,9 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
         'const shared = require("shared@2.0.0"); export const actual = [typeof shared, shared()];',
         cdn.options,
       );
-      expect(valueOf(result)).toEqual(["function", 42]);
+      expect(readBuildValue(result)).toEqual(["function", 42]);
       expect(cdnModuleIds(result)).toEqual([cdn.buildUrl("shared@2.0.0")]);
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
       ]);
     });
@@ -528,8 +521,8 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       for (const build of ["first", "second"]) {
         serve([...readerRoutes(cdn), ...libraryRoutes(cdn, peerDependency)]);
         const result = await watch.rebuild();
-        expect(valueOf(result), `${build} build`).toBe(42);
-        expect(warningsOf(result), `${build} build`).toEqual([]);
+        expect(readBuildValue(result), `${build} build`).toBe(42);
+        expect(readWarningTexts(result), `${build} build`).toEqual([]);
         expect(commonJsViewIds(result), `${build} build`).toEqual([cdn.buildUrl("shared@2.0.0")]);
         serve.verify();
       }
@@ -566,7 +559,7 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       ]);
       const second = await watch.rebuild();
       expect(commonJsViewIds(second)).toEqual([]);
-      expect(warningsOf(second)).toEqual([twoModesOfSharedText(notSharedCause)]);
+      expect(readWarningTexts(second)).toEqual([twoModesOfSharedText(notSharedCause)]);
     } finally {
       await watch.dispose();
     }
@@ -590,7 +583,7 @@ describe("a require() where the mode asks for a build", () => {
       mode: "cdn-build",
       packages: { lib: { mode: "published" } },
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([unpkg.buildUrl("shared@2.0.0")]);
   });
 
@@ -605,7 +598,7 @@ describe("a require() where the mode asks for a build", () => {
        export const actual = state.count;`,
       unpkg.options,
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([]);
   });
 
@@ -619,7 +612,7 @@ describe("a require() where the mode asks for a build", () => {
       { cdn: "esm", mode: "cdn-build" },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([buildUrl]);
   });
 
@@ -635,7 +628,7 @@ describe("a require() where the mode asks for a build", () => {
         resolvePackage: () => ({ cdn: "esm", mode: "cdn-build", build: { target: "es2020" } }),
       },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(commonJsViewIds(result)).toEqual([buildUrl]);
   });
 });
@@ -797,7 +790,7 @@ describe.each(buildShapes)(
        export const actual = ${read};`,
         cdn.options,
       );
-      expect(valueOf(result)).toEqual(expected);
+      expect(readBuildValue(result)).toEqual(expected);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("pkg@1.0.0")]);
     });
   },
@@ -818,7 +811,7 @@ describe("the view of a build whose default has the names of its exports", () =>
        export const actual = main.patched;`,
       jsdelivr.options,
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("prefers a property of the default over the named export, and writes through to the default", async () => {
@@ -838,7 +831,7 @@ describe("the view of a build whose default has the names of its exports", () =>
        export const actual = [pkg.kind, pkg.extra, main.added, pkg.added];`,
       jsdelivr.options,
     );
-    expect(valueOf(result)).toEqual(["of the default", "of the build", 42, 42]);
+    expect(readBuildValue(result)).toEqual(["of the default", "of the build", 42, 42]);
   });
 });
 
@@ -997,7 +990,7 @@ describe.each(compiledConsumerCases)(
          export const actual = read(build);`,
         { ...cdn.options, packages: { consumer: { mode: "published" } } },
       );
-      expect(valueOf(result)).toEqual(expected);
+      expect(readBuildValue(result)).toEqual(expected);
       expect(commonJsViewIds(result)).toEqual([cdn.buildUrl("pkg@1.0.0")]);
     });
   },

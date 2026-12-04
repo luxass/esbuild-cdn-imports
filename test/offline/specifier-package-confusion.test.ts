@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { describeUnsafePackageRequest } from "../../src/import-specifier";
 import type { Options, PackageResolveRequest } from "../../src/index";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
+import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // An import of a package names that package, a version, and a file of it, and nothing else.

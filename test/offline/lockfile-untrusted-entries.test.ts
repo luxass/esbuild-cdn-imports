@@ -21,7 +21,7 @@ import {
   createPackageVersionLockfile,
 } from "../../src/package-version-lockfile";
 import { buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // What the lockfile stores, and what it does not.

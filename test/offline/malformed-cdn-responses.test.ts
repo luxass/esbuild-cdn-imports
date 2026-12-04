@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { isExactNpmVersion } from "../../src/package-versions";
 import { buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
+import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // What a malformed response does to a build.

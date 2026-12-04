@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, cdnModuleIds, readBuildValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
-import { cdnModuleIds } from "./synthetic-cdn-packages";
 
 // An app that pins nothing imports React and a library that uses React. Each CDN names React
 // in the library's build in its own way, and none of them names the version that the app gets.
@@ -23,10 +22,6 @@ const appSource = `
   export const actual = useValue();
 `;
 
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
 describe("one React for an app and a library, with no pin", () => {
   it("on jsDelivr, whose build of the library names an older exact version", async () => {
     const npm = "https://cdn.jsdelivr.net/npm";
@@ -38,7 +33,7 @@ describe("one React for an app and a library, with no pin", () => {
       cdnBody(`${npm}/react@19.3.1/+esm`, react),
     ]);
     const result = await buildCdnCase(appSource, { cdn: "jsdelivr" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(cdnModuleIds(result)).toEqual([`${npm}/lib@1.0.0/+esm`, `${npm}/react@19.3.1/+esm`]);
   });
 
@@ -56,7 +51,7 @@ describe("one React for an app and a library, with no pin", () => {
       cdnBody(`${esm}/react@19.3.1/es2022/react.mjs`, react),
     ]);
     const result = await buildCdnCase(appSource, { cdn: "esm" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(cdnModuleIds(result)).toEqual([
       `${esm}/lib@1.0.0/es2022/lib.mjs`,
       `${esm}/lib@1.0.0${target}`,
@@ -75,7 +70,7 @@ describe("one React for an app and a library, with no pin", () => {
       cdnBody(`${esm}/react@19.3.1`, react),
     ]);
     const result = await buildCdnCase(appSource, { cdn: "unpkg", mode: "cdn-build" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(cdnModuleIds(result)).toEqual([`${esm}/lib@1.0.0`, `${esm}/react@19.3.1`]);
   });
 });

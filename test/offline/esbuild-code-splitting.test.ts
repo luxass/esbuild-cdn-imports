@@ -6,16 +6,14 @@ import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   cdnInput,
   featureBuildOptions,
-  modeOptions,
-  publishedPackage,
-  unpkg,
   useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+} from "./build-cdn-case";
+import { useCdnHttp } from "./cdn-http";
+import { modeOptions, publishedPackage, unpkg } from "./synthetic-cdn-packages";
 import { syntheticCdnModes, syntheticModuleId, syntheticPackage } from "./synthetic-cdn-packages";
 
 // Code splitting: `splitting: true` with `format: "esm"` and `outdir`. Each test writes a

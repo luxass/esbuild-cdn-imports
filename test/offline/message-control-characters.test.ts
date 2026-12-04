@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 import { escapeControlCharacters } from "../../src/plugin-messages";
 import { buildCdnCaseWithWarnings } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // Control characters in warnings and errors.

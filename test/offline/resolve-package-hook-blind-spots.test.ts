@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import type { PackageResolveRequest } from "../../src/index";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // What the author of a service must know about the `resolvePackage` hook. The hook is an

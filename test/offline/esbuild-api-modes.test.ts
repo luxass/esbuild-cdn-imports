@@ -10,22 +10,19 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
+import { readCdnCaseValue, readBuildValue } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
   buildFeatureWithWarnings,
   cdnInput,
-  cdnInputUrls,
-  cdnMissing,
-  esmSh,
+  cdnModuleIds,
   featureBuildOptions,
-  publishedFiles,
-  publishedPackage,
-  unpkg,
   useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import { cdnMissing } from "./cdn-http";
+import { esmSh, publishedFiles, publishedPackage, unpkg } from "./synthetic-cdn-packages";
 import { syntheticManifest } from "./synthetic-cdn-packages";
 
 // The ways to run esbuild: `build`, a context that rebuilds, watches, or serves, `stdin`,
@@ -42,10 +39,6 @@ function contextOptions(source: string, plugin: Options, options: BuildOptions =
     stdin: { contents: source },
     ...featureBuildOptions(plugin, { ...runnable, ...options }),
   };
-}
-
-function valueOf(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
 }
 
 describe("context().rebuild()", () => {
@@ -80,7 +73,7 @@ describe("context().rebuild()", () => {
           serve(rebuildCase.routes());
           const result = await incremental.rebuild();
           expect(result.warnings).toEqual([]);
-          expect(valueOf(result)).toBe(42);
+          expect(readBuildValue(result)).toBe(42);
           // Fails unless this rebuild requested the tag and the module again, one time each.
           serve.verify();
         }
@@ -111,7 +104,7 @@ describe("context().rebuild()", () => {
         serve(rebuild === 0 ? [rebuildCase.tag(), ...rebuildCase.files()] : [rebuildCase.tag()]);
         const result = await incremental.rebuild();
         expect(result.warnings).toEqual([]);
-        expect(valueOf(result)).toBe(42);
+        expect(readBuildValue(result)).toBe(42);
         serve.verify();
       }
     } finally {
@@ -153,7 +146,7 @@ describe("context().rebuild()", () => {
         syntheticManifest(unpkg, "dep", "latest", "1.0.0"),
         ...publishedFiles(unpkg, "dep@1.0.0", { "index.js": "export const actual = 42;" }),
       ]);
-      expect(valueOf(await incremental.rebuild())).toBe(42);
+      expect(readBuildValue(await incremental.rebuild())).toBe(42);
     } finally {
       await incremental.dispose();
     }
@@ -169,7 +162,7 @@ describe("context().rebuild()", () => {
             "index.js": `export const actual = ${JSON.stringify(version)};`,
           }),
         ]);
-        expect(valueOf(await incremental.rebuild())).toBe(version);
+        expect(readBuildValue(await incremental.rebuild())).toBe(version);
         serve.verify();
       }
     } finally {
@@ -196,7 +189,7 @@ describe("one plugin object in two builds", () => {
       ...runnable,
     };
     const results = await Promise.all([build(options), build(options)]);
-    expect(results.map(valueOf)).toEqual([42, 42]);
+    expect(results.map(readBuildValue)).toEqual([42, 42]);
   });
 });
 
@@ -233,7 +226,7 @@ describe("context().watch()", () => {
       const firstBuild = nextBuild();
       await watcher.watch();
       await firstBuild;
-      expect(valueOf(builds[0] as BuildResult)).toBe("first");
+      expect(readBuildValue(builds[0] as BuildResult)).toBe("first");
       serve.verify();
 
       serve(
@@ -243,8 +236,8 @@ describe("context().watch()", () => {
       await writeFile(project.path("main.js"), 'export { actual } from "second@1.0.0";');
       await secondBuild;
       expect(builds).toHaveLength(2);
-      expect(valueOf(builds[1] as BuildResult)).toBe("second");
-      expect(cdnInputUrls(builds[1] as BuildResult)).toEqual([
+      expect(readBuildValue(builds[1] as BuildResult)).toBe("second");
+      expect(cdnModuleIds(builds[1] as BuildResult)).toEqual([
         "https://unpkg.com/second@1.0.0/index.js",
       ]);
     } finally {
@@ -356,7 +349,7 @@ describe("stdin", () => {
       stdin: { contents: source, resolveDir: project.root },
       ...runnable,
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   // README, "packageJson": source from stdin has no directory unless `resolveDir` is set, so
@@ -367,7 +360,7 @@ describe("stdin", () => {
       ...publishedFiles(unpkg, "dep@2.0.0", { "index.js": "export const actual = 42;" }),
     ]);
     const result = await buildFeature('export { actual } from "dep";', unpkg.options, runnable);
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   // esbuild behaviour: without a resolveDir esbuild has no directory for a relative import.
@@ -461,7 +454,7 @@ describe("write: true and absWorkingDir", () => {
         { absWorkingDir: project.root, entryPoints: ["src/main.js"], ...runnable },
       ),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 

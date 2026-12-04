@@ -4,23 +4,24 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   buildFeature,
-  cdnBytes,
-  cdnInputUrls,
-  cdnMissing,
+  cdnModuleIds,
   featureBuildOptions,
+  useTemporaryDirectory,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import { cdnBytes, cdnMissing } from "./cdn-http";
+import type { SyntheticCdn } from "./synthetic-cdn-packages";
+import {
   modeOptions,
   publishedCdns,
   publishedFiles,
   publishedManifest,
   publishedPackage,
   unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
-import type { SyntheticCdn } from "./synthetic-cdn-packages";
+} from "./synthetic-cdn-packages";
 import { syntheticManifest } from "./synthetic-cdn-packages";
 
 // TypeScript and JSX source that a package publishes, requested as published files. esbuild
@@ -76,7 +77,7 @@ describe("a source file of a published package", () => {
       { ...runnable, ...classicJsx },
     );
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(expected);
-    expect(cdnInputUrls(result)).toEqual([cdn.fileUrl(`pkg@1.0.0/${file}`)]);
+    expect(cdnModuleIds(result)).toEqual([cdn.fileUrl(`pkg@1.0.0/${file}`)]);
   });
 
   it("selects the TypeScript loader from the extension, whatever the content type is", async () => {
@@ -195,7 +196,7 @@ describe("imports inside TypeScript source from a CDN", () => {
         runnable,
       );
       expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
-      expect(cdnInputUrls(result)).toEqual(
+      expect(cdnModuleIds(result)).toEqual(
         [cdn.fileUrl(`pkg@1.0.0/src/${file}`), cdn.fileUrl("pkg@1.0.0/src/index.ts")].sort(),
       );
     },

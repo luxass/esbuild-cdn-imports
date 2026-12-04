@@ -14,10 +14,15 @@ import {
 } from "../../src/package-version-lockfile";
 import { resolvePackageVersion } from "../../src/package-version-resolver";
 import { resolveCdnImportsOptions } from "../../src/plugin-options";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+} from "./build-cdn-case";
 import { useCdnHttp } from "./cdn-http";
 import {
-  cdnModuleIds,
   syntheticCdnModes,
   syntheticCdns,
   syntheticImporterManifest,
@@ -32,14 +37,6 @@ import {
 // one. The request ledger is strict: each served route must be requested exactly once, so a
 // manifest request that the rule saves, or a second copy of a package, fails the test.
 const serve = useCdnHttp();
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
 
 // The dependency holds one mutable object, as React holds its hook dispatcher. The library
 // writes to it and the app reads it, so the app sees 42 only when both load one module.
@@ -69,14 +66,14 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       ...options,
       versions: { dep: "1.4.0" },
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0")]);
   });
 
   it("step 2: uses an exact version as written and asks the CDN nothing about it", async () => {
     serve(dependency("1.4.0"));
     const result = await buildCdnCase('export { version as actual } from "dep@1.4.0";', options);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0")]);
   });
 
@@ -97,7 +94,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
         `export { version as actual } from ${JSON.stringify(specifier)};`,
         options,
       );
-      expect(valueOf(result)).toBe("1.4.0");
+      expect(readBuildValue(result)).toBe("1.4.0");
       expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0")]);
     },
   );
@@ -109,7 +106,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       ...library("^1.0.0"),
     ]);
     const result = await buildCdnCase(appSource("dep"), options);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0", 42]);
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0"), libraryId].sort());
   });
 
@@ -117,7 +114,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
     // The CDN would answer ^1.0.0 with a newer version; the build's own version wins.
     serve([...dependency("1.2.0"), ...library("^1.0.0")]);
     const result = await buildCdnCase(appSource("dep@1.2.0"), options);
-    expect(valueOf(result)).toEqual(["1.2.0", "1.2.0", 42]);
+    expect(readBuildValue(result)).toEqual(["1.2.0", "1.2.0", 42]);
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.2.0"), libraryId].sort());
   });
 
@@ -128,7 +125,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       ...library("next"),
     ]);
     const result = await buildCdnCase(appSource("dep@next"), options);
-    expect(valueOf(result)).toEqual(["2.0.0-beta.3", "2.0.0-beta.3", 42]);
+    expect(readBuildValue(result)).toEqual(["2.0.0-beta.3", "2.0.0-beta.3", 42]);
     expect(cdnModuleIds(result)).toEqual([dependencyId("2.0.0-beta.3"), libraryId].sort());
   });
 
@@ -144,7 +141,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       ...options,
       duplicates: "ignore",
     });
-    expect(valueOf(result)).toEqual(["1.4.0", "1.5.0", 0]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.5.0", 0]);
     expect(cdnModuleIds(result)).toEqual(
       [dependencyId("1.4.0"), dependencyId("1.5.0"), libraryId].sort(),
     );
@@ -165,7 +162,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
        export const actual = [first, second, bump()];`,
         { ...options, duplicates: "ignore" },
       );
-      expect(valueOf(result)).toEqual([first, second, "1.4.0"]);
+      expect(readBuildValue(result)).toEqual([first, second, "1.4.0"]);
       expect(cdnModuleIds(result)).toEqual(
         [dependencyId("1.2.0"), dependencyId("1.4.0"), libraryId].sort(),
       );
@@ -183,7 +180,7 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       ...options,
       duplicates: "ignore",
     });
-    expect(valueOf(result)).toEqual(["2.0.0", "1.4.0", 0]);
+    expect(readBuildValue(result)).toEqual(["2.0.0", "1.4.0", 0]);
     expect(cdnModuleIds(result)).toEqual(
       [dependencyId("1.4.0"), dependencyId("2.0.0"), libraryId].sort(),
     );
@@ -199,9 +196,9 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       'export { version as actual } from "dep@next";',
       options,
     );
-    expect(valueOf(result)).toBe("next");
+    expect(readBuildValue(result)).toBe("next");
     expect(cdnModuleIds(result)).toEqual([dependencyId("next")]);
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       `Could not read the exact version of dep@next from ${cdn.label}. If another module imports dep by its exact version, the bundle will contain two copies. Pin it with the "versions" option.`,
     ]);
   });
@@ -221,9 +218,9 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       'export { version as actual } from "dep@next";',
       options,
     );
-    expect(valueOf(result)).toBe("next");
+    expect(readBuildValue(result)).toBe("next");
     expect(cdnModuleIds(result)).toEqual([asWritten]);
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(
         mode === "cdn-build"
           ? `Could not read the exact version of dep@next from ${cdn.label}`
@@ -255,8 +252,8 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
         const result = await watch.rebuild();
         // A version that was kept from the first build would be a second copy in the second
         // one: the range would share it, or the new version would be reported beside it.
-        expect(warningsOf(result)).toEqual([]);
-        expect(valueOf(result)).toEqual([latest, latest, 42]);
+        expect(readWarningTexts(result)).toEqual([]);
+        expect(readBuildValue(result)).toEqual([latest, latest, 42]);
         expect(cdnModuleIds(result)).toEqual([dependencyId(latest), libraryId].sort());
         serve.verify();
       }
@@ -293,7 +290,7 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
       ...libraryBuiltAgainst(built),
     ]);
     const result = await buildCdnCase(appSource("dep"), options);
-    expect(valueOf(result)).toEqual([app, app, 42]);
+    expect(readBuildValue(result)).toEqual([app, app, 42]);
     expect(cdnModuleIds(result)).toEqual([dependencyId(app), libraryId].sort());
   });
 
@@ -310,11 +307,11 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
       syntheticImporterManifest(cdn, "lib@1.0.0", { dependencies: { dep: `^${built}` } }),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
-    expect(valueOf(result)).toEqual([app, built, 0]);
+    expect(readBuildValue(result)).toEqual([app, built, 0]);
     expect(cdnModuleIds(result)).toEqual(
       [dependencyId(app), dependencyId(built), libraryId].sort(),
     );
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(
         `Two versions of one package are in the bundle: dep@${app}, which <stdin> imports as dep@latest, and dep@${built}, which lib@1.0.0 imports.`,
       ),
@@ -330,7 +327,7 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
        export const actual = [low, high, bump()];`,
       { ...options, duplicates: "ignore" },
     );
-    expect(valueOf(result)).toEqual(["1.2.0", "1.4.0", "1.4.0"]);
+    expect(readBuildValue(result)).toEqual(["1.2.0", "1.4.0", "1.4.0"]);
   });
 
   it("is used as written when the build has no version of the package yet", async () => {
@@ -339,7 +336,7 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
       'import { bump } from "lib@1.0.0"; export const actual = bump();',
       options,
     );
-    expect(valueOf(result)).toBe("1.2.0");
+    expect(readBuildValue(result)).toBe("1.2.0");
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.2.0"), libraryId].sort());
   });
 
@@ -355,7 +352,7 @@ describe.each(syntheticCdns)("an exact version that a build of $label names", (c
       ...options,
       packages: { dep: { mode: "published" } },
     });
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0", 42]);
     expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("dep@1.4.0/index.js"), libraryId].sort());
   });
 });
@@ -400,7 +397,7 @@ describe.each(syntheticCdns)(
           // No route serves dep@2.1.0: the bundle does not get it.
         ]);
         const result = await buildCdnCase(appSource("dep"), options);
-        expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0", 42]);
         expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0"), libraryId].sort());
       },
     );
@@ -429,11 +426,11 @@ describe.each(syntheticCdns)(
         syntheticImporterManifest(cdn, "lib@1.0.0", fields),
       ]);
       const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
-      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0", 0]);
       expect(cdnModuleIds(result)).toEqual(
         [dependencyId("1.4.0"), dependencyId("2.1.0"), libraryId].sort(),
       );
-      expect(warningsOf(result)).toEqual([twoVersions]);
+      expect(readWarningTexts(result)).toEqual([twoVersions]);
     });
 
     it.each([
@@ -449,8 +446,8 @@ describe.each(syntheticCdns)(
           { url: `${cdn.base}/lib@1.0.0/package.json`, response },
         ]);
         const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
-        expect(warningsOf(result)).toEqual([twoVersions]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0", 0]);
+        expect(readWarningTexts(result)).toEqual([twoVersions]);
       },
     );
 
@@ -472,8 +469,8 @@ describe.each(syntheticCdns)(
          export const actual = [version, bump(), state.value];`,
         options,
       );
-      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0", 0]);
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("dep@2.1.0, which lib@1 imports."),
       ]);
     });
@@ -498,7 +495,7 @@ describe.each(syntheticCdns)(
          export const actual = [version, bump()];`,
         options,
       );
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0 feature"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0 feature"]);
       expect(cdnModuleIds(result)).toEqual(
         [dependencyId("1.4.0"), cdn.buildUrl("dep@1.4.0/feature"), libraryId].sort(),
       );
@@ -520,7 +517,7 @@ describe.each(syntheticCdns)(
          export const actual = [low, middle, high, bump()];`,
         { ...options, duplicates: "ignore" },
       );
-      expect(valueOf(result)).toEqual(["1.2.0", "1.4.0", "3.0.0", "1.4.0"]);
+      expect(readBuildValue(result)).toEqual(["1.2.0", "1.4.0", "3.0.0", "1.4.0"]);
     });
 
     it("asks nothing of the library when the build has no version of the package yet", async () => {
@@ -530,7 +527,7 @@ describe.each(syntheticCdns)(
         'import { bump } from "lib@1.0.0"; export const actual = bump();',
         options,
       );
-      expect(valueOf(result)).toBe("2.1.0");
+      expect(readBuildValue(result)).toBe("2.1.0");
     });
 
     it("asks nothing of the library when the build has a version on the same major line", async () => {
@@ -541,7 +538,7 @@ describe.each(syntheticCdns)(
         ...libraryBuiltAgainstNextMajor(),
       ]);
       const result = await buildCdnCase(appSource("dep"), options);
-      expect(valueOf(result)).toEqual(["2.6.0", "2.6.0", 42]);
+      expect(readBuildValue(result)).toEqual(["2.6.0", "2.6.0", 42]);
     });
 
     it("reads the package.json of the library once for two packages that its build names", async () => {
@@ -569,7 +566,7 @@ describe.each(syntheticCdns)(
          export const actual = [dep, other, libraryDep, libraryOther];`,
         options,
       );
-      expect(valueOf(result)).toEqual(["1.4.0", "other 1.7.0", "1.4.0", "other 1.7.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "other 1.7.0", "1.4.0", "other 1.7.0"]);
     });
 
     describe("with a versions pin on another major line", () => {
@@ -584,7 +581,7 @@ describe.each(syntheticCdns)(
           syntheticImporterManifest(cdn, "lib@1.0.0", { peerDependencies: { dep: ">=1.0.0" } }),
         ]);
         const result = await buildCdnCase(appSource("dep"), pinned);
-        expect(valueOf(result)).toEqual(["1.4.0", "1.4.0", 42]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0", 42]);
         expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0"), libraryId].sort());
       });
 
@@ -598,7 +595,7 @@ describe.each(syntheticCdns)(
           'import { bump } from "lib@1.0.0"; export const actual = bump();',
           pinned,
         );
-        expect(valueOf(result)).toBe("1.4.0");
+        expect(readBuildValue(result)).toBe("1.4.0");
       });
 
       it("keeps the version of the build, with the warning that names the pin, when the library's range excludes it", async () => {
@@ -609,8 +606,8 @@ describe.each(syntheticCdns)(
           syntheticImporterManifest(cdn, "lib@1.0.0", { peerDependencies: { dep: "^2.0.0" } }),
         ]);
         const result = await buildCdnCaseWithWarnings(appSource("dep"), pinned);
-        expect(valueOf(result)).toEqual(["1.4.0", "2.1.0", 0]);
-        expect(warningsOf(result)).toEqual([pinCannotApply]);
+        expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0", 0]);
+        expect(readWarningTexts(result)).toEqual([pinCannotApply]);
       });
     });
   },
@@ -635,8 +632,8 @@ describe.each(syntheticCdns)("an exact version that a published file on $label n
       ),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource("dep"), options);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.2.0", 0]);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.0", 0]);
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(
         "Two versions of one package are in the bundle: dep@1.4.0, which <stdin> imports as dep@latest, and dep@1.2.0, which lib@1.0.0 imports.",
       ),
@@ -657,7 +654,7 @@ describe.each(syntheticCdns)("an exact version that a published file on $label n
       },
     ]);
     const result = await buildCdnCase('export { version as actual } from "dep@^1.0.0";', options);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual(
       [cdn.fileUrl("dep@1.4.0/feature.js"), cdn.fileUrl("dep@1.4.0/index.js")].sort(),
     );

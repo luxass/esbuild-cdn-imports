@@ -9,11 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import { buildCdnCase, cdnModuleIds, readBuildValue, readWarningTexts } from "./build-cdn-case";
 import { useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
 import {
-  cdnModuleIds,
   syntheticCdnModes,
   syntheticCdns,
   syntheticImporterManifest,
@@ -96,14 +95,6 @@ function filesRead(): string[] {
     .mock.calls.flatMap(([path]) => (typeof path === "string" ? [path] : []));
 }
 
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
-
 const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const appSource = 'export { version as actual } from "dep";';
 
@@ -166,8 +157,8 @@ describe.each(syntheticCdnModes)("the project's range on $name in mode $mode", (
     // `latest` is dep@2.1.0 on this CDN. The ledger has no route for it.
     serve(rangeRoutes("^1.0.0", "1.4.0", { cdn, mode }));
     const result = await buildProject("src/app.js", { ...cdn.options, mode });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.4.0")]);
   });
 
@@ -195,8 +186,8 @@ describe.each(syntheticCdnModes)("the project's range on $name in mode $mode", (
       ),
     ]);
     const result = await buildProject("src/app.js", { ...cdn.options, mode });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
     expect(cdnModuleIds(result)).toEqual(
       [syntheticModuleId(cdn, mode, "dep@1.4.0"), syntheticModuleId(cdn, mode, "lib@1.0.0")].sort(),
     );
@@ -218,7 +209,7 @@ describe("the dependency fields of the project's package.json", () => {
     });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   // Each field declares its own major version. With the fields before it removed, a field wins
@@ -232,7 +223,7 @@ describe("the dependency fields of the project's package.json", () => {
       await writeProject({ "package.json": manifest, "src/app.js": appSource });
       serve(rangeRoutes(`^${major}.0.0`, `${major}.4.0`));
       const result = await buildProject("src/app.js", jsdelivrBuild);
-      expect(valueOf(result)).toBe(`${major}.4.0`);
+      expect(readBuildValue(result)).toBe(`${major}.4.0`);
     },
   );
 
@@ -244,7 +235,7 @@ describe("the dependency fields of the project's package.json", () => {
     await writeProject({ "package.json": manifest, "src/app.js": appSource });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 });
 
@@ -339,8 +330,8 @@ describe("the version order for an import in a file of the user", () => {
     });
     serve(routes());
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, versions });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe(expected);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe(expected);
     expect(cdnModuleIds(result)).toEqual([dependencyId(expected)]);
   });
 
@@ -354,7 +345,7 @@ describe("the version order for an import in a file of the user", () => {
       ...syntheticPackage(jsdelivr, "cdn-build", "dep@1.4.0/feature", dependencyBody("1.4.0")),
     ]);
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@1.4.0/feature")]);
   });
 
@@ -370,7 +361,7 @@ describe("the version order for an import in a file of the user", () => {
       ...syntheticPackage(jsdelivr, "cdn-build", "dep@1.4.0", dependencyBody("1.4.0")),
     ]);
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("dep@1.4.0")]);
   });
 
@@ -386,7 +377,7 @@ describe("the version order for an import in a file of the user", () => {
       }),
     ]);
     const result = await buildProject("src/app.js", { ...jsdelivr.options, mode: "published" });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([jsdelivr.fileUrl("dep@1.4.0/index.js")]);
   });
 });
@@ -416,8 +407,8 @@ describe("a range that a CDN cannot resolve", () => {
     });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it("leaves the package to the next field that declares it", async () => {
@@ -430,7 +421,7 @@ describe("a range that a CDN cannot resolve", () => {
     });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   it("does not make the package a shared package", async () => {
@@ -442,8 +433,8 @@ describe("a range that a CDN cannot resolve", () => {
     });
     serve(twoMajorsRoutes());
     const result = await buildProject("src/app.js", unpkg.options);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
   });
 });
 
@@ -455,8 +446,8 @@ describe("an npm: alias in the project's package.json", () => {
     });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.4.0")]);
   });
 
@@ -475,7 +466,7 @@ describe("an npm: alias in the project's package.json", () => {
       ),
     ]);
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([jsdelivr.buildUrl("@scope/dep@1.4.0/feature")]);
   });
 
@@ -486,7 +477,7 @@ describe("an npm: alias in the project's package.json", () => {
     });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it.each<{ name: string; versions: Record<string, string> }>([
@@ -499,7 +490,7 @@ describe("an npm: alias in the project's package.json", () => {
     });
     serve(exactRoutes("1.2.3"));
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, versions });
-    expect(valueOf(result)).toBe("1.2.3");
+    expect(readBuildValue(result)).toBe("1.2.3");
     expect(cdnModuleIds(result)).toEqual([dependencyId("1.2.3")]);
   });
 
@@ -510,7 +501,7 @@ describe("an npm: alias in the project's package.json", () => {
     });
     serve(syntheticPackage(jsdelivr, "cdn-build", "my-dep@3.0.0", dependencyBody("my-dep 3.0.0")));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("my-dep 3.0.0");
+    expect(readBuildValue(result)).toBe("my-dep 3.0.0");
   });
 });
 
@@ -523,7 +514,7 @@ describe("which package.json is the project's", () => {
     });
     serve(rangeRoutes("^2.0.0", "2.1.0"));
     const result = await buildProject("packages/app/src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it("uses the file in the directory of the importing file itself", async () => {
@@ -534,7 +525,7 @@ describe("which package.json is the project's", () => {
     });
     serve(rangeRoutes("^2.0.0", "2.1.0"));
     const result = await buildProject("packages/app/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it("ends the search at the nearest file, also when that file has no entry for the package", async () => {
@@ -546,7 +537,7 @@ describe("which package.json is the project's", () => {
     // As in Node's package scope, the nearest file is the project. The root's range is not read.
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("packages/app/src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it("uses the parent's file for a nested directory that has none", async () => {
@@ -556,7 +547,7 @@ describe("which package.json is the project's", () => {
     });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/features/deep/nested/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   it("gives each file of the user the range of its own project", async () => {
@@ -572,7 +563,7 @@ describe("which package.json is the project's", () => {
     });
     serve([...rangeRoutes("^1.0.0", "1.4.0"), ...rangeRoutes("^2.0.0", "2.1.0")]);
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, duplicates: "ignore" });
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
   });
 
   it("reads each package.json path once in a build, for any number of files and imports", async () => {
@@ -595,7 +586,7 @@ describe("which package.json is the project's", () => {
       ...rangeRoutes("^1.0.0", "1.7.0", { name: "other" }),
     ]);
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.7.0", "1.4.0", "1.7.0", "1.4.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.7.0", "1.4.0", "1.7.0", "1.4.0"]);
     const reads = filesRead()
       .filter((path) => path.startsWith(projectRoot) && path.endsWith("package.json"))
       .map((path) => relative(projectRoot, path).replaceAll("\\", "/"))
@@ -613,8 +604,8 @@ describe("which package.json is the project's", () => {
     await writeProject({ "src/app.js": appSource });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("2.1.0");
     // The walk reads each directory once, from the importing file up to the root of the file
     // system, and stops there. A package.json above the temporary directory would end it earlier.
     const walk: string[] = [];
@@ -631,13 +622,13 @@ describe("which package.json is the project's", () => {
     const result = await buildCdnCase(appSource, jsdelivrBuild, {
       stdin: { contents: appSource, resolveDir: join(projectRoot, "src") },
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   it("declares nothing for source from stdin without a resolveDir", async () => {
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildCdnCase(appSource, jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
     expect(vi.mocked(readFile)).not.toHaveBeenCalled();
   });
 
@@ -659,7 +650,7 @@ describe("which package.json is the project's", () => {
     const result = await buildCdnCase(appSource, jsdelivrBuild, {
       stdin: { contents: appSource, resolveDir: join(projectRoot, "packages", "app", "src") },
     });
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
     const reads = filesRead();
     expect(reads).toContain(join(projectRoot, "packages", "app", "package.json"));
     expect(reads).not.toContain(join(projectRoot, "package.json"));
@@ -686,8 +677,8 @@ describe("which package.json is the project's", () => {
     });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("packages/app/src/app.js", jsdelivrBuild);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("2.1.0");
   });
 
   it("reads a package.json that starts with a byte order mark", async () => {
@@ -697,7 +688,7 @@ describe("which package.json is the project's", () => {
     });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/app.js", jsdelivrBuild);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 });
 
@@ -723,8 +714,8 @@ describe("packageJson: a path", () => {
     // The nearest package.json of the importing file declares dep@^2.0.0, and is not read.
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, packageJson: path() });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(filesRead()).not.toContain(join(projectRoot, "package.json"));
   });
 
@@ -735,14 +726,14 @@ describe("packageJson: a path", () => {
       ...jsdelivrBuild,
       packageJson: relative(process.cwd(), join(projectRoot, "config")),
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   it("applies to source from stdin without a resolveDir", async () => {
     await writeProject({ "package.json": { dependencies: { dep: "^1.0.0" } } });
     serve(rangeRoutes("^1.0.0", "1.4.0"));
     const result = await buildCdnCase(appSource, { ...jsdelivrBuild, packageJson: projectRoot });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   const cannotRead = 'Cannot read the package.json that the "packageJson" option names: ';
@@ -805,8 +796,8 @@ describe("packageJson: false", () => {
     });
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, packageJson: false });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("2.1.0");
     expect(vi.mocked(readFile)).not.toHaveBeenCalled();
   });
 });
@@ -822,8 +813,8 @@ describe("a package that the project declares is a shared package", () => {
       await writeProject({ "package.json": manifest, "src/app.js": twoMajorsSource });
       serve(twoMajorsRoutes());
       const result = await buildProject("src/app.js", unpkg.options);
-      expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-      expect(warningsOf(result)).toEqual([reportOfBothLibraries]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+      expect(readWarningTexts(result)).toEqual([reportOfBothLibraries]);
     },
   );
 
@@ -851,8 +842,8 @@ describe("a package that the project declares is a shared package", () => {
     });
     serve(twoMajorsRoutes());
     const result = await buildProject("src/app.js", { ...unpkg.options, ...plugin });
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-    expect(warningsOf(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
   });
 
   it("is reported when its package.json is found after the build got both versions", async () => {
@@ -900,8 +891,8 @@ describe("a package that the project declares is a shared package", () => {
     const result = await buildProject("src/app.js", unpkg.options, {
       plugins: [lateUserFile, CDNImports(unpkg.options)],
     });
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
-    expect(warningsOf(result)).toEqual([reportOfBothLibraries]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readWarningTexts(result)).toEqual([reportOfBothLibraries]);
     // The report is written at the import that made the package shared.
     expect(result.warnings[0]?.location?.file).toBe("late-user-file:late.js");
   });
@@ -929,10 +920,10 @@ describe("the project's range is not a pin for other requests", () => {
       ...rangeRoutes("^2.0.0", "2.1.0", { cdn: unpkg, mode: "published" }),
     ]);
     const result = await buildProject("src/app.js", unpkg.options);
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
     // A pin that the library's range excludes gets the warning that names the pin. The project's
     // range gets the general report, which names the range as the request of the user's file.
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       'Two versions of one package are in the bundle: dep@1.4.0, which src/app.js imports as dep@^1.0.0, and dep@2.1.0, which lib@1.0.0 imports as dep@^2.0.0. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { "dep": "2.1.0" } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.',
     ]);
   });
@@ -960,7 +951,7 @@ describe("the project's range is not a pin for other requests", () => {
       ...exactRoutes("2.1.0"),
     ]);
     const result = await buildProject("src/app.js", { ...jsdelivrBuild, duplicates: "ignore" });
-    expect(valueOf(result)).toEqual(["1.4.0", "2.1.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "2.1.0"]);
   });
 
   it("replaces the exact version that a library's build names on the same major line", async () => {
@@ -984,8 +975,8 @@ describe("the project's range is not a pin for other requests", () => {
       ),
     ]);
     const result = await buildProject("src/app.js", { ...esmSh.options, mode: "cdn-build" });
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
   });
 });
 
@@ -1002,24 +993,24 @@ describe("rebuilds of one esbuild context", () => {
     );
     try {
       serve(rangeRoutes("^1.0.0", "1.4.0"));
-      expect(valueOf(await watch.rebuild())).toBe("1.4.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("1.4.0");
       serve.verify();
 
       await writeProject({ "package.json": { dependencies: { dep: "^2.0.0" } } });
       serve(rangeRoutes("^2.0.0", "2.1.0"));
-      expect(valueOf(await watch.rebuild())).toBe("2.1.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("2.1.0");
       serve.verify();
 
       // The file is gone, so nothing is declared.
       await rm(join(projectRoot, "package.json"));
       serve(rangeRoutes("latest", "3.0.0"));
-      expect(valueOf(await watch.rebuild())).toBe("3.0.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("3.0.0");
       serve.verify();
 
       // A new file nearer to the importing file is found.
       await writeProject({ "src/package.json": { dependencies: { dep: "^1.0.0" } } });
       serve(rangeRoutes("^1.0.0", "1.4.0"));
-      expect(valueOf(await watch.rebuild())).toBe("1.4.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("1.4.0");
     } finally {
       await watch.dispose();
     }
@@ -1037,12 +1028,12 @@ describe("rebuilds of one esbuild context", () => {
     );
     try {
       serve(twoMajorsRoutes());
-      expect(warningsOf(await watch.rebuild())).toEqual([reportOfBothLibraries]);
+      expect(readWarningTexts(await watch.rebuild())).toEqual([reportOfBothLibraries]);
       serve.verify();
 
       await writeProject({ "package.json": { dependencies: {} } });
       serve(twoMajorsRoutes());
-      expect(warningsOf(await watch.rebuild())).toEqual([]);
+      expect(readWarningTexts(await watch.rebuild())).toEqual([]);
     } finally {
       await watch.dispose();
     }
@@ -1058,7 +1049,7 @@ describe("rebuilds of one esbuild context", () => {
     );
     try {
       serve(rangeRoutes("^1.0.0", "1.4.0"));
-      expect(valueOf(await watch.rebuild())).toBe("1.4.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("1.4.0");
       serve.verify();
 
       await writeProject({ "config/package.json": "{ not json" });
@@ -1075,7 +1066,7 @@ describe("rebuilds of one esbuild context", () => {
 
       await writeProject({ "config/package.json": { dependencies: { dep: "^2.0.0" } } });
       serve(rangeRoutes("^2.0.0", "2.1.0"));
-      expect(valueOf(await watch.rebuild())).toBe("2.1.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("2.1.0");
     } finally {
       await watch.dispose();
     }

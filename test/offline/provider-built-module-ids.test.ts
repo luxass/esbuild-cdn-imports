@@ -1,11 +1,15 @@
-import type { BuildResult } from "esbuild";
 import { build } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  readBuildValue,
+  expectCdnModuleIds,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The request ledger is strict: each served route must be requested exactly once,
@@ -13,18 +17,6 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 const serve = useCdnHttp();
 
 const answer = "export const actual = 42;";
-
-/** Checks that esbuild recorded exactly these URLs as CDN module IDs. */
-function expectCdnInputs(result: BuildResult, urls: string[]) {
-  const inputs = Object.keys(result.metafile?.inputs ?? {}).filter((input) =>
-    input.startsWith("cdn-imports:"),
-  );
-  expect(inputs.sort()).toEqual(urls.map((url) => `cdn-imports:${url}`).sort());
-}
-
-function readBundleValue(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
 
 describe("jsDelivr provider-built imports", () => {
   const npm = "https://cdn.jsdelivr.net/npm";
@@ -51,8 +43,8 @@ describe("jsDelivr provider-built imports", () => {
         ...jsdelivr,
         versions,
       });
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [`${npm}/${path}`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${npm}/${path}`]);
     },
   );
 
@@ -75,8 +67,8 @@ describe("jsDelivr provider-built imports", () => {
         cdnBody(`${npm}/pkg@${exact}/+esm`, answer),
       ]);
       const result = await buildCdnCase(`export { actual } from "${specifier}";`, jsdelivr);
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [`${npm}/pkg@${exact}/+esm`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${npm}/pkg@${exact}/+esm`]);
     },
   );
 
@@ -101,8 +93,8 @@ describe("jsDelivr provider-built imports", () => {
       cdnBody(`${npm}/pkg@next/+esm`, answer),
     ]);
     const result = await buildCdnCaseWithWarnings('export { actual } from "pkg@next";', jsdelivr);
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [`${npm}/pkg@next/+esm`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${npm}/pkg@next/+esm`]);
     // Without the exact version, a library's import of pkg could become a second copy.
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining("Could not read the exact version of pkg@next from jsDelivr"),
@@ -127,8 +119,8 @@ describe("jsDelivr provider-built imports", () => {
        export const actual = root + hooks + file;`,
       jsdelivr,
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [
       `${npm}/pkg@1.2.3/+esm`,
       `${npm}/pkg@1.2.3/hooks/+esm`,
       `${npm}/pkg@1.2.3/dist/file.js/+esm`,
@@ -157,8 +149,8 @@ describe("jsDelivr provider-built imports", () => {
         cdnBody(dependency, answer),
       ]);
       const result = await buildCdnCase('export { actual } from "pkg@1.2.3";', jsdelivr);
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [parent, dependency]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [parent, dependency]);
     },
   );
 
@@ -173,8 +165,8 @@ describe("jsDelivr provider-built imports", () => {
       cdnBody(dependency, answer),
     ]);
     const result = await buildCdnCase('export { actual } from "pkg@1.2.3";', jsdelivr);
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [parent, dependency]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [parent, dependency]);
   });
 
   it("uses the transformed package URL for a dynamic import", async () => {
@@ -184,8 +176,8 @@ describe("jsDelivr provider-built imports", () => {
       'export const actual = import("pkg@1.2.3").then((module) => module.actual);',
       { ...jsdelivr, mode: "cdn-build" },
     );
-    await expect(readBundleValue(result)).resolves.toBe(42);
-    expectCdnInputs(result, [url]);
+    await expect(readBuildValue(result)).resolves.toBe(42);
+    expectCdnModuleIds(result, [url]);
   });
 
   const preactVersion = "10.26.9";
@@ -237,8 +229,8 @@ describe("jsDelivr provider-built imports", () => {
         options,
         { platform },
       );
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [preactCore, preactHooks]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [preactCore, preactHooks]);
     },
   );
 
@@ -272,7 +264,7 @@ describe("jsDelivr provider-built imports", () => {
     expect(warning).toContain(url);
     expect(warning).toContain('unsupported Node.js built-in module "async_hooks"');
     expect(result.outputFiles[0]?.text).toContain("throw new Error('Failed to bundle");
-    expectCdnInputs(result, [url]);
+    expectCdnModuleIds(result, [url]);
   });
 
   it.each([
@@ -297,8 +289,8 @@ describe("jsDelivr provider-built imports", () => {
          export const actual = [rawFile, transformedFile, transformedRoot].join(", ");`,
         options,
       );
-      expect(readBundleValue(result)).toBe("raw file, transformed file, transformed root");
-      expectCdnInputs(result, [rawFile, transformedFile, transformedRoot]);
+      expect(readBuildValue(result)).toBe("raw file, transformed file, transformed root");
+      expectCdnModuleIds(result, [rawFile, transformedFile, transformedRoot]);
     },
   );
 
@@ -316,8 +308,8 @@ describe("jsDelivr provider-built imports", () => {
       { ...jsdelivr, mode: "published", versions: { pkg: "1.2.3" } },
       { platform: "browser" },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [`${npm}/pkg@1.2.3/dist/entry.js`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${npm}/pkg@1.2.3/dist/entry.js`]);
   });
 });
 
@@ -341,8 +333,8 @@ describe("esm.sh provider-built imports", () => {
       // always names one: es2022 for a browser build.
       serve([cdnBody(`${esm}/${path}${es2022}`, answer)]);
       const result = await buildCdnCase(`export { actual } from "${specifier}";`, options);
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [`${esm}/${path}${es2022}`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${esm}/${path}${es2022}`]);
     },
   );
 
@@ -378,8 +370,8 @@ describe("esm.sh provider-built imports", () => {
         cdnBody(`${esm}/${path}${es2022}`, answer),
       ]);
       const result = await buildCdnCase(`export { actual } from "${specifier}";`, options);
-      expect(readBundleValue(result)).toBe(42);
-      expectCdnInputs(result, [`${esm}/${path}${es2022}`]);
+      expect(readBuildValue(result)).toBe(42);
+      expectCdnModuleIds(result, [`${esm}/${path}${es2022}`]);
     },
   );
 
@@ -406,8 +398,8 @@ describe("esm.sh provider-built imports", () => {
       { cdn: "esm", mode: "cdn-build", build },
       { platform },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [url]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [url]);
   });
 
   const publishedPkg = (body: string) => [
@@ -437,8 +429,8 @@ describe("esm.sh provider-built imports", () => {
          export const actual = [typeof pkg, pkg()];`,
         { cdn: "esm", mode, versions: { pkg: "1.2.3" } },
       );
-      expect(readBundleValue(result)).toEqual(["function", 42]);
-      expectCdnInputs(result, [built, esm + buildFile]);
+      expect(readBuildValue(result)).toEqual(["function", 42]);
+      expectCdnModuleIds(result, [built, esm + buildFile]);
     },
   );
 
@@ -453,8 +445,8 @@ describe("esm.sh provider-built imports", () => {
        export const actual = state.count;`,
       { versions: { pkg: "1.2.3" } },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [built]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [built]);
   });
 
   it('gives import and require() of one package the same module with mode: "published"', async () => {
@@ -465,8 +457,8 @@ describe("esm.sh provider-built imports", () => {
        export const actual = state.count;`,
       { mode: "published", versions: { pkg: "1.2.3" } },
     );
-    expect(readBundleValue(result)).toBe(42);
-    expectCdnInputs(result, [`${esm}/pkg@1.2.3/index.js?raw=true`]);
+    expect(readBuildValue(result)).toBe(42);
+    expectCdnModuleIds(result, [`${esm}/pkg@1.2.3/index.js?raw=true`]);
   });
 
   it("shares esm.sh build paths between an app import of preact/hooks and a library that imports them", async () => {
@@ -507,7 +499,7 @@ describe("esm.sh provider-built imports", () => {
       { versions: { preact: "10.26.9", library: "1.0.0" } },
     );
     // One hooks module records the library's hook; one core module runs it.
-    expect(readBundleValue(result)).toBe("1:42");
-    expectCdnInputs(result, [preact, preactHooks, esm + coreBuild, esm + hooksBuild, library]);
+    expect(readBuildValue(result)).toBe("1:42");
+    expectCdnModuleIds(result, [preact, preactHooks, esm + coreBuild, esm + hooksBuild, library]);
   });
 });

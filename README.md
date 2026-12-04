@@ -973,7 +973,7 @@ The resolver is split by the question each module answers:
 | Which options exist, and which values are valid?                   | `src/plugin-options.ts`, `src/plugin-options-validation.ts`, and the module of each feature for its own option |
 | Which CDN, mode, and build settings does a package get?            | `src/package-request-plan.ts`, which asks the provider                                                         |
 | Which URL does a package request become?                           | `src/npm-package-resolver.ts`                                                                                  |
-| How is the `resolvePackage` hook asked, and its answer checked?    | `src/package-resolve-hook.ts`, `src/plugin-options-validation.ts`                                              |
+| How is the `resolvePackage` hook asked, and its answer checked?    | `src/package-request-plan.ts`, `src/plugin-options-validation.ts`                                              |
 | How is a `package.json` fetched and read?                          | `src/package-manifest.ts`                                                                                      |
 | Which file of a published package does an import mean?             | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/published-file-probe.ts`                   |
 | Which exact version does a package request get?                    | `src/package-version-resolver.ts`, `src/package-versions.ts`                                                   |
@@ -981,11 +981,11 @@ The resolver is split by the question each module answers:
 | Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                  |
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`                                                   |
 | How is a module fetched, and which loader does it get?             | `src/cdn-fetch.ts`, `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`                               |
-| What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`                                                                                    |
+| What replaces a CDN build that the CDN cannot make?                | `src/cdn-module-loader.ts`                                                                                     |
 | What does a `require()` of a shared package get?                   | `src/shared-package-commonjs-view.ts`, with the rule in `src/npm-package-resolver.ts`                          |
 | How does esbuild's `alias` option apply in my own files?           | `src/esbuild-alias.ts`                                                                                         |
 | Which URLs can the plugin request, and how much can a build spend? | `src/network-policy.ts`, `src/request-limits.ts`, `src/cdn-fetch.ts`                                           |
-| Which answers are kept, and where?                                 | `src/cdn-response-cache.ts`, `src/cdn-response-disk-cache.ts`                                                  |
+| Which answers are kept, and where?                                 | `src/cdn-response-cache.ts`                                                                                    |
 | How does an error or a warning reach the user in a safe form?      | `src/plugin-messages.ts`                                                                                       |
 
 Everything that is specific to one CDN lives in one module, behind the `CdnProvider` interface in `src/cdn-provider.ts`:

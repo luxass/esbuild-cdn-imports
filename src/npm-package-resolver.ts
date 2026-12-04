@@ -23,8 +23,8 @@ import {
   planCdnBuildThatImportGets,
   planPackageRequest,
   readConfiguredPackageSettings,
+  askPackageResolveHook,
 } from "./package-request-plan";
-import { askPackageResolveHook } from "./package-resolve-hook";
 import { describeMissingFrozenLockfileEntry } from "./package-version-lockfile";
 import {
   findExactPackageVersion,

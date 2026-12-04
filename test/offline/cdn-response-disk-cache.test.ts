@@ -6,7 +6,7 @@ import { build } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { createCdnResponseDiskCache } from "../../src/cdn-response-disk-cache";
+import { createCdnResponseDiskCache } from "../../src/cdn-response-cache";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";

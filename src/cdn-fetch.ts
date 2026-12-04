@@ -1,5 +1,4 @@
-import type { CdnResponseCache } from "./cdn-response-cache";
-import type { KeptCdnResponse } from "./cdn-response-disk-cache";
+import type { CdnResponseCache, KeptCdnResponse } from "./cdn-response-cache";
 import type { NetworkPolicy } from "./network-policy";
 import { describeRefusedRequest, describeRefusedUrl } from "./network-policy";
 import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-messages";

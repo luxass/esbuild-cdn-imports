@@ -16,6 +16,11 @@ export interface PackageRequestSettings {
 export interface PackageRequestPlan {
   provider: CdnProvider;
   mode: ResolvedPackageMode;
+  /**
+   * Whether the `auto` mode chose `mode`. Only then are published files the replacement for a
+   * CDN build that fails: a `cdn-build` mode from the options or the hook is a firm choice.
+   */
+  modeChosenByAuto: boolean;
   /** The build settings of the package with esbuild's `platform` and `conditions` applied; only a CDN build uses them. */
   build: CdnBuildOptions;
 }
@@ -110,6 +115,7 @@ export function planPackageRequest(
   return {
     provider,
     mode,
+    modeChosenByAuto: requestedMode === "auto",
     build: {
       ...build,
       target: build.target ?? derived.target,

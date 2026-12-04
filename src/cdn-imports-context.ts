@@ -13,6 +13,7 @@ import type { DuplicatePackageReports } from "./duplicate-package-report";
 import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
+import type { PackageImporter } from "./package-importer";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
 import type { PackageVersionLockfile } from "./package-version-lockfile";
@@ -25,6 +26,25 @@ import { createProjectPackageJsonReader } from "./project-package-json";
 import type { PublishedFileProbe } from "./published-file-probe";
 import { createPublishedFileProbe } from "./published-file-probe";
 
+/**
+ * The package request behind a CDN build that the `auto` mode chose. When the CDN cannot make
+ * the build, the loader resolves this request as published files and loads them under the
+ * module ID of the build.
+ */
+export interface PublishedFallbackRequest {
+  /** The CDN of the request, which serves the published files too. */
+  cdn: CdnName;
+  name: string;
+  /** The version that the request resolved to: exact, or the tag or range that the CDN did not resolve. */
+  version: string;
+  /** The path after the package name with its leading slash, as the import wrote it; absent for the package itself. */
+  path: string | undefined;
+  /** The kind of the request, which selects the published entry. It is never a `require()`: that gets no CDN build. */
+  kind: OnResolveArgs["kind"];
+  /** Who asked, for the report of a package that is in the bundle in two modes. */
+  importer: PackageImporter;
+}
+
 /** The `pluginData` that resolve and load hooks pass along with a `cdn-imports` module. */
 export interface CdnModuleData {
   /** The module's URL after redirects; relative imports in it resolve against this URL. */
@@ -33,6 +53,13 @@ export interface CdnModuleData {
   manifest?: CdnPackageManifest;
   /** Root URL, ending in `/`, of that package at its exact version; enables its browser and imports maps. */
   packageRootUrl?: string;
+  /**
+   * Set on the resolve result of a CDN build that the `auto` mode chose, and read by the
+   * loader only. esbuild loads a module once and hands the loader the data of the request that
+   * created the module, so that request decides. A build that a `cdn-build` mode asked for, and
+   * a URL that a file or the `resolvePackage` hook names, has none and keeps its failure.
+   */
+  publishedFallback?: PublishedFallbackRequest;
 }
 
 /** State shared by the resolve and load hooks of one plugin `setup` call. */

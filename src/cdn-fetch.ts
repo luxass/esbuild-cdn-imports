@@ -1,3 +1,5 @@
+import type { FetchedCdnFile } from "./published-file-probe";
+
 // 500 is here because esm.sh answers "Storage error, please try again" for a build file that it
 // serves a second later. A real build failure also answers 500, and then costs two more requests.
 const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -36,11 +38,36 @@ export async function fetchFromCdn(url: URL | string, init?: RequestInit): Promi
     try {
       const response = await withRequestSlot(() => fetch(url, init));
       if (attempt === ATTEMPTS || !TRANSIENT_STATUS.has(response.status)) return response;
-      // Release the connection before the next attempt.
-      await response.body?.cancel();
+      // Release the connection for the next attempt. Not awaited: a body that never
+      // settles its cancel() must not hang the build.
+      void response.body?.cancel().catch(() => {});
     } catch (error) {
       if (attempt === ATTEMPTS) throw error;
     }
     await waitBeforeRetry(attempt);
   }
+}
+
+/** The response to a request for a module, whatever its status. */
+export interface CdnModuleResponse extends FetchedCdnFile {
+  status: number;
+  /** Whether the status is in the range 200 to 299. */
+  ok: boolean;
+}
+
+/**
+ * Requests a module and reads its body, also when the response is not OK: a CDN writes the
+ * reason of a failed build into that body. Throws only when no response arrives.
+ */
+export async function fetchCdnModule(requestUrl: URL): Promise<CdnModuleResponse> {
+  const response = await fetchFromCdn(requestUrl).catch((error: unknown) => {
+    throw new Error(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
+  });
+  return {
+    status: response.status,
+    ok: response.ok,
+    responseUrl: response.url || requestUrl.href,
+    contentType: response.headers.get("content-type"),
+    contents: new Uint8Array(await response.arrayBuffer()),
+  };
 }

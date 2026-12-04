@@ -15,7 +15,9 @@ describe("jsdelivr: agents", () => {
     assert(result.outputFiles, "outputFiles should be defined");
     const outputText = result.outputFiles[0].text;
 
-    expect(outputText).toContain("throw new Error('Failed to bundle");
+    // jsDelivr answers the build of `agents/mcp` with a stub that throws. In `auto` mode the
+    // plugin now loads the published files in place of that build, so the bundle has no stub.
+    expect(outputText).not.toContain("throw new Error('Failed to bundle");
   });
 
   it("resolve agents with published files", async () => {

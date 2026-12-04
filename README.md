@@ -91,6 +91,46 @@ A Node build is a build with esbuild's `platform: "node"`. Two rules apply on ev
 
 jsDelivr also uses published files for the `neutral` platform and for esbuild `conditions`, because `/+esm` is a browser build that accepts no settings. UNPKG uses published files in `auto` mode because esm.unpkg.com keeps one build for each path and ignores the settings of later requests.
 
+#### When a CDN build fails
+
+A CDN cannot build every package. In `auto` mode, the plugin then loads the published files of the package in place of the build, and the build reports a warning. The `auto` mode selected the build, so the plugin can select again.
+
+The response of the CDN tells the plugin that a build failed:
+
+| CDN           | A failed build                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| jsDelivr      | Status 200 with a module that throws an error when the bundle runs. Status 500, 404, or 403 for a `/+esm` URL.    |
+| esm.sh        | Status 500 or 404 for a build URL. A package whose entry is a JSON file, such as `spdx-license-ids`, answers 404. |
+| esm.unpkg.com | Status 500 or 404.                                                                                                |
+
+The plugin tries a request with status 500 three times before it counts as a failed build.
+
+The plugin resolves the same import as published files: the same package, the same exact version, and the same subpath. [How imports resolve](#how-imports-resolve) describes how it selects the file. The module keeps the URL of the build as its ID, so every importer of the build gets the same published files. The warning names the CDN, the build, the reason that the CDN gives, and the file that is in the bundle:
+
+```text
+Published files replaced a CDN build that failed. esm.sh could not build https://esm.sh/spdx-license-ids@3.0.20?target=es2022: could not resolve build entry (HTTP 404). The bundle contains https://esm.sh/spdx-license-ids@3.0.20/index.json?raw=true in its place. Each build makes the failed request again. To request the published files from the start, add packages: { "spdx-license-ids": { mode: "published" } } to the plugin options.
+```
+
+The replacement has a cost: each build makes the failed request again, and it makes a request with status 500 three times. To make the choice firm, set the mode of the package. The plugin then requests the published files from the start, and the warning goes away:
+
+```js
+CDNImports({ packages: { "spdx-license-ids": { mode: "published" } } });
+```
+
+These rules apply:
+
+- **`mode: "cdn-build"` turns the replacement off.** This applies to the global option, to an entry in `packages`, and to a `mode` that the [`resolvePackage`](#resolvepackage) hook returns. A failed build then fails the build with a load error. jsDelivr's module that throws stays in the bundle, and the build reports a warning that names jsDelivr's reason.
+- **UNPKG has no replacement.** Its `auto` mode never requests a build. A build from esm.unpkg.com is always your own choice, so its failure stays.
+- **Only a package request gets a replacement.** A build URL that you import in your own files does not, and a `url` that the hook returns does not. A file that a CDN build names by path, such as `/react@19.1.0/es2022/react.mjs`, does not either.
+- **The plugin selects the published entry as for an `import`.** A `require()` never gets a CDN build, so it never gets a replacement. It loads published files in every mode.
+- **The entry file can be in the bundle two times.** The replacement has the ID of the build. If a `require()` of the package, or a file of the package itself, reaches the same entry file by its own URL, esbuild loads that file a second time. The other files of the package are in the bundle one time. `mode: "published"` for the package prevents this.
+- **A build that fails when it runs is not a failed build.** A CDN can answer status 200 with a build that does not work, as for a package with a native addon. The plugin cannot see that. Set `mode: "published"` for such a package.
+- **If the published files fail too, the build fails.** One error names both failures:
+
+```text
+A CDN build failed, and published files could not replace it. jsDelivr could not build https://cdn.jsdelivr.net/npm/unfetch@5.0.0/+esm: Couldn't find the requested file (HTTP 404). Published files of unfetch@5.0.0: failed to load https://cdn.jsdelivr.net/npm/unfetch@5.0.0/index.mjs: 404
+```
+
 ### `build`
 
 `build` holds the settings for CDN builds. The plugin ignores it for published files. jsDelivr builds accept no settings, so `build` together with `cdn: "jsdelivr"` is an error.
@@ -365,7 +405,7 @@ The "resolvePackage" hook threw an error for react@latest: the registry did not 
 These rules apply:
 
 - **A `require()` gets published files.** This applies also when the hook returns `mode: "cdn-build"`.
-- **The hook sees package requests only.** An import of a full URL in your own files is not a package request. A CDN build can also name a file of another package, and not the package. esm.sh's build of `react-dom` names React as `/react@19.1.0/es2022/react.mjs`. The plugin uses such a URL as written and does not call the hook for it.
+- **The hook sees package requests only.** An import of a full URL in your own files is not a package request. A CDN build can also name a file of another package, and not the package. esm.sh's build of `react-dom` names React as `/react@19.1.0/es2022/react.mjs`. The plugin uses such a URL as written and does not call the hook for it. It records the version of that file for the [`duplicates`](#duplicates) report.
 - **The pin rules run before the hook.** For a URL in a CDN build, a `versions` pin can cause a request in step 2: for the exact version of a pin that is a tag or a range, or for the `package.json` of the importing package. [How imports resolve](#how-imports-resolve) describes when. The plugin makes that request also when the hook then returns a `url`.
 - **The request object is a copy.** A change that the hook makes to it has no effect. Only the returned object counts.
 
@@ -376,7 +416,9 @@ These rules apply:
 The plugin has two reports:
 
 - **Two versions.** The build has two versions of a shared package. The report names the package, both versions, and who imports each version: a file of yours, or the importing package as `name@version`. It also names the pin that requests one version, such as `versions: { "react": "19.3.1" }`.
-- **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. This occurs when one file has an `import` of the package and another file calls `require()` for it. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "react": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count.
+- **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. This occurs when one file has an `import` of the package and another file calls `require()` for it. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "react": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count. A build that failed, and that published files replaced, counts as published files.
+
+A version also counts when no request asked for it. A CDN build can name a file of another package by path: esm.sh's build of `react-dom@19.1.0` imports `/react@19.1.0/es2022/react.mjs`. The plugin uses such a path as written, and it records the version of that file. If your code gets another version of React, the build reports the two versions. The pin in the report is the version in the path, because the plugin cannot change the path.
 
 A shared package is a package that your code and a library must use as one instance, as React is. The plugin treats a package as shared in four cases:
 
@@ -463,6 +505,8 @@ A request can share a version that the build already has in four cases:
 - The request is an exact version in a URL that a CDN build names, and the version has the same major version. Below 1.0.0, it must have the same minor version. `react@19.0.0` in a jsDelivr build shares `19.3.1`.
 - The request is an exact version in a URL that a CDN build names, the version has another major version, and the package that the build belongs to declares a range that the version satisfies. `react@19.0.0` in jsDelivr's build of zustand shares `18.3.1`, because zustand declares `react@>=18.0.0`.
 
+The versions that the build already has include a version that came with a file path. If a CDN build names `/react@19.1.0/es2022/react.mjs`, a later request for `react@>=18.0.0` shares React `19.1.0`.
+
 In the third and fourth case the CDN selected the exact version, at the time when it made the build. No author wrote it. That version can be older or newer than the version your code gets, and the version in the build wins in both cases. If the build has more than one version that the request can share, the request gets the highest.
 
 A URL in a CDN build contains no range. The same major version is therefore an assumption, and the plugin uses it first because it needs no request. Only when the versions have different major versions does the plugin read the range. It requests the `package.json` of the package that the build belongs to, from the CDN of that build, and reads `optionalDependencies`, `dependencies`, and `peerDependencies`. This is one request for each such package in a build. The plugin makes no such request when the build has no version of the package yet, or has one with the same major version. If the plugin cannot read that `package.json`, or the file declares no range for the package, the request keeps its own version.
@@ -504,13 +548,13 @@ If `build.external` lists the package and esbuild's `external` lists the bare im
 
 esm.unpkg.com keeps one build for each path and ignores the settings of later requests. A stored build can import a package without your settings, at another version than `build.deps` names, or by URL although `build.external` lists it. The rules above correct those imports. The plugin cannot change the stored build: `dev: true` can still return a production build.
 
-If jsDelivr cannot build a package, it answers with a module that throws an error when the bundle runs. The build reports a warning that names the module and jsDelivr's reason. Set `mode: "published"` for that package in `packages`.
+If a CDN cannot make a build, the plugin loads the published files in `auto` mode, as [When a CDN build fails](#when-a-cdn-build-fails) describes. With `mode: "cdn-build"`, the failure stays. jsDelivr then answers with a module that throws an error when the bundle runs, and the build reports a warning that names the module and jsDelivr's reason. Set `mode: "published"` for that package in `packages`.
 
 A `require()` always loads published files, on every CDN. If your code imports a package from a build, and your code or a published CommonJS file calls `require()` for the same package, the bundle contains two copies. The plugin reports this, as [`duplicates`](#duplicates) describes. For example, `packages: { "react-dom": { mode: "published" } }` on jsDelivr gives two copies of React, because the published files of `react-dom` call `require("react")`. Set `mode: "published"` for the shared package too.
 
 With `mode: "cdn-build"`, a Node build on esm.sh requests `?target=node`. Some of those builds do not work. The build of `vue@3.5.13` for Node has no named exports, so `import { ref } from "vue"` fails with `No matching export`. Use `auto` mode, or set `mode: "published"` for that package in `packages`.
 
-esm.sh has no build for a package whose entry is a JSON file, such as `spdx-license-ids`. The request answers 404 for every target, so an `import` of such a package also fails in a browser build. Set `mode: "published"` for that package in `packages`.
+esm.sh has no build for a package whose entry is a JSON file, such as `spdx-license-ids`. The request answers 404 for every target. In `auto` mode, the plugin loads the published file in place of the build. With `mode: "cdn-build"`, the `import` fails. Set `mode: "published"` for that package in `packages`, so that no build makes the failed request.
 
 **Published files.** This is the default on UNPKG, for every `require()`, and for a Node build. On jsDelivr it also applies to builds with custom conditions. The plugin resolves the package like npm and a bundler do:
 
@@ -568,15 +612,16 @@ The resolver is split by the question each module answers:
 | How is the lockfile read, checked, and written?                    | `src/package-version-lockfile.ts`                                                                                            |
 | Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                                |
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`, `src/package-resolve-messages.ts`                              |
-| How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                             |
+| How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/cdn-module-load-result.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`            |
+| What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`, `src/cdn-build-failure-reason.ts`                                                               |
 
 Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
 
-| Folder          | Holds                                                                                                                  |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `src/jsdelivr/` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise its failed-build stub |
-| `src/esm-sh/`   | esm.sh package URLs with their build settings, build output paths, and the `?raw` mark for published files             |
-| `src/unpkg/`    | esm.unpkg.com package URLs with their build settings, and its replacements for Node builtins                           |
+| Folder          | Holds                                                                                                           |
+| --------------- | --------------------------------------------------------------------------------------------------------------- |
+| `src/jsdelivr/` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
+| `src/esm-sh/`   | esm.sh package URLs with their build settings, build output paths, the `?raw` mark, and failed builds           |
+| `src/unpkg/`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
 
 To support another CDN, add a folder with a provider and register it in `src/cdn-provider-registry.ts`.
 

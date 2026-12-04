@@ -244,6 +244,25 @@ function recordResolvedPackageVersion(
 }
 
 /**
+ * Records the exact version of a package whose file a CDN build names by path, such as
+ * `/react@19.1.0/es2022/react.mjs` in esm.sh's build of `react-dom`. Such a path is used as
+ * written and is no package request, but the version is in the bundle: a later request can
+ * share it, and the build reports it when it is a second version of a shared package.
+ */
+export function recordPackageVersionOfBuildFile(
+  context: CdnImportsContext,
+  packageName: string,
+  version: string,
+  importer: PackageImporter,
+): PackageResolveMessages {
+  return recordResolvedPackageVersion(
+    context,
+    { name: packageName, requested: version, importer },
+    version,
+  );
+}
+
+/**
  * Gives a package request its exact version, so that no module ID holds a tag or a range, and
  * reports when the build gets a second version of a shared package. The rule: one package gets one
  * exact version in a build, unless two requests cannot share one.

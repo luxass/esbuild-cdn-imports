@@ -1,7 +1,7 @@
 import semverGreaterThan from "semver/functions/gt.js";
 
 import type { CdnImportsContext } from "./cdn-imports-context";
-import type { PackageRequest, ResolvedPackageMode } from "./cdn-provider";
+import type { PackageRequest } from "./cdn-provider";
 import type { CdnPackageManifest } from "./package-entries";
 import { isCommonJsImport } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
@@ -25,6 +25,14 @@ interface PackageModeUse {
   commonJs: boolean;
 }
 
+/** The JavaScript requests for one `name@version`, by the mode in which the bundle holds their module. */
+interface PackageModeUses {
+  /** By module ID: the first request for each CDN build that the bundle holds as a build. */
+  builds: Map<string, PackageModeUse>;
+  /** The first request for published files. */
+  published?: PackageModeUse;
+}
+
 /** What one build has reported about packages that it contains twice, and what it knows about them: which are shared, and the modes it has seen for each. */
 export interface DuplicatePackageReports {
   /**
@@ -41,7 +49,12 @@ export interface DuplicatePackageReports {
   /** Packages with a reported second mode. */
   packagesWithModeReport: Set<string>;
   /** By `name@version`: the first JavaScript request in each mode. */
-  javaScriptModeUses: Map<string, Partial<Record<ResolvedPackageMode, PackageModeUse>>>;
+  javaScriptModeUses: Map<string, PackageModeUses>;
+  /**
+   * The module IDs of CDN builds that failed and whose module holds published files in their
+   * place. A later request for such a module counts as a request for published files.
+   */
+  buildModulesWithPublishedFiles: Set<string>;
 }
 
 /** Creates the empty duplicate-report state of one build. */
@@ -52,6 +65,7 @@ export function createDuplicatePackageReports(): DuplicatePackageReports {
     packagesWithVersionReport: new Set(),
     packagesWithModeReport: new Set(),
     javaScriptModeUses: new Map(),
+    buildModulesWithPublishedFiles: new Set(),
   };
 }
 
@@ -180,23 +194,24 @@ function describePackageModeUse(use: PackageModeUse): string {
   return `${use.importer.label} ${use.commonJs ? "requires" : "imports"}`;
 }
 
-/**
- * Records the mode of a JavaScript request for `name@version`, and reports once per package and
- * build when the build has that version both as a CDN build and as published files.
- */
-export function recordJavaScriptPackageMode(
-  context: CdnImportsContext,
-  request: PackageRequest & { version: string; mode: ResolvedPackageMode },
-  importer: PackageImporter,
-): PackageResolveMessages {
-  const { javaScriptModeUses, packagesWithModeReport } = context.duplicatePackageReports;
-  const { name, version, mode } = request;
-  const key = `${name}@${version}`;
-  const uses = javaScriptModeUses.get(key) ?? {};
-  javaScriptModeUses.set(key, uses);
-  uses[mode] ??= { importer, commonJs: isCommonJsImport(request.kind) };
+function readPackageModeUses(context: CdnImportsContext, key: string): PackageModeUses {
+  const { javaScriptModeUses } = context.duplicatePackageReports;
+  let uses = javaScriptModeUses.get(key);
+  if (!uses) {
+    uses = { builds: new Map() };
+    javaScriptModeUses.set(key, uses);
+  }
+  return uses;
+}
 
-  const built = uses["cdn-build"];
+function reportTwoPackageModes(
+  context: CdnImportsContext,
+  name: string,
+  key: string,
+  uses: PackageModeUses,
+): PackageResolveMessages {
+  const { packagesWithModeReport } = context.duplicatePackageReports;
+  const [built] = uses.builds.values();
   const published = uses.published;
   if (!built || !published || packagesWithModeReport.has(name)) return {};
   packagesWithModeReport.add(name);
@@ -204,4 +219,49 @@ export function recordJavaScriptPackageMode(
     context,
     `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. A require() always loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`,
   );
+}
+
+/**
+ * Records the mode of a JavaScript request for `name@version`, and reports once per package and
+ * build when the build has that version both as a CDN build and as published files.
+ * `buildModuleId` is the module ID of the CDN build that the request resolves to, and
+ * `undefined` for a request for published files. A build that failed, and whose module holds
+ * published files in its place, counts as published files.
+ */
+export function recordJavaScriptPackageMode(
+  context: CdnImportsContext,
+  request: PackageRequest & { version: string; buildModuleId: string | undefined },
+  importer: PackageImporter,
+): PackageResolveMessages {
+  const { buildModulesWithPublishedFiles } = context.duplicatePackageReports;
+  const { name, version, buildModuleId } = request;
+  const key = `${name}@${version}`;
+  const uses = readPackageModeUses(context, key);
+  const use = { importer, commonJs: isCommonJsImport(request.kind) };
+  if (buildModuleId === undefined || buildModulesWithPublishedFiles.has(buildModuleId)) {
+    uses.published ??= use;
+  } else if (!uses.builds.has(buildModuleId)) {
+    uses.builds.set(buildModuleId, use);
+  }
+  return reportTwoPackageModes(context, name, key, uses);
+}
+
+/**
+ * Records that a CDN build of `name@version` failed and that its module holds published files in
+ * its place: the module counts as published files from here on. Reports once per package and
+ * build when another module still holds that version as a CDN build.
+ */
+export function recordPublishedFilesInPlaceOfBuild(
+  context: CdnImportsContext,
+  request: { name: string; version: string },
+  buildModuleId: string,
+  importer: PackageImporter,
+): PackageResolveMessages {
+  const key = `${request.name}@${request.version}`;
+  const uses = readPackageModeUses(context, key);
+  context.duplicatePackageReports.buildModulesWithPublishedFiles.add(buildModuleId);
+  uses.builds.delete(buildModuleId);
+  // A build is never requested for a require(), so the request is an import.
+  uses.published ??= { importer, commonJs: false };
+  return reportTwoPackageModes(context, request.name, key, uses);
 }

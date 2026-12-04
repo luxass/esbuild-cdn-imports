@@ -20,6 +20,9 @@ import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-re
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
 export const DISABLED_MODULE_NAMESPACE = "cdn-imports-disabled";
 
+/** The source of a module that a package's `browser` field maps to `false`: an empty CommonJS module, as bundlers load one. */
+export const DISABLED_MODULE_CONTENTS = "module.exports = {};";
+
 /** Reports whether the build targets browsers, which is esbuild's default platform. */
 export function isBrowserBuild(build: PluginBuild): boolean {
   return (build.initialOptions.platform ?? "browser") === "browser";

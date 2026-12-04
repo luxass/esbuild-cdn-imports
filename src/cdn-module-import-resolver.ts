@@ -9,11 +9,40 @@ import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
 import { findBrowserModuleReplacement } from "./package-browser-map";
 import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
+import { describeCdnModuleImporter } from "./package-importer";
+import type { PackageResolveMessages } from "./package-resolve-messages";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { recordPackageVersionOfBuildFile } from "./package-version-resolver";
+import { isExactNpmVersion } from "./package-versions";
 import {
   isBrowserBuild,
   resolveDisabledModule,
   resolvePublishedModuleUrl,
 } from "./published-package-resolver";
+
+/**
+ * Records the version of another package whose file a CDN build names by path, as esm.sh's
+ * build of `react-dom` names `/react@19.1.0/es2022/react.mjs`. No request asked for that
+ * version, so without this the build would not report it as a second version.
+ */
+function recordVersionOfFileInOtherPackage(
+  context: CdnImportsContext,
+  url: URL,
+  importerUrl: string,
+): PackageResolveMessages {
+  const filePackage = findCdnProviderByUrl(url)?.readModulePackage(url);
+  if (!filePackage || !isExactNpmVersion(filePackage.version)) return {};
+  const importer = new URL(importerUrl);
+  const importerPackage = findCdnProviderByUrl(importer)?.readModulePackage(importer);
+  // A file of the importing package itself came with the request for that package.
+  if (importerPackage?.name === filePackage.name) return {};
+  return recordPackageVersionOfBuildFile(
+    context,
+    filePackage.name,
+    filePackage.version,
+    describeCdnModuleImporter({ responseUrl: importerUrl }, "cdn-build-url", importerUrl),
+  );
+}
 
 /** Resolves a URL that a provider's build names: a package by that package's own plan, anything else as written. */
 function resolveBuiltModuleUrlImport(
@@ -24,9 +53,15 @@ function resolveBuiltModuleUrlImport(
   importerUrl: string,
 ): OnResolveResult | Promise<OnResolveResult> {
   const named = findCdnProviderByUrl(url)?.readBuiltPackageUrl(url, specifier);
-  // A build output path, a published file, or a runtime substitute is a final URL.
-  if (!named) return { path: url.href, namespace: "cdn-imports" };
-  return resolveBuiltPackageUrlImport(context, named, kind, importerUrl);
+  if (named) return resolveBuiltPackageUrlImport(context, named, kind, importerUrl);
+  // A build output path, a published file, or a runtime substitute is a final URL. The path
+  // stays as written, also when it brings a second version of a package into the bundle.
+  const versionMessages = recordVersionOfFileInOtherPackage(context, url, importerUrl);
+  // With duplicates: "error" the report fails the build, so the second copy is not requested.
+  if (hasPackageResolveErrors(versionMessages)) {
+    return addPackageResolveMessages({}, versionMessages);
+  }
+  return addPackageResolveMessages({ path: url.href, namespace: "cdn-imports" }, versionMessages);
 }
 
 /** Resolves an import found inside a downloaded module against that module's URL or package. */

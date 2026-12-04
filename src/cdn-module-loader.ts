@@ -1,34 +1,26 @@
 import type { OnLoadArgs, OnLoadResult } from "esbuild";
 
-import { fetchFromCdn } from "./cdn-fetch";
+import {
+  loadPublishedFilesInPlaceOfBuild,
+  warnBundledBuildFailureStub,
+} from "./cdn-build-fallback";
+import { fetchCdnModule } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
+import { createCdnModuleLoadResult } from "./cdn-module-load-result";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
-import { selectModuleLoader } from "./module-loader-selection";
-import type { FetchedCdnFile } from "./published-file-probe";
 
-async function fetchCdnFile(requestUrl: URL): Promise<FetchedCdnFile> {
-  const res = await fetchFromCdn(requestUrl).catch((error: unknown) => {
-    throw new Error(`Failed to fetch CDN module ${requestUrl.href}`, { cause: error });
-  });
-  const responseUrl = res.url || requestUrl.href;
-
-  if (!res.ok) {
-    throw new Error(`failed to load ${responseUrl}: ${res.status}`);
-  }
-
-  return {
-    responseUrl,
-    contentType: res.headers.get("content-type"),
-    contents: new Uint8Array(await res.arrayBuffer()),
-  };
-}
-
-/** Downloads a `cdn-imports` module; relative imports in it resolve against the final response URL. */
+/**
+ * Downloads a `cdn-imports` module; relative imports in it resolve against the final response
+ * URL. When the response says that the CDN could not make a build, and the `auto` mode chose
+ * that build, the published files of the package are loaded in its place. A failed build that
+ * a `cdn-build` mode or a URL asked for stays what it is: a load error, or jsDelivr's stub with
+ * a warning.
+ */
 export async function loadCdnModule(
   context: CdnImportsContext,
   args: OnLoadArgs,
 ): Promise<OnLoadResult> {
-  const { resolvedOptions, build, debugLog, publishedFileProbe } = context;
+  const { debugLog, publishedFileProbe } = context;
 
   debugLog("Loading:", args.path);
 
@@ -36,27 +28,36 @@ export async function loadCdnModule(
   const requestUrl = new URL(args.path);
 
   // A probe for an omitted extension has already downloaded the file that it found.
-  const { responseUrl, contentType, contents } =
-    publishedFileProbe.takeFetchedFile(requestUrl.href) ?? (await fetchCdnFile(requestUrl));
+  const probed = publishedFileProbe.takeFetchedFile(requestUrl.href);
+  if (probed) return createCdnModuleLoadResult(context, probed, moduleData);
 
-  const loader = selectModuleLoader(new URL(responseUrl), contentType, {
-    configuredLoaders: build.initialOptions.loader,
-    defaultLoader: resolvedOptions.defaultLoader,
+  // The body is read whatever the status: a CDN writes the reason of a failed build there.
+  const response = await fetchCdnModule(requestUrl);
+  const responseUrl = new URL(response.responseUrl);
+  const provider = findCdnProviderByUrl(responseUrl);
+  const failure = provider?.readBuildFailure({
+    responseUrl,
+    status: response.status,
+    contents: response.contents,
   });
 
-  debugLog("Loaded file:", { url: responseUrl, loader });
+  if (provider && failure && moduleData?.publishedFallback) {
+    return loadPublishedFilesInPlaceOfBuild(
+      context,
+      { provider, moduleId: args.path, responseUrl, status: response.status, failure },
+      moduleData.publishedFallback,
+    );
+  }
 
-  const provider = findCdnProviderByUrl(new URL(responseUrl));
-  const buildFailure = provider?.readBuildFailureWarning?.(new URL(responseUrl), contents);
+  if (!response.ok) {
+    throw new Error(`failed to load ${response.responseUrl}: ${response.status}`);
+  }
 
+  const result = createCdnModuleLoadResult(context, response, moduleData);
+  if (!provider || !failure) return result;
+  // jsDelivr answered with status 200 and a stub in place of the build.
   return {
-    contents,
-    loader,
-    warnings: buildFailure === undefined ? undefined : [{ text: buildFailure }],
-    pluginData: {
-      responseUrl,
-      manifest: moduleData?.manifest,
-      packageRootUrl: moduleData?.packageRootUrl,
-    } satisfies CdnModuleData,
+    ...result,
+    warnings: [{ text: warnBundledBuildFailureStub(provider, responseUrl, failure) }],
   };
 }

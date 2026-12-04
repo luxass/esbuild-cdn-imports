@@ -1,7 +1,11 @@
 import { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
-import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
+import type {
+  CdnImportsContext,
+  CdnModuleData,
+  PublishedFallbackRequest,
+} from "./cdn-imports-context";
 import type { BuiltPackageUrl } from "./cdn-provider";
 import {
   isJavaScriptPackageRequest,
@@ -100,7 +104,7 @@ export async function resolveNpmPackage(
       : undefined;
   if (hasPackageResolveErrors(pinConflict)) return addPackageResolveMessages({}, pinConflict);
 
-  const { provider, mode, build } = planPackageRequest(
+  const { provider, mode, modeChosenByAuto, build } = planPackageRequest(
     resolvedOptions,
     context.build.initialOptions,
     request,
@@ -145,22 +149,33 @@ export async function resolveNpmPackage(
     unresolved && !(mode === "published" && unresolved === "manifest-unreadable")
       ? warnUnresolvedPackageVersion(context, provider, parsed.name, version)
       : undefined;
+  // The build's URL is the module ID, because a provider's builds import each other by it.
+  const buildModuleId =
+    mode === "cdn-build"
+      ? provider.buildPackageUrl(`${parsed.name}@${version}${subpath}`, build).href
+      : undefined;
   const modeMessages = isJavaScriptPackageRequest(request)
-    ? recordJavaScriptPackageMode(context, { ...request, version, mode }, importer)
+    ? recordJavaScriptPackageMode(context, { ...request, version, buildModuleId }, importer)
     : undefined;
 
   const messages = [sharedMessages, versionMessages, unresolvedMessages, modeMessages, pinConflict];
   // With duplicates: "error" a report fails the build, so the second copy is not requested.
   if (hasPackageResolveErrors(...messages)) return addPackageResolveMessages({}, ...messages);
 
-  const result: OnResolveResult =
-    mode === "published"
-      ? await resolvePublishedPackage(context, provider, { ...parsed, version }, kind)
-      : {
-          // The build's URL is the module ID, because a provider's builds import each other by it.
-          path: provider.buildPackageUrl(`${parsed.name}@${version}${subpath}`, build).href,
-          namespace: "cdn-imports",
-        };
+  if (buildModuleId === undefined) {
+    const result = await resolvePublishedPackage(context, provider, { ...parsed, version }, kind);
+    return addPackageResolveMessages(result, ...messages);
+  }
+  // The `auto` mode chose the build, so the loader may choose again when the CDN cannot make
+  // it: it resolves this request as published files. A `cdn-build` mode is a firm choice.
+  const publishedFallback: PublishedFallbackRequest | undefined = modeChosenByAuto
+    ? { cdn: provider.name, name: parsed.name, version, path: parsed.path, kind, importer }
+    : undefined;
+  const result: OnResolveResult = {
+    path: buildModuleId,
+    namespace: "cdn-imports",
+    ...(publishedFallback ? { pluginData: { publishedFallback } satisfies CdnModuleData } : {}),
+  };
   return addPackageResolveMessages(result, ...messages);
 }
 

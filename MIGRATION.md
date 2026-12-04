@@ -130,6 +130,7 @@ Read this list even if you pass no removed option.
 - **esm.sh and esm.unpkg.com, conditions.** esbuild's `conditions` now reach the CDN build as `build.conditions`. Set `build: { conditions: [] }` to send none.
 - **esm.unpkg.com, target.** With `mode: "cdn-build"`, a build with `platform: "node"` now requests `target=node`.
 - **Retries.** The plugin now also tries a request again when the answer is status 500.
+- **Failed CDN builds.** With no `mode`, the plugin now loads the published files of a package when the CDN cannot make its build, and the build reports a warning. Version 2 put jsDelivr's module that throws into the bundle, and failed the build when the CDN answered 404 or 500. Set `mode: "cdn-build"` to keep that. The [README](./README.md#when-a-cdn-build-fails) describes the rule.
 - **URLs in a CDN build.** A CDN build names other packages by URL. The plugin now requests such a package like a bare import of it, with the package's own `cdn`, `mode`, and `build`. Version 2 used the URL as written and only replaced a pinned version. On esm.sh the query of such a URL now comes from your options, not from the URL. On jsDelivr the plugin replaces a tag or range in such a URL with the exact version.
 - **Option errors.** `CDNImports()` throws an error for an unknown `cdn`, `mode`, `duplicates`, or `build.target`, and for `build` on jsDelivr.
 

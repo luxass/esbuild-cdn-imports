@@ -73,6 +73,10 @@ console.log(
 async function runCase() {
   const format = fixture.buildOptions?.format ?? fixture.format ?? "iife";
   const platform = fixture.buildOptions?.platform ?? fixture.platform ?? "browser";
+  // A case with `runtime: "node"` runs under Node a bundle that esbuild built for the browser,
+  // as a server does with a browser bundle that holds a Node renderer. The Node builtins that
+  // such a bundle imports stay external, as in a Node build.
+  const runtimePlatform = fixture.runtime ?? platform;
   // Use the CJS entry of the installed plugin for CJS consumer builds.
   const plugin = format === "cjs" ? commonjs.CDNImports : CDNImports;
   const { lockfile } = fixture;
@@ -213,7 +217,7 @@ async function runCase() {
   const unexpected = [...externalImports].filter((path) =>
     fixture.externalImports
       ? !fixture.externalImports.includes(path)
-      : platform !== "node" || !isBuiltin(path),
+      : runtimePlatform !== "node" || !isBuiltin(path),
   );
   const absent = fixture.externalImports?.filter((path) => !externalImports.has(path)) ?? [];
   if (unexpected.length) graphErrors.push(`Unexpected external imports: ${unexpected.join(", ")}`);
@@ -251,11 +255,11 @@ async function runCase() {
     routeErrors.length ||
     unexpected.length ||
     absent.length ||
-    [...externalImports].some((path) => platform !== "node" || !isBuiltin(path))
+    [...externalImports].some((path) => runtimePlatform !== "node" || !isBuiltin(path))
   ) {
     return { ...graph, status: "graph-failure" };
   }
-  const runtime = await runBundle(bundle.outputFiles, platform, format);
+  const runtime = await runBundle(bundle.outputFiles, runtimePlatform, format);
   if (knownLimitation) {
     // The failure belongs to esbuild or to the provider's own build, and a control case or an
     // explicit URL import shows the same result without this plugin's resolution. Or it is a

@@ -10,6 +10,7 @@ import type { BuiltPackageUrl } from "./cdn-provider";
 import {
   isJavaScriptPackageRequest,
   markSharedPackage,
+  recordCdnBuildModule,
   recordJavaScriptPackageMode,
   reportPackageVersionConflict,
 } from "./duplicate-package-report";
@@ -158,7 +159,25 @@ export async function resolveNpmPackage(
     ? recordJavaScriptPackageMode(context, { ...request, version, buildModuleId }, importer)
     : undefined;
 
-  const messages = [sharedMessages, versionMessages, unresolvedMessages, modeMessages, pinConflict];
+  // A build of esm.unpkg.com is a module with state. With two sets of build settings, as the
+  // `resolvePackage` hook can give one package, the bundle holds it twice.
+  const buildMessages =
+    buildModuleId === undefined
+      ? undefined
+      : recordCdnBuildModule(context, {
+          url: new URL(buildModuleId),
+          requester: importer,
+          namedByOtherPackage: false,
+        });
+
+  const messages = [
+    sharedMessages,
+    versionMessages,
+    unresolvedMessages,
+    modeMessages,
+    buildMessages,
+    pinConflict,
+  ];
   // With duplicates: "error" a report fails the build, so the second copy is not requested.
   if (hasPackageResolveErrors(...messages)) return addPackageResolveMessages({}, ...messages);
 

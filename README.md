@@ -314,6 +314,44 @@ One entry applies to a package. An exact name wins over a pattern. If more than 
 
 The settings of a package apply to every import of it: in your own files, in published files, and in URLs that a CDN build names. The file that imports a package does not change how the plugin requests it. One exception exists: a `require()` always loads published files. [How imports resolve](#how-imports-resolve) describes it. To request a package in a way that depends on the importer, use [`resolvePackage`](#resolvepackage).
 
+#### Different settings for one package
+
+A package must have the same settings as the package that imports it. Here is an example. You build for the browser, and `react-dom/server` must be the Node build, because only that build has `renderToPipeableStream`. This entry alone does not work:
+
+```js
+// The bundle gets two copies of React, and a hook fails.
+CDNImports({
+  cdn: "esm",
+  packages: { "react-dom": { build: { target: "node" } } },
+});
+```
+
+A CDN build names its dependencies itself, with its own settings. esm.sh's Node build of `react-dom` imports the file `/react@19.1.0/node/react.mjs`, and the plugin uses that path as written. Your own `import "react"` gets React's build for `es2022`. So the bundle has one version of React from two builds. Give the shared package the same settings:
+
+```js
+CDNImports({
+  cdn: "esm",
+  packages: {
+    "react-dom": { build: { target: "node" } },
+    react: { build: { target: "node" } },
+  },
+});
+```
+
+The same applies to `mode` and to the version. The plugin reports each of the three cases, and the report names the entry to add. [`duplicates`](#duplicates) describes the reports.
+
+| What differs | Report       | An entry that the report names                         |
+| ------------ | ------------ | ------------------------------------------------------ |
+| `build`      | Two builds   | `packages: { "react": { build: { target: "node" } } }` |
+| `mode`       | Two modes    | `packages: { "react": { mode: "published" } }`         |
+| The version  | Two versions | `versions: { "react": "19.0.0" }`                      |
+
+This is the report for the first example:
+
+```text
+Two builds of one package are in the bundle: react@19.1.0 built for es2022, which src/app.js imports, and built for node, which react-dom@19.1.0 imports. A package that keeps state, as React does for hooks, fails when it is loaded twice. A CDN build names the files of its dependencies itself, with its own build settings. To request one build everywhere, set packages: { "react": { build: { target: "node" } } } in the plugin options. If you need both builds, set duplicates: "ignore" to turn this report off.
+```
+
 ### `resolvePackage`
 
 `resolvePackage` is a hook: a function that the plugin calls for each package request. A package request is one import of an npm package. The hook gets the request and can change it. Use the hook for a decision that `versions` and `packages` cannot make, such as a decision that depends on the importer.
@@ -390,7 +428,7 @@ CDNImports({
 });
 ```
 
-The hook has a cost. With `packages`, one package has one plan, so the bundle contains the package one time. The hook sees the importer, so it can request one package in two ways. The hook above gives the bundle two versions of React when your code imports React 19. The plugin does not prevent this. It reports two versions of a shared package, and one version that is in the bundle as a CDN build and as published files, as [`duplicates`](#duplicates) describes. It does not report one package that comes from two CDNs.
+The hook has a cost. With `packages`, one package has one plan for every importer. The hook sees the importer, so it can request one package in two ways. The hook above gives the bundle two versions of React when your code imports React 19. The plugin does not prevent this. It reports two versions of a shared package, one version that is in the bundle as a CDN build and as published files, and one version from two builds, as [`duplicates`](#duplicates) describes. It does not report one package that comes from two CDNs.
 
 The plugin checks what the hook returns with the rules of the options. These values are errors: a value that is not an object, an unknown `cdn` or `mode`, `build` for a request on jsDelivr, an unknown `build.target` or `build.bundle`, a `url` that is not an absolute `http:` or `https:` URL, and `url` together with `external: true`. Such a value is a build error on the import. An error that the hook throws is a build error on the import too:
 
@@ -413,10 +451,11 @@ These rules apply:
 
 `duplicates` sets what the plugin does when the bundle contains a package twice. `"warn"` reports a build warning. `"error"` reports a build error, so the build fails. `"ignore"` reports nothing. The plugin reports each package one time in a build.
 
-The plugin has two reports:
+The plugin has three reports:
 
 - **Two versions.** The build has two versions of a shared package. The report names the package, both versions, and who imports each version: a file of yours, or the importing package as `name@version`. It also names the pin that requests one version, such as `versions: { "react": "19.3.1" }`.
 - **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. This occurs when one file has an `import` of the package and another file calls `require()` for it. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "react": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count. A build that failed, and that published files replaced, counts as published files.
+- **Two builds.** The bundle has one file of one version of a shared package from two CDN builds, such as React built for `es2022` and built for `node`. This occurs when a package has other `build` settings than the package that imports it. [Different settings for one package](#different-settings-for-one-package) has an example. The report names the package, both builds, who imports each build, and the `packages` entry that requests one build. The plugin reads the build from the path of a build file on esm.sh, and from the query of a module URL on esm.unpkg.com. jsDelivr has one build for each file, so it has no such report.
 
 A version also counts when no request asked for it. A CDN build can name a file of another package by path: esm.sh's build of `react-dom@19.1.0` imports `/react@19.1.0/es2022/react.mjs`. The plugin uses such a path as written, and it records the version of that file. If your code gets another version of React, the build reports the two versions. The pin in the report is the version in the path, because the plugin cannot change the path.
 
@@ -427,7 +466,7 @@ A shared package is a package that your code and a library must use as one insta
 - A package in the build declares it in `peerDependencies`. The plugin reads this from the `package.json` of a package that it requests as published files.
 - `versions` has a pin for the package.
 
-The plugin does not report two versions of any other package. A dependency tree often contains two major versions of a small package, such as `ansi-styles` 4 beside 6. npm installs both in the same way, and each importer gets the version that it asked for. The report does not depend on the order of requests: if a package becomes shared after the build got two versions of it, the plugin reports it at that time.
+The plugin does not report two versions or two builds of any other package. A dependency tree often contains two major versions of a small package, such as `ansi-styles` 4 beside 6. npm installs both in the same way, and each importer gets the version that it asked for. The report does not depend on the order of requests: if a package becomes shared after the build got two versions of it, the plugin reports it at that time.
 
 This is the report of two versions:
 
@@ -620,7 +659,7 @@ Everything that is specific to one CDN lives in that CDN's folder, behind the `C
 | Folder          | Holds                                                                                                           |
 | --------------- | --------------------------------------------------------------------------------------------------------------- |
 | `src/jsdelivr/` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
-| `src/esm-sh/`   | esm.sh package URLs with their build settings, build output paths, the `?raw` mark, and failed builds           |
+| `src/esm-sh/`   | esm.sh package URLs and build file paths with their build settings, the `?raw` mark, and failed builds          |
 | `src/unpkg/`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
 
 To support another CDN, add a folder with a provider and register it in `src/cdn-provider-registry.ts`.

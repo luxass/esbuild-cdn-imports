@@ -40,71 +40,31 @@ export function readPackageManifestResponse(
 }
 
 /** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
-export interface PackageManifestStore {
-  /**
-   * Rejects when the CDN does not answer with a successful `package.json` response, with a
-   * `CdnImportsError` when the answer is not a JSON object, and with a `CdnRequestError` when
-   * the `network` or `limits` option stops the request. The answer
-   * to a tag or range is also kept under the exact version that it names, so that a later
-   * request for that version costs nothing.
-   */
-  get(packageName: string, version: string): Promise<CdnPackageManifest>;
-  /** Forgets every answer, so that a rebuild sees what a tag or range resolves to now. */
-  clear(): void;
-}
-
-/** Creates an empty `package.json` cache; concurrent imports of one package share a request. */
-export function createPackageManifestStore(
-  cdn: CdnName,
+/**
+ * Fetches and reads the `package.json` of `name@version`, where `version` is an exact version, a
+ * tag, or a range. Rejects when the CDN does not answer with a successful response, with a
+ * `CdnImportsError` when the answer is not a JSON object, and with a `CdnRequestError` when the
+ * `network` or `limits` option stops the request. The fetcher answers each URL once in a build.
+ * The answer to a tag or range is also kept as the `package.json` of the exact version that it
+ * names, so that a later request for that version costs nothing.
+ */
+export async function fetchPackageManifest(
   fetcher: CdnFetcher,
-): PackageManifestStore {
-  const manifestRequests = new Map<string, Promise<CdnPackageManifest>>();
-
-  const packageJsonUrl = (packageName: string, version: string) =>
-    buildCdnPackageUrl(cdn, `${packageName}@${version}/package.json`);
-
-  async function fetchPackageJson(packageName: string, version: string) {
-    // The body of a failed request is not read: only its status is reported.
-    const response = await fetcher.fetch(packageJsonUrl(packageName, version), {
-      errorBody: false,
-    });
-    if (!response.ok) {
-      throw new Error(
-        `Failed to fetch package.json for ${packageName}@${version}: ${response.status}`,
-      );
-    }
-    return {
-      response,
-      manifest: readPackageManifestResponse(response, `${packageName}@${version}`),
-    };
+  cdn: CdnName,
+  packageName: string,
+  version: string,
+): Promise<CdnPackageManifest> {
+  const packageJsonUrl = (exact: string) =>
+    buildCdnPackageUrl(cdn, `${packageName}@${exact}/package.json`);
+  // The body of a failed request is not read: only its status is reported.
+  const response = await fetcher.fetch(packageJsonUrl(version), { errorBody: false });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch package.json for ${packageName}@${version}: ${response.status}`,
+    );
   }
-
-  async function fetchAndKeepUnderExactVersion(packageName: string, version: string) {
-    const { response, manifest } = await fetchPackageJson(packageName, version);
-    // The manifest that answers a tag or range is the manifest of one exact version.
-    const exactVersion = readExactManifestVersion(manifest);
-    const exactKey = `${packageName}@${exactVersion}`;
-    if (exactVersion !== undefined && !manifestRequests.has(exactKey)) {
-      manifestRequests.set(exactKey, Promise.resolve(manifest));
-    }
-    // So that a later build, which a lockfile gives the exact version, needs no request for it.
-    if (exactVersion !== undefined) {
-      fetcher.keepResponseAs(packageJsonUrl(packageName, exactVersion), response);
-    }
-    return manifest;
-  }
-
-  function get(packageName: string, version: string) {
-    const cacheKey = `${packageName}@${version}`;
-    let request = manifestRequests.get(cacheKey);
-    if (!request) {
-      request = isExactNpmVersion(version)
-        ? fetchPackageJson(packageName, version).then(({ manifest }) => manifest)
-        : fetchAndKeepUnderExactVersion(packageName, version);
-      manifestRequests.set(cacheKey, request);
-    }
-    return request;
-  }
-
-  return { get, clear: () => manifestRequests.clear() };
+  const manifest = readPackageManifestResponse(response, `${packageName}@${version}`);
+  const exactVersion = isExactNpmVersion(version) ? undefined : readExactManifestVersion(manifest);
+  if (exactVersion !== undefined) fetcher.keepResponseAs(packageJsonUrl(exactVersion), response);
+  return manifest;
 }

@@ -17,8 +17,6 @@ import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
-import type { PackageManifestStore } from "./package-manifest";
-import { createPackageManifestStore } from "./package-manifest";
 import type { PackageVersionLockfile } from "./package-version-lockfile";
 import { createPackageVersionLockfile } from "./package-version-lockfile";
 import type { BuildPackageVersions } from "./package-version-resolver";
@@ -82,8 +80,6 @@ export interface CdnImportsContext {
   debugLog: (...args: any[]) => void;
   /** Makes each request of the plugin, within the `network` and `limits` options; its limits belong to one build. */
   cdnFetcher: CdnFetcher;
-  /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
-  packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
   /** The imports for which the plugin waits for an answer of esbuild's own resolver; see `findProjectFile`. */
   projectFileQuestions: ProjectFileQuestions;
@@ -98,8 +94,9 @@ export interface CdnImportsContext {
   /** Returns a warning list for a message the first time a build reports it, then nothing. */
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
   /**
-   * Starts a new build: forgets cached CDN answers, project `package.json` files, resolved
-   * versions, and the warnings and duplicates already reported, and reads the lockfile again.
+   * Starts a new build: the fetcher forgets the answers of the build before, except those that
+   * the response cache keeps. The build forgets resolved versions, project `package.json`
+   * files, and the warnings and duplicates already reported, and reads the lockfile again.
    * Gives a build error when the `packageJson` option names a file that cannot be read, and
    * when the lockfile is not valid.
    */
@@ -147,11 +144,6 @@ export function createCdnImportsContext(
     resolvedOptions.limits,
     responseCache,
   );
-  const packageManifestStores: Record<CdnName, PackageManifestStore> = {
-    esm: createPackageManifestStore("esm", cdnFetcher),
-    jsdelivr: createPackageManifestStore("jsdelivr", cdnFetcher),
-    unpkg: createPackageManifestStore("unpkg", cdnFetcher),
-  };
   // A file type the user gave a loader is a real extension, not a dotted module name.
   const publishedFileProbe = createPublishedFileProbe(
     Object.keys(build.initialOptions.loader ?? {}),
@@ -165,7 +157,6 @@ export function createCdnImportsContext(
     externals,
     debugLog,
     cdnFetcher,
-    packageManifestStores,
     publishedFileProbe,
     projectFileQuestions: new Set(),
     projectPackageJsonReader: createProjectPackageJsonReader(resolvedOptions.packageJson, debugLog),
@@ -181,11 +172,8 @@ export function createCdnImportsContext(
       // Each build has its own request limits and its own `buildTimeout` clock.
       cdnFetcher.startBuild();
       responseCache?.startBuild();
-      for (const store of Object.values(packageManifestStores)) store.clear();
-      publishedFileProbe.clear();
       reportedWarnings.clear();
-      // A rebuild resolves every tag and range again, and reports its own duplicates.
-      context.buildPackageVersions = createBuildPackageVersions();
+      // A rebuild reports its own duplicates, and resolves every tag and range again (below).
       context.duplicatePackageReports = createDuplicatePackageReports();
       // A rebuild reads the project's `package.json` and the lockfile again: the user, or
       // another build, may have changed them.

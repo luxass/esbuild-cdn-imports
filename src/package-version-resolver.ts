@@ -12,6 +12,7 @@ import { reportTwoVersionsOfSharedPackage } from "./duplicate-package-report";
 import type { CdnPackageManifest } from "./package-entries";
 import { getDeclaredDependency, readExactManifestVersion } from "./package-entries";
 import type { PackageImporter, PackageRequestOrigin } from "./package-importer";
+import { fetchPackageManifest } from "./package-manifest";
 import type { PackageVersionLock } from "./package-version-lockfile";
 import {
   createPackageVersionLock,
@@ -120,7 +121,12 @@ async function askCdnForPackageVersion(
   let manifest: CdnPackageManifest;
   try {
     // jsDelivr answers a tag or range with the manifest; esm.sh and unpkg.com redirect to it.
-    manifest = await context.packageManifestStores[provider.name].get(packageName, requested);
+    manifest = await fetchPackageManifest(
+      context.cdnFetcher,
+      provider.name,
+      packageName,
+      requested,
+    );
   } catch (error) {
     // A `package.json` that is not a JSON object, and a request that the `network` or `limits`
     // option stopped, fail the import. A request that got no file keeps the tag or range.
@@ -157,7 +163,9 @@ export async function findVersionInImporterDeclaredRange(
   if (!importing) return undefined;
   let manifest: CdnPackageManifest;
   try {
-    manifest = await context.packageManifestStores[importing.cdn].get(
+    manifest = await fetchPackageManifest(
+      context.cdnFetcher,
+      importing.cdn,
       importing.name,
       importing.version,
     );

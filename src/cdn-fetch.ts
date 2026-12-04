@@ -63,8 +63,8 @@ export interface CdnFetcher {
   fetch(url: URL | string, options?: CdnFetchOptions): Promise<CdnResponse>;
   /**
    * Keeps an answer under another URL that names the same file of an exact version, as the
-   * `package.json` that answers a tag is the `package.json` of the version that it names. Does
-   * nothing when the cache is off, or when the rules of the cache do not allow the URL.
+   * `package.json` that answers a tag is the `package.json` of the version that it names: for
+   * the rest of the build, and in the response cache where its rules allow the URL.
    */
   keepResponseAs(url: URL | string, response: CdnResponse): void;
 }
@@ -357,7 +357,11 @@ export function createCdnFetcher(
     },
 
     keepResponseAs(url, response) {
-      responseCache?.keep(new URL(url), { ...response, url: new URL(url).href });
+      const href = new URL(url).href;
+      if (!currentBuild.answers.has(href)) {
+        currentBuild.answers.set(href, { response: Promise.resolve(response), bodyRead: true });
+      }
+      responseCache?.keep(new URL(href), { ...response, url: href });
     },
 
     fetch(url, { errorBody = true } = {}) {

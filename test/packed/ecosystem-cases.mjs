@@ -778,7 +778,10 @@ const ecosystems = {
         return createElement(motion.div, { initial: { opacity: 0, x: 10 }, animate: { opacity: 1 } }, doubled.get());
       }
       const tree = createElement(MotionConfig, { reducedMotion: "never" }, createElement(Probe));
-      globalThis.smokeResult = { html: renderToString(tree), ownMotionValue };
+      // framer-motion 15 renders a hidden initial opacity as 0.001, and 14 as 0. The case
+      // floats with latest, so both count as the initial style.
+      const html = renderToString(tree).replace("opacity:0.001;", "opacity:0;");
+      globalThis.smokeResult = { html, ownMotionValue };
     `,
     expected: {
       html: '<div style="opacity:0;transform:translateX(10px)">10</div>',

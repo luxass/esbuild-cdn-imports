@@ -6,6 +6,7 @@ import { readJsdelivrBuildFailure } from "./jsdelivr-build-failure";
 import {
   buildJsdelivrEsmPackageUrl,
   readJsdelivrBuiltPackageUrl,
+  readJsdelivrModulePackage,
   readJsdelivrRelativeImportBase,
   stripJsdelivrNpmPrefix,
 } from "./jsdelivr-package-url";
@@ -22,8 +23,6 @@ export const jsdelivrProvider: CdnProvider = {
   name: "jsdelivr",
   label: "jsDelivr",
   hosts: ["cdn.jsdelivr.net"],
-  // A build imports /npm/preact@10.26.9/+esm, never a tag or range.
-  buildsNameExactVersions: true,
 
   selectAutoMode(_request, esbuildOptions) {
     // "/+esm" is a browser build and accepts no settings, so it cannot match a Node build or
@@ -37,6 +36,7 @@ export const jsdelivrProvider: CdnProvider = {
 
   isBuiltModuleUrl: (url) => url.pathname.endsWith("/+esm"),
   readBuiltPackageUrl: readJsdelivrBuiltPackageUrl,
+  readModulePackage: readJsdelivrModulePackage,
 
   readBuildFailureWarning(responseUrl, contents) {
     const reason = readJsdelivrBuildFailure(responseUrl, contents);

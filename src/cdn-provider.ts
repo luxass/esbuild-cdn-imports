@@ -22,6 +22,13 @@ export interface BuiltPackageUrl {
   subpath: string;
 }
 
+/** The package and version in the path of a module URL, such as `zustand@5.1.0` in `/zustand@5.1.0/es2022/zustand.mjs`. */
+export interface ModuleUrlPackage {
+  name: string;
+  /** The version, tag, or range in the URL, decoded. */
+  version: string;
+}
+
 /** What the plugin must know about one CDN: when it builds a package, and how to write and read its URLs. */
 export interface CdnProvider {
   /** The `cdn` option value that selects this provider. */
@@ -30,8 +37,6 @@ export interface CdnProvider {
   readonly label: string;
   /** Host names whose URLs this provider serves. */
   readonly hosts: readonly string[];
-  /** Whether its builds name dependencies by exact version, so that a tag or range is resolved before a build is requested. */
-  readonly buildsNameExactVersions: boolean;
   /** The `build.target` values that the CDN accepts, in lower case; absent when its builds take no target. */
   readonly buildTargets?: readonly string[];
   /** Chooses the mode for `mode: "auto"` and an import that the CDN can build: a build only where it matches the esbuild build, so never for a Node build. */
@@ -53,6 +58,8 @@ export interface CdnProvider {
    * published file, and a runtime substitute for a Node builtin name none and are used as written.
    */
   readBuiltPackageUrl: (url: URL, specifier: string) => BuiltPackageUrl | undefined;
+  /** Reads the package that any module URL of this CDN belongs to, a build or a published file, so that a report can name the importing package. */
+  readModulePackage: (url: URL) => ModuleUrlPackage | undefined;
   /** Returns a build warning when the response is a stub that the provider served, with HTTP 200, for a build it could not make. */
   readBuildFailureWarning?: (responseUrl: URL, contents: Uint8Array) => string | undefined;
   /** Returns the URL that relative imports of a response resolve against, when it is not the response URL. */

@@ -59,6 +59,13 @@ export interface CdnBuildOptions {
   bundle?: "bundle" | "no-bundle";
 }
 
+/**
+ * What the plugin does when a build contains a package twice: as two versions of a package that
+ * the app and a library must share, or as a CDN build and as published files. `warn` adds a
+ * build warning, `error` fails the build, `ignore` is silent.
+ */
+export type DuplicatesReport = "warn" | "error" | "ignore";
+
 /** How one package is requested; each field overrides the global option of the same name. */
 export interface PackageSettings {
   /**
@@ -114,6 +121,16 @@ export interface Options {
   packages?: Record<string, PackageSettings>;
 
   /**
+   * What to do when the bundle contains a package twice: as two versions, or as a CDN build and
+   * as published files. Two versions are reported for a shared package only: one that your own
+   * files import, that a package declares as a peer dependency, or that `versions` pins. Each
+   * report names the package, who imports each copy, and the option that gives one copy.
+   * Example: `duplicates: "error"` fails the build.
+   * @default "warn"
+   */
+  duplicates?: DuplicatesReport;
+
+  /**
    * Exclude certain packages from being resolved by the CDN.
    * esbuild resolves them, for example from the local `node_modules`.
    * @default []
@@ -154,6 +171,7 @@ export function resolveCdnImportsOptions(options?: Options) {
   const cdn: CdnName = options?.cdn ?? "esm";
   const mode: PackageMode = options?.mode ?? "auto";
   const build: CdnBuildOptions = options?.build ?? {};
+  const duplicates: DuplicatesReport = options?.duplicates ?? "warn";
   return {
     cdn,
     mode,
@@ -164,6 +182,7 @@ export function resolveCdnImportsOptions(options?: Options) {
       Object.create(null) as Record<string, PackageSettings>,
       options?.packages,
     ),
+    duplicates,
     exclude: options?.exclude || [],
     // Left unset unless the user chose one, so that the content type can decide instead.
     defaultLoader: options?.defaultLoader,

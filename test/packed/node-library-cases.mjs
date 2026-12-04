@@ -1230,6 +1230,8 @@ import wrapAnsi from "wrap-ansi";`,
       fileOfAnyVersion("color-convert", "index.js"),
       fileOfAnyVersion("strip-ansi", "index.js"),
     ],
+    // The second range shares the version that the first one got, so nothing is in twice.
+    forbiddenWarnings: [/^Two versions of one package are in the bundle/u],
   },
   {
     // Two majors side by side: slice-ansi declares ansi-styles "^3.2.0" and wrap-ansi "^4.0.0".
@@ -1260,6 +1262,10 @@ import wrapAnsi from "wrap-ansi";`,
       publishedFile("color-name@1.1.4/index.js"),
       publishedFile("is-fullwidth-code-point@3.0.0/index.js"),
     ],
+    // The bundle has four packages in two versions. The app imports none of them, no package
+    // declares one as a peer dependency, and none has a pin, so the build reports none: two
+    // majors of a regular dependency are what npm installs too.
+    forbiddenWarnings: [/^Two versions of one package are in the bundle/u],
   },
   {
     // The app uses ansi-styles 6 itself, so it pins that version. wrap-ansi 7 declares "^4.0.0"

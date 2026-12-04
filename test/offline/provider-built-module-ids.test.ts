@@ -322,11 +322,8 @@ describe("esm.sh provider-built imports", () => {
 
   it.each([
     // Empty options select esm.sh, the default provider.
-    { specifier: "pkg", options: {}, path: "pkg@latest" },
-    { specifier: "pkg/hooks", options: { cdn: "esm" }, path: "pkg@latest/hooks" },
-    { specifier: "pkg@1.2.3", options: { cdn: "esm" }, path: "pkg@1.2.3" },
-    { specifier: "pkg@next", options: {}, path: "pkg@next" },
-    { specifier: "pkg@10/dist/file.js", options: { cdn: "esm" }, path: "pkg@10/dist/file.js" },
+    { specifier: "pkg@1.2.3", options: {}, path: "pkg@1.2.3" },
+    { specifier: "pkg@1.2.3/hooks", options: { cdn: "esm" }, path: "pkg@1.2.3/hooks" },
     {
       specifier: "@fixture/pkg/hooks",
       options: { cdn: "esm", versions: { "@fixture/pkg": "1.2.3" } },
@@ -338,6 +335,43 @@ describe("esm.sh provider-built imports", () => {
       // Without a target esm.sh selects the build from the User-Agent header, so the plugin
       // always names one: es2022 for a browser build.
       serve([cdnBody(`${esm}/${path}${es2022}`, answer)]);
+      const result = await buildCdnCase(`export { actual } from "${specifier}";`, options);
+      expect(readBundleValue(result)).toBe(42);
+      expectCdnInputs(result, [`${esm}/${path}${es2022}`]);
+    },
+  );
+
+  it.each([
+    { specifier: "pkg", options: {}, requested: "latest", path: "pkg@1.2.3" },
+    {
+      specifier: "pkg/hooks",
+      options: { cdn: "esm" },
+      requested: "latest",
+      path: "pkg@1.2.3/hooks",
+    },
+    { specifier: "pkg@next", options: {}, requested: "next", path: "pkg@2.0.0-beta.3" },
+    {
+      specifier: "pkg@10/dist/file.js",
+      options: { cdn: "esm" },
+      requested: "10",
+      path: "pkg@10.26.9/dist/file.js",
+    },
+  ] satisfies { specifier: string; options: Options; requested: string; path: string }[])(
+    "reads the manifest of pkg@$requested and requests only $path for $specifier",
+    async ({ specifier, options, requested, path }) => {
+      // An esm.sh package URL may name a tag or range, but a library's build can name the same
+      // package by exact version. The exact version in every module ID keeps them one module.
+      const exact = /^pkg@([^/]+)/u.exec(path)?.[1];
+      serve([
+        // The entry fields must not change the request: esm.sh chooses the entry.
+        cdnManifest(`${esm}/pkg@${requested}/package.json`, {
+          name: "pkg",
+          version: exact,
+          module: "./dist/module.js",
+          exports: { ".": "./dist/exports.js" },
+        }),
+        cdnBody(`${esm}/${path}${es2022}`, answer),
+      ]);
       const result = await buildCdnCase(`export { actual } from "${specifier}";`, options);
       expect(readBundleValue(result)).toBe(42);
       expectCdnInputs(result, [`${esm}/${path}${es2022}`]);
@@ -404,11 +438,12 @@ describe("esm.sh provider-built imports", () => {
       cdnBody(built, "export const state = { count: 0 };"),
       ...publishedPkg("exports.state = { count: 0 };"),
     ]);
+    // The plugin reports the two modes; test/offline/duplicate-package-report.test.ts has the text.
     const result = await buildCdnCase(
       `import { state } from "pkg";
        require("pkg").state.count += 42;
        export const actual = state.count;`,
-      { versions: { pkg: "1.2.3" } },
+      { versions: { pkg: "1.2.3" }, duplicates: "ignore" },
     );
     expect(readBundleValue(result)).toBe(0);
     expectCdnInputs(result, [built, `${esm}/pkg@1.2.3/index.js?raw=true`]);

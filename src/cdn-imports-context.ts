@@ -2,10 +2,14 @@ import { builtinModules } from "node:module";
 
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
+import type { DuplicatePackageReports } from "./duplicate-package-report";
+import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageManifestStore } from "./package-manifest-store";
 import { createPackageManifestStore } from "./package-manifest-store";
+import type { BuildPackageVersions } from "./package-version-resolver";
+import { createBuildPackageVersions } from "./package-version-resolver";
 import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
 import type { PublishedFileProbe } from "./published-file-probe";
 import { createPublishedFileProbe } from "./published-file-probe";
@@ -31,9 +35,13 @@ export interface CdnImportsContext {
   /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
   packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
+  /** The exact version that this build resolved for each package request, and who asked first. */
+  buildPackageVersions: BuildPackageVersions;
+  /** The duplicate packages that this build has reported, so that each package is reported once. */
+  duplicatePackageReports: DuplicatePackageReports;
   /** Returns a warning list for a message the first time a build reports it, then nothing. */
   warnOnce: (text: string) => Array<{ text: string }> | undefined;
-  /** Starts a new build: forgets cached CDN answers and the warnings already reported. */
+  /** Starts a new build: forgets cached CDN answers, resolved versions, and the warnings and duplicates already reported. */
   startBuild: () => void;
   /** Resolves a bare specifier that a CDN module imports; `parent` supplies its declared ranges. */
   resolveBareImport: (
@@ -79,6 +87,8 @@ export function createCdnImportsContext(
     debugLog,
     packageManifestStores,
     publishedFileProbe,
+    buildPackageVersions: createBuildPackageVersions(),
+    duplicatePackageReports: createDuplicatePackageReports(),
     warnOnce(text) {
       if (reportedWarnings.has(text)) return undefined;
       reportedWarnings.add(text);
@@ -88,6 +98,9 @@ export function createCdnImportsContext(
       for (const store of Object.values(packageManifestStores)) store.clear();
       publishedFileProbe.clear();
       reportedWarnings.clear();
+      // A rebuild resolves every tag and range again, and reports its own duplicates.
+      context.buildPackageVersions = createBuildPackageVersions();
+      context.duplicatePackageReports = createDuplicatePackageReports();
     },
     resolveBareImport: (specifier, kind, parent) =>
       resolveBareCdnImport(context, specifier, kind, parent),

@@ -11,7 +11,7 @@ describePackageExports(
   {
     base: "https://cdn.jsdelivr.net/npm",
     options: { cdn: "jsdelivr" },
-    providerBuilds: { suffix: "/+esm", pinsExactVersion: true },
+    providerBuilds: { suffix: "/+esm" },
   },
   serve,
 );
@@ -23,7 +23,7 @@ describePackageExports(
   {
     base: "https://cdn.jsdelivr.net/npm",
     options: { cdn: "jsdelivr", mode: "cdn-build" },
-    providerBuilds: { suffix: "/+esm", pinsExactVersion: true },
+    providerBuilds: { suffix: "/+esm" },
   },
   serve,
 );
@@ -38,17 +38,22 @@ describePackageExports(
 );
 
 it("keeps nested CommonJS raw when jsDelivr transformation is enabled", async () => {
-  const parent = "https://cdn.jsdelivr.net/npm/parent@1";
-  const dep = "https://cdn.jsdelivr.net/npm/dep@2";
+  const npm = "https://cdn.jsdelivr.net/npm";
   serve([
-    cdnManifest(`${parent}/package.json`, {
+    // The ranges "1" and "2" are read from the manifests, and the files have exact versions.
+    cdnManifest(`${npm}/parent@1/package.json`, {
       name: "parent",
+      version: "1.0.0",
       main: "./index.cjs",
       dependencies: { dep: "2" },
     }),
-    cdnBody(`${parent}/index.cjs`, 'module.exports = require("dep");'),
-    cdnManifest(`${dep}/package.json`, { name: "dep", main: "./index.cjs" }),
-    cdnBody(`${dep}/index.cjs`, "module.exports = { actual: 42 };"),
+    cdnBody(`${npm}/parent@1.0.0/index.cjs`, 'module.exports = require("dep");'),
+    cdnManifest(`${npm}/dep@2/package.json`, {
+      name: "dep",
+      version: "2.0.0",
+      main: "./index.cjs",
+    }),
+    cdnBody(`${npm}/dep@2.0.0/index.cjs`, "module.exports = { actual: 42 };"),
   ]);
   const result = await buildCdnCase(
     'export const actual = require("parent@1").actual;',

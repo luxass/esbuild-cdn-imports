@@ -5,6 +5,7 @@ import type { CdnImportsContext } from "./cdn-imports-context";
 import { cdnProviders } from "./cdn-provider-registry";
 import { isExternalImport, isRuntimeSchemeImport } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
+import { describeUserFileImporter } from "./package-importer";
 import { isBrowserBuild } from "./published-package-resolver";
 
 /** Resolves an import written in the user's own files; `null` leaves the import to esbuild. */
@@ -62,7 +63,7 @@ export async function resolveSourceImport(
       parsed.version = resolvedOptions.versions[parsed.name]!;
     }
 
-    return resolveNpmPackage(context, parsed, args.kind);
+    return resolveNpmPackage(context, parsed, args.kind, describeUserFileImporter(build, args));
   } catch (e) {
     debugLog("Error parsing package:", e);
     return null;

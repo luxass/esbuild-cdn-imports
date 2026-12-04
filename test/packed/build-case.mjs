@@ -148,6 +148,12 @@ async function runCase() {
       graphErrors.push(`Missing build warning: ${pattern}`);
     }
   }
+  for (const pattern of fixture.forbiddenWarnings ?? []) {
+    const unexpectedWarning = bundle.warnings.find(({ text }) => pattern.test(text));
+    if (unexpectedWarning) {
+      graphErrors.push(`Unexpected build warning matching ${pattern}: ${unexpectedWarning.text}`);
+    }
+  }
   for (const pattern of fixture.forbiddenRequests ?? []) {
     if (requests.some(({ url }) => pattern.test(url)))
       graphErrors.push(`Unexpected CDN request: ${pattern}`);

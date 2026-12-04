@@ -338,8 +338,8 @@ describe('UNPKG with mode: "published"', () => {
     const dep = `${unpkgBase}/dep@1.4.0/index.js`;
     const importer = `${unpkgBase}/a@1.0.0/index.js`;
     serve([
+      // The range allows the version that dep@latest gave the build, so it costs no request.
       latestDep(),
-      movingManifest(unpkgBase, "dep", "^1.0.0", "1.4.0"),
       cdnBody(dep, "export const token = {};"),
       cdnManifest(`${unpkgBase}/a@1.0.0/package.json`, {
         name: "a",
@@ -378,15 +378,18 @@ describe('UNPKG with mode: "published"', () => {
     expectCdnInputs(result, [`${dep}/index.js`, `${dep}/src/impl.js`]);
   });
 
-  it("keeps the requested version in the URL when the manifest reports no version", async () => {
+  it("keeps the requested version in the URL and warns when the manifest reports no version", async () => {
     const moving = `${unpkgBase}/dep@latest`;
     serve([
       cdnManifest(`${moving}/package.json`, { name: "dep", main: "./index.js" }),
       cdnBody(`${moving}/index.js`, leaf("import", 42)),
     ]);
-    const result = await buildCdnCase(entrySource("import", "dep"), published);
+    const result = await buildCdnCaseWithWarnings(entrySource("import", "dep"), published);
     expect(valueOf(result)).toBe(42);
     expectCdnInputs(result, [`${moving}/index.js`]);
+    expect(result.warnings.map(({ text }) => text)).toEqual([
+      expect.stringContaining("Could not read the exact version of dep@latest from UNPKG"),
+    ]);
   });
 });
 
@@ -490,11 +493,12 @@ describe("a relative import that leaves the package root", () => {
 
 describe("module IDs are normalised URLs", () => {
   it("shares one esm.sh module between an app import of dep@^1 and a provider import of /dep@^1", async () => {
-    // `new URL` encodes "^" the way the response URL of the request does.
     // Every esm.sh build URL names a target; es2022 is the default for a browser build.
-    const dep = new URL(`${esmBase}/dep@^1?target=es2022`).href;
+    const dep = `${esmBase}/dep@1.4.0?target=es2022`;
     const library = `${esmBase}/library@1.0.0?target=es2022`;
     serve([
+      // The range is read once. `new URL` encodes "^" the way the plugin's request does.
+      movingManifest(esmBase, "dep", "^1", "1.4.0"),
       cdnBody(dep, "export const token = {};"),
       cdnBody(library, 'export { token } from "/dep@^1";'),
     ]);
@@ -656,8 +660,8 @@ describe("packages named like Object.prototype members", () => {
     {
       provider: "esm.sh",
       options: { cdn: "esm" },
-      routes: [],
-      file: `${esmBase}/constructor@latest?target=es2022`,
+      routes: [movingManifest(esmBase, "constructor", "latest", "1.0.0")],
+      file: `${esmBase}/constructor@1.0.0?target=es2022`,
     },
   ] satisfies { provider: string; options: Options; routes: Route[]; file: string }[])(
     "resolves an import of constructor as a package at latest on $provider",

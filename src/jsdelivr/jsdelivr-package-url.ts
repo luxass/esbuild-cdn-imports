@@ -1,9 +1,10 @@
 import { buildJSDelivrUrl } from "cdn-resolve";
 
-import type { BuiltPackageUrl } from "../cdn-provider";
+import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 
 const JSDELIVR_NPM_PREFIX = /^\/npm\//u;
 const JSDELIVR_PACKAGE_BUILD = /^\/npm\/((?:@[^/@]+\/)?[^/@]+)@([^/]+)((?:\/.*)?)\/\+esm$/u;
+const JSDELIVR_PACKAGE_FILE = /^\/npm\/((?:@[^/@]+\/)?[^/@]+)@([^/]+)(?:\/|$)/u;
 const JSDELIVR_PACKAGE_ROOT = /^\/npm\/(?:@[^/]+\/)?[^/]+$/u;
 
 /** Removes the leading `/npm/` of a jsDelivr path, which leaves a package specifier path. */
@@ -23,6 +24,12 @@ export function readJsdelivrBuiltPackageUrl(url: URL): BuiltPackageUrl | undefin
   const [, name, version, subpath = ""] = JSDELIVR_PACKAGE_BUILD.exec(url.pathname) ?? [];
   if (!name || !version) return undefined;
   return { name, requested: decodeURIComponent(version), subpath };
+}
+
+/** Reads the package of any jsDelivr npm URL: a `+esm` build or a published file. */
+export function readJsdelivrModulePackage(url: URL): ModuleUrlPackage | undefined {
+  const [, name, version] = JSDELIVR_PACKAGE_FILE.exec(url.pathname) ?? [];
+  return name && version ? { name, version: decodeURIComponent(version) } : undefined;
 }
 
 /** Returns the base for relative imports of a package root URL, which jsDelivr answers with the entry file and no redirect. */

@@ -131,12 +131,23 @@ Read this list even if you pass no removed option.
 - **esm.unpkg.com, target.** With `mode: "cdn-build"`, a build with `platform: "node"` now requests `target=node`.
 - **Retries.** The plugin now also tries a request again when the answer is status 500.
 - **URLs in a CDN build.** A CDN build names other packages by URL. The plugin now requests such a package like a bare import of it, with the package's own `cdn`, `mode`, and `build`. Version 2 used the URL as written and only replaced a pinned version. On esm.sh the query of such a URL now comes from your options, not from the URL. On jsDelivr the plugin replaces a tag or range in such a URL with the exact version.
-- **Option errors.** `CDNImports()` throws an error for an unknown `cdn`, `mode`, or `build.target`, and for `build` on jsDelivr.
+- **Option errors.** `CDNImports()` throws an error for an unknown `cdn`, `mode`, `duplicates`, or `build.target`, and for `build` on jsDelivr.
+
+### Versions
+
+An exact version is one published version, such as `19.3.1`. A tag such as `latest` and a range such as `^19.0.0` are not exact. The [README](./README.md#versions-1) describes the rule in full.
+
+- **Exact versions in every URL.** The plugin now gives each package an exact version before it requests the package, on every CDN. A module ID is the URL by which esbuild knows a module, for example in the metafile and in error messages. A module ID no longer names a tag or a range. With no pin, version 2 requested `https://esm.sh/react@latest`. Version 3 requests `https://esm.sh/react@19.3.1?target=es2022`.
+- **One more request on esm.sh.** To get the exact version, the plugin requests `package.json` for each tag or range, for example `https://esm.sh/react@latest/package.json`. Version 2 did this on jsDelivr and for published files. Version 3 also does it for CDN builds on esm.sh. This is one more request for each package that has no exact version in your options or in the import. An exact pin in `versions` needs no such request.
+- **One version of a package.** A range, or an exact version that a CDN wrote into a build, now uses the version of that package that the build already has, if the major version is the same. An app that imports `react` and `zustand` gets one React with no pin. Version 2 gave such an app two copies of React on jsDelivr, unless you pinned React to the version that jsDelivr's build of zustand names.
+- **A report of duplicates.** The build now reports a warning when the bundle contains two versions of a shared package, or contains one package as a CDN build and as published files. A shared package is one that your code imports, that a package declares as a peer dependency, or that `versions` pins. Two versions of any other package are normal in a dependency tree, and the plugin does not report them. The warning names the package, who imports each copy, and the option to add. Set `duplicates: "error"` to make it a build error, or `duplicates: "ignore"` to get no report.
+- **The warning for a version that the CDN does not give.** If the plugin cannot read the exact version of a tag or range, it keeps the tag or range in the URL and reports a warning. Version 2 did this on jsDelivr only. Version 3 does it on every CDN.
 
 ## New in version 3
 
 - `mode`: one option for all CDNs. Published files now work on esm.sh too.
 - `packages`: `cdn`, `mode`, and `build` for single packages, by name or by a pattern such as `@scope/*`.
+- `duplicates`: `"warn"` (the default), `"error"`, or `"ignore"` for a package that the bundle contains twice.
 
 ```js
 CDNImports({

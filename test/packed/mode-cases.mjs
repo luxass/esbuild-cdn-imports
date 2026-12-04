@@ -372,6 +372,9 @@ const unpkgEsmTargetCases = [
   },
 ];
 
+// The plugin's report of one package that is in the bundle as a CDN build and as published files.
+const twoModesReport = /^Two modes of one package are in the bundle/u;
+
 const packageOverrideCases = [
   // One package gets its own mode. jsDelivr's build of the renderer names React by URL
   // (/npm/react@19.1.0/+esm). The plugin must request that URL by React's own plan, so the
@@ -386,10 +389,12 @@ const packageOverrideCases = [
     inputs: [/\/react-dom@19\.1\.0\/server\/\+esm$/u],
     uniqueInputs: [/\/react@19\.1\.0\/index\.js$/u, reactEntry],
     forbiddenRequests: [/\/react@[^/]+\/\+esm$/u],
+    forbiddenWarnings: [twoModesReport],
   },
   // The override the other way round gives two copies of React. The renderer's published files
   // are CommonJS and call require("react"). jsDelivr builds no module for require(), so that
-  // call loads React's published files, while the app's `import` loads jsDelivr's build.
+  // call loads React's published files, while the app's `import` loads jsDelivr's build. The
+  // plugin reports the two modes, and names the setting that the next case uses for React.
   {
     id: "jsdelivr-auto-override-react-dom-published",
     provider: "jsdelivr-auto",
@@ -399,6 +404,9 @@ const packageOverrideCases = [
     expected: reactHooksResult,
     inputs: [/\/react-dom@19\.1\.0\/server\.browser\.js$/u],
     excludedInputs: [/\/react-dom@[^/]+\/(?:.*\/)?\+esm$/u],
+    requiredWarnings: [
+      /^Two modes of one package are in the bundle: react@19\.1\.0 as a CDN build, which fixture\.js imports, and as published files, which react-dom@19\.1\.0 requires\..* add packages: \{ "react": \{ mode: "published" \} \} to the plugin options\.$/u,
+    ],
     pluginLimitation: /Cannot read properties of null \(reading 'useState'\)/u,
   },
   // With the same mode for both packages the bundle has one React again.
@@ -412,6 +420,7 @@ const packageOverrideCases = [
     inputs: [/\/react-dom@19\.1\.0\/server\.browser\.js$/u],
     uniqueInputs: [/\/react@19\.1\.0\/index\.js$/u, reactEntry],
     forbiddenRequests: [jsdelivrBuildRequest],
+    forbiddenWarnings: [twoModesReport],
   },
 ];
 

@@ -6,10 +6,16 @@ import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnProvider } from "./cdn-provider";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
+import { markPeerDependenciesShared } from "./duplicate-package-report";
 import { findBrowserFileReplacement } from "./package-browser-map";
 import type { CdnPackageManifest } from "./package-entries";
-import { isCommonJsImport, PackageExportError, selectPackageEntry } from "./package-entries";
-import { isExactNpmVersion } from "./package-versions";
+import {
+  isCommonJsImport,
+  PackageExportError,
+  readExactManifestVersion,
+  selectPackageEntry,
+} from "./package-entries";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
 export const DISABLED_MODULE_NAMESPACE = "cdn-imports-disabled";
@@ -49,14 +55,14 @@ async function readDirectoryPackageEntry(
   return entry ? toPublishedFileUrl(new URL(entry.slice(1), directory)) : undefined;
 }
 
-/** Resolves a bare import to a published file on the provider's CDN: exact version, entry, `browser` map, then a file probe. */
+/** Resolves a bare import to a published file on the provider's CDN: entry, `browser` map, then a file probe. The caller has resolved `parsed.version` to an exact version where the CDN gave one. */
 export async function resolvePublishedPackage(
   context: CdnImportsContext,
   provider: CdnProvider,
   parsed: Pick<ReturnType<typeof parsePackage>, "name" | "version" | "path">,
   kind: OnResolveArgs["kind"],
 ): Promise<OnResolveResult> {
-  const { build, debugLog, publishedFileProbe } = context;
+  const { debugLog } = context;
   const cdn = provider.name;
   const packageManifestStore = context.packageManifestStores[cdn];
   // "pkg/" names the package itself, not a subpath.
@@ -79,11 +85,29 @@ export async function resolvePublishedPackage(
     };
   }
 
+  // A peer dependency must be the app's own copy, so two versions of it are reported.
+  const peerMessages = markPeerDependenciesShared(context, manifest);
+  // With duplicates: "error" that report fails the build, so no file is requested.
+  if (hasPackageResolveErrors(...peerMessages))
+    return addPackageResolveMessages({}, ...peerMessages);
+  const result = await resolvePublishedPackageFile(context, provider, parsed, kind, manifest);
+  return addPackageResolveMessages(result, ...peerMessages);
+}
+
+/** Selects the file of a published package whose manifest was read: entry, `browser` map, then a file probe. */
+async function resolvePublishedPackageFile(
+  context: CdnImportsContext,
+  provider: CdnProvider,
+  parsed: Pick<ReturnType<typeof parsePackage>, "name" | "version" | "path">,
+  kind: OnResolveArgs["kind"],
+  manifest: CdnPackageManifest,
+): Promise<OnResolveResult> {
+  const { build, publishedFileProbe } = context;
+  const cdn = provider.name;
+  const subpath = parsed.path === "/" ? undefined : parsed.path;
+
   // Every file URL uses the exact version, so two ranges that resolve to it share one module.
-  const exactVersion =
-    typeof manifest.version === "string" && isExactNpmVersion(manifest.version)
-      ? manifest.version
-      : undefined;
+  const exactVersion = readExactManifestVersion(manifest);
   const version = exactVersion ?? parsed.version;
   const packageRootUrl = `${buildCdnPackageUrl(cdn, `${parsed.name}@${version}`)}/`;
   // Without an exact version a CDN may redirect out of this root, so files cannot be matched to it.

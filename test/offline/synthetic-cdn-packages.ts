@@ -1,0 +1,131 @@
+import type { BuildResult } from "esbuild";
+
+import type { Options } from "../../src/index";
+import { cdnBody, cdnManifest } from "./cdn-http";
+
+type Route = ReturnType<typeof cdnBody>;
+
+/** The two ways to request a package; a browser build with this `mode` option gets it on every CDN. */
+export type SyntheticPackageMode = "cdn-build" | "published";
+
+/** How one CDN writes the URLs of a synthetic package, where `id` is `name@version` plus an optional subpath. */
+export interface SyntheticCdn {
+  /** The CDN's name as the plugin's warnings write it. */
+  label: "esm.sh" | "jsDelivr" | "UNPKG";
+  options: Options;
+  /** The host that serves `package.json` and published files. */
+  base: string;
+  /** The module ID of the CDN's build of `id` in a browser build. */
+  buildUrl: (id: string) => string;
+  /** The specifier by which a build of this CDN imports the package `id`. */
+  buildImport: (id: string) => string;
+  /** The module ID of the published file at `path`, such as `dep@1.4.0/index.js`. */
+  fileUrl: (path: string) => string;
+}
+
+/** The three CDNs, with the URL shapes that their real builds use. */
+export const syntheticCdns: SyntheticCdn[] = [
+  {
+    label: "esm.sh",
+    options: { cdn: "esm" },
+    base: "https://esm.sh",
+    buildUrl: (id) => new URL(`https://esm.sh/${id}?target=es2022`).href,
+    buildImport: (id) => `/${id}?target=es2022`,
+    fileUrl: (path) => `https://esm.sh/${path}?raw=true`,
+  },
+  {
+    label: "jsDelivr",
+    options: { cdn: "jsdelivr" },
+    base: "https://cdn.jsdelivr.net/npm",
+    buildUrl: (id) => new URL(`https://cdn.jsdelivr.net/npm/${id}/+esm`).href,
+    buildImport: (id) => `/npm/${id}/+esm`,
+    fileUrl: (path) => `https://cdn.jsdelivr.net/npm/${path}`,
+  },
+  {
+    label: "UNPKG",
+    options: { cdn: "unpkg" },
+    base: "https://unpkg.com",
+    buildUrl: (id) => new URL(`https://esm.unpkg.com/${id}`).href,
+    buildImport: (id) => `https://esm.unpkg.com/${id}`,
+    fileUrl: (path) => `https://unpkg.com/${path}`,
+  },
+];
+
+/** Each CDN in each mode: the matrix that the version rule must hold on. */
+export const syntheticCdnModes = syntheticCdns.flatMap((cdn) =>
+  (["cdn-build", "published"] as const).map((mode) => ({ cdn, mode, name: cdn.label })),
+);
+
+function splitPackageId(id: string): { name: string; version: string } {
+  const versionStart = id.lastIndexOf("@");
+  return { name: id.slice(0, versionStart), version: id.slice(versionStart + 1) };
+}
+
+/** The manifest route for `name@requested`, which reports `version`. `new URL` encodes a range as the plugin's request does. */
+export function syntheticManifest(
+  cdn: SyntheticCdn,
+  name: string,
+  requested: string,
+  version: string | undefined,
+  fields: Record<string, unknown> = {},
+): Route {
+  return cdnManifest(new URL(`${cdn.base}/${name}@${requested}/package.json`).href, {
+    name,
+    ...(version === undefined ? {} : { version }),
+    main: "./index.js",
+    ...fields,
+  });
+}
+
+/** The module ID of the entry of `name@version` in a mode: the build URL, or the published `index.js`. */
+export function syntheticModuleId(cdn: SyntheticCdn, mode: SyntheticPackageMode, id: string) {
+  return mode === "cdn-build" ? cdn.buildUrl(id) : cdn.fileUrl(`${id}/index.js`);
+}
+
+/**
+ * The routes of the entry of `name@version` in a mode. A build is one module. Published files
+ * are `index.js` and the manifest of the exact version; pass `manifest: false` when the answer
+ * to a tag or range has already given the plugin that manifest.
+ */
+export function syntheticPackage(
+  cdn: SyntheticCdn,
+  mode: SyntheticPackageMode,
+  id: string,
+  body: string,
+  { manifest = true, fields = {} }: { manifest?: boolean; fields?: Record<string, unknown> } = {},
+): Route[] {
+  const module = cdnBody(syntheticModuleId(cdn, mode, id), body);
+  if (mode === "cdn-build" || !manifest) return [module];
+  const { name, version } = splitPackageId(id);
+  return [syntheticManifest(cdn, name, version, version, fields), module];
+}
+
+/**
+ * The routes of a library that imports one dependency as `requested`. A build names the
+ * dependency by URL. A published file imports it by name, and its manifest declares `requested`;
+ * `declared: false` leaves it out, so that the import means `latest`.
+ */
+export function syntheticLibrary(
+  cdn: SyntheticCdn,
+  mode: SyntheticPackageMode,
+  id: string,
+  dependency: { name: string; requested: string; declared?: boolean; peer?: boolean },
+  body: (dependencySpecifier: string) => string,
+): Route[] {
+  if (mode === "cdn-build") {
+    const specifier = cdn.buildImport(`${dependency.name}@${dependency.requested}`);
+    return syntheticPackage(cdn, mode, id, body(specifier));
+  }
+  const field = dependency.peer ? "peerDependencies" : "dependencies";
+  const fields =
+    dependency.declared === false ? {} : { [field]: { [dependency.name]: dependency.requested } };
+  return syntheticPackage(cdn, mode, id, body(dependency.name), { fields });
+}
+
+/** The CDN module IDs of a build, sorted. */
+export function cdnModuleIds(result: Pick<BuildResult, "metafile">): string[] {
+  return Object.keys(result.metafile?.inputs ?? {})
+    .filter((input) => input.startsWith("cdn-imports:"))
+    .map((input) => input.slice("cdn-imports:".length))
+    .sort();
+}

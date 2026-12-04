@@ -1,15 +1,18 @@
 import { fetchFromCdn } from "./cdn-fetch";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnPackageManifest } from "./package-entries";
+import { readExactManifestVersion } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
 import type { CdnName } from "./plugin-options";
 
 /** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
 export interface PackageManifestStore {
-  /** Rejects when the CDN does not answer with a successful `package.json` response. */
+  /**
+   * Rejects when the CDN does not answer with a successful `package.json` response. The answer
+   * to a tag or range is also kept under the exact version that it names, so that a later
+   * request for that version costs nothing.
+   */
   get(packageName: string, version: string): Promise<CdnPackageManifest>;
-  /** Turns a tag or range into the version the CDN reports; returns the input if it cannot. */
-  resolveExactVersion(packageName: string, version: string): Promise<string>;
   /** Forgets every answer, so that a rebuild sees what a tag or range resolves to now. */
   clear(): void;
 }
@@ -29,28 +32,28 @@ export function createPackageManifestStore(cdn: CdnName): PackageManifestStore {
     return (await res.json()) as CdnPackageManifest;
   }
 
+  async function fetchAndKeepUnderExactVersion(packageName: string, version: string) {
+    const manifest = await fetchPackageJson(packageName, version);
+    // The manifest that answers a tag or range is the manifest of one exact version.
+    const exactVersion = readExactManifestVersion(manifest);
+    const exactKey = `${packageName}@${exactVersion}`;
+    if (exactVersion !== undefined && !manifestRequests.has(exactKey)) {
+      manifestRequests.set(exactKey, Promise.resolve(manifest));
+    }
+    return manifest;
+  }
+
   function get(packageName: string, version: string) {
     const cacheKey = `${packageName}@${version}`;
     let request = manifestRequests.get(cacheKey);
     if (!request) {
-      request = fetchPackageJson(packageName, version);
+      request = isExactNpmVersion(version)
+        ? fetchPackageJson(packageName, version)
+        : fetchAndKeepUnderExactVersion(packageName, version);
       manifestRequests.set(cacheKey, request);
     }
     return request;
   }
 
-  async function resolveExactVersion(packageName: string, version: string) {
-    if (isExactNpmVersion(version)) return version;
-    try {
-      const manifest = await get(packageName, version);
-      return typeof manifest.version === "string" && isExactNpmVersion(manifest.version)
-        ? manifest.version
-        : version;
-    } catch {
-      // The provider resolves the tag or range itself when it has no readable manifest.
-      return version;
-    }
-  }
-
-  return { get, resolveExactVersion, clear: () => manifestRequests.clear() };
+  return { get, clear: () => manifestRequests.clear() };
 }

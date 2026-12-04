@@ -254,3 +254,19 @@ describe("the build.bundle setting", () => {
     expect(() => CDNImports(options as Options)).toThrow("Unknown bundle setting in the");
   });
 });
+
+describe("the duplicates option", () => {
+  it.each(["warn", "error", "ignore"] as const)("accepts %s", (duplicates) => {
+    expect(() => CDNImports({ duplicates })).not.toThrow();
+  });
+
+  it.each([
+    { name: "a misspelled value", duplicates: "errors" },
+    { name: "a boolean", duplicates: false },
+    { name: "null", duplicates: null },
+  ])("rejects $name and lists the values", ({ duplicates }) => {
+    expect(() => CDNImports(untyped({ duplicates }))).toThrow(
+      `Unknown duplicates setting in the "duplicates" option: ${JSON.stringify(duplicates)}. Use one of "warn", "error", "ignore".`,
+    );
+  });
+});

@@ -102,10 +102,10 @@ describe('import attributes: with { type: "json" }', () => {
 
   // esbuild behaviour: the attributes of an import are part of the identity of a module. An
   // import with the attribute and one without it are two modules, so esbuild loads the file
-  // two times and the plugin makes two requests.
-  it("requests a file two times when one import has the attribute and one has none", async () => {
+  // two times. The second load takes the answer that the response cache kept from the first.
+  it("loads a file as two modules, with one request, when one import has the attribute and one has none", async () => {
     const data = cdnBody("https://unpkg.com/pkg@1.0.0/data.json", '{"answer":42}');
-    serve([publishedManifest(unpkg, "pkg@1.0.0"), data, data]);
+    serve([publishedManifest(unpkg, "pkg@1.0.0"), data]);
     const result = await buildFeature(
       `import typed from "pkg@1.0.0/data.json" with { type: "json" };
        import plain from "pkg@1.0.0/data.json";
@@ -130,14 +130,9 @@ describe('import attributes: with { type: "json" }', () => {
   });
 
   it("gives a named import of a JSON file one key of it", async () => {
+    // The module of package.json takes the answer that the response cache kept when the plugin
+    // read the manifest: one request.
     serve([publishedManifest(unpkg, "pkg@1.0.0", { main: "./index.js", license: "MIT" })]);
-    // The plugin has the manifest already, but a module is a request of its own.
-    serve([
-      cdnBody(
-        "https://unpkg.com/pkg@1.0.0/package.json",
-        JSON.stringify({ name: "pkg", version: "1.0.0", license: "MIT" }),
-      ),
-    ]);
     const result = await buildFeature(
       'import { license } from "pkg@1.0.0/package.json"; export const actual = license;',
       unpkg.options,

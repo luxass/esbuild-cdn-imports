@@ -21,7 +21,7 @@ export async function loadCdnModule(
   context: CdnImportsContext,
   args: OnLoadArgs,
 ): Promise<OnLoadResult> {
-  const { debugLog, publishedFileProbe } = context;
+  const { debugLog } = context;
 
   debugLog("Loading:", args.path);
 
@@ -29,13 +29,10 @@ export async function loadCdnModule(
   // The module ID of a file that esbuild emits has no query; `requestUrl` is the URL to request.
   const requestUrl = new URL(moduleData?.requestUrl ?? args.path);
 
-  // A probe for an omitted extension has already downloaded the file that it found.
-  const probed = publishedFileProbe.takeFetchedFile(requestUrl.href);
-  if (probed) return createCdnModuleLoadResult(context, probed, moduleData, args.with);
-
-  // The body is read whatever the status: a CDN writes the reason of a failed build there.
+  // The body is read whatever the status: a CDN writes the reason of a failed build there. A
+  // search for an omitted extension that found this file has made the request already.
   const response = await fetchCdnModule(context.cdnFetcher, requestUrl);
-  const responseUrl = new URL(response.responseUrl);
+  const responseUrl = new URL(response.url);
   const provider = findCdnProviderByUrl(responseUrl);
   const failure = provider?.readBuildFailure({
     responseUrl,
@@ -53,7 +50,7 @@ export async function loadCdnModule(
   }
 
   if (!response.ok) {
-    throw new CdnImportsError(`failed to load ${response.responseUrl}: ${response.status}`);
+    throw new CdnImportsError(`failed to load ${response.url}: ${response.status}`);
   }
 
   const result = createCdnModuleLoadResult(context, response, moduleData, args.with);

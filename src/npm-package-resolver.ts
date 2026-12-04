@@ -269,6 +269,31 @@ export async function resolveNpmPackage(
 }
 
 /**
+ * Reports whether a `versions` pin can stand in for the range that an importing package
+ * declares for a regular dependency. A pin that is a tag or a range has the major version of
+ * the exact version that it means, so that version is selected first, as it is for the app's
+ * own import. Without it, a pin such as `^2.0.0` would replace a declared `^1.0.0`.
+ */
+async function pinAllowsDeclaredRange(
+  context: CdnImportsContext,
+  request: { name: string; version: string },
+  pin: string,
+  kind: OnResolveArgs["kind"],
+): Promise<boolean> {
+  if (isExactNpmVersion(pin)) return pinSatisfiesRequest(pin, request.version);
+  const { provider } = planPackageRequest(context.resolvedOptions, context.build.initialOptions, {
+    name: request.name,
+    subpath: "",
+    kind,
+  });
+  const pinned = await findExactPackageVersion(context, provider, request.name, pin, {
+    origin: "user-file",
+  });
+  // A pin whose exact version the CDN does not give has nothing to compare.
+  return pinSatisfiesRequest(pinned.version, request.version);
+}
+
+/**
  * Resolves a bare specifier inside a CDN module: a pin, then its own version, then the
  * importer's declared range. `importerUrl` is the URL of the module that holds the import, which
  * the `resolvePackage` hook is told.
@@ -302,7 +327,12 @@ export async function resolveBareCdnImport(
   if (request) parsed.name = request.name;
 
   let pinConflict: string | undefined;
-  if (pin && request && !declared.peer && !pinSatisfiesRequest(pin, request.version)) {
+  if (
+    pin &&
+    request &&
+    !declared.peer &&
+    !(await pinAllowsDeclaredRange(context, request, pin, kind))
+  ) {
     // A dependency may need another major version than the app uses, as wrap-ansi@7 needs
     // ansi-styles@4. A peer dependency is different: it must be the app's own copy.
     parsed.version = request.version;

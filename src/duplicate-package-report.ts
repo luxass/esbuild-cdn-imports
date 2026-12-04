@@ -26,6 +26,12 @@ interface PackageModeUse {
   importer: PackageImporter;
   /** Whether the request is a `require()`; the report then says "requires". */
   commonJs: boolean;
+  /**
+   * The name of the package whose CDN build names the file by path, such as `react-dom` for
+   * `/react@19.1.0/es2022/react.mjs`. No setting of the named package changes that path, so
+   * the report names this package too.
+   */
+  namedByBuildOf?: string;
 }
 
 /** The JavaScript requests for one `name@version`, by the mode in which the bundle holds their module. */
@@ -414,9 +420,16 @@ function reportTwoPackageModes(
     published.commonJs && !isSharedPackage(context, name)
       ? "A require() of a package that is not shared loads published files"
       : "The CDN build and the published files are two modules";
+  // A build that names the file by path keeps that path whatever the mode of the named package
+  // is. Only the published files of the naming package import the package by name.
+  const naming = built.namedByBuildOf;
+  const fix =
+    naming === undefined
+      ? `To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`
+      : `The CDN build of ${naming} names its file of ${name} by path. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" }, ${JSON.stringify(naming)}: { mode: "published" } } to the plugin options.`;
   return writeDuplicateReport(
     context,
-    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. ${cause}, so the bundle contains the package twice. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`,
+    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. ${cause}, so the bundle contains the package twice. ${fix}`,
   );
 }
 
@@ -432,12 +445,17 @@ export function recordJavaScriptPackageMode(
   context: CdnImportsContext,
   request: PackageRequest & { version: string; buildModuleId: string | undefined },
   importer: PackageImporter,
+  namedByBuildOf?: string,
 ): PackageResolveMessages {
   const { buildModulesWithPublishedFiles } = context.duplicatePackageReports;
   const { name, version, buildModuleId } = request;
   const key = `${name}@${version}`;
   const uses = readPackageModeUses(context, key);
-  const use = { importer, commonJs: isCommonJsImport(request.kind) };
+  const use: PackageModeUse = {
+    importer,
+    commonJs: isCommonJsImport(request.kind),
+    ...(namedByBuildOf === undefined ? {} : { namedByBuildOf }),
+  };
   if (buildModuleId === undefined || buildModulesWithPublishedFiles.has(buildModuleId)) {
     uses.published ??= use;
   } else if (!uses.builds.has(buildModuleId)) {

@@ -27,25 +27,36 @@ export function createPackageManifestStore(
 ): PackageManifestStore {
   const manifestRequests = new Map<string, Promise<CdnPackageManifest>>();
 
+  const packageJsonUrl = (packageName: string, version: string) =>
+    buildCdnPackageUrl(cdn, `${packageName}@${version}/package.json`);
+
   async function fetchPackageJson(packageName: string, version: string) {
-    const url = buildCdnPackageUrl(cdn, `${packageName}@${version}/package.json`);
-
     // The body of a failed request is not read: only its status is reported.
-    const res = await fetcher.fetch(url, { errorBody: false });
-    if (!res.ok) {
-      throw new Error(`Failed to fetch package.json for ${packageName}@${version}: ${res.status}`);
+    const response = await fetcher.fetch(packageJsonUrl(packageName, version), {
+      errorBody: false,
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Failed to fetch package.json for ${packageName}@${version}: ${response.status}`,
+      );
     }
-
-    return readPackageManifestResponse(res, `${packageName}@${version}`);
+    return {
+      response,
+      manifest: readPackageManifestResponse(response, `${packageName}@${version}`),
+    };
   }
 
   async function fetchAndKeepUnderExactVersion(packageName: string, version: string) {
-    const manifest = await fetchPackageJson(packageName, version);
+    const { response, manifest } = await fetchPackageJson(packageName, version);
     // The manifest that answers a tag or range is the manifest of one exact version.
     const exactVersion = readExactManifestVersion(manifest);
     const exactKey = `${packageName}@${exactVersion}`;
     if (exactVersion !== undefined && !manifestRequests.has(exactKey)) {
       manifestRequests.set(exactKey, Promise.resolve(manifest));
+    }
+    // So that a later build, which a lockfile gives the exact version, needs no request for it.
+    if (exactVersion !== undefined) {
+      fetcher.keepResponseAs(packageJsonUrl(packageName, exactVersion), response);
     }
     return manifest;
   }
@@ -55,7 +66,7 @@ export function createPackageManifestStore(
     let request = manifestRequests.get(cacheKey);
     if (!request) {
       request = isExactNpmVersion(version)
-        ? fetchPackageJson(packageName, version)
+        ? fetchPackageJson(packageName, version).then(({ manifest }) => manifest)
         : fetchAndKeepUnderExactVersion(packageName, version);
       manifestRequests.set(cacheKey, request);
     }

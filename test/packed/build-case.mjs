@@ -33,6 +33,8 @@ const commonjs = require("esbuild-plugin-cdn-imports");
 const requests = [];
 const requestsByHandle = new WeakMap();
 const getRedirects = new Map();
+// The requests of the first build of a case that builds two times; see `lockfile.buildTwice`.
+let firstBuildRequests = [];
 const proxyOrigin = new URL(process.env.HTTPS_PROXY).origin;
 const connectedHosts = new Set();
 subscribe("undici:client:sendHeaders", ({ request }) => {
@@ -126,7 +128,8 @@ async function runCase() {
       const text = `The first build failed: ${error.errors?.map(({ text }) => text).join("; ") ?? error.message}`;
       return { status: "build-failure", errors: [{ text }], warnings: [] };
     }
-    firstBuild = { firstBuildRequests: requests.splice(0) };
+    firstBuildRequests = requests.splice(0);
+    firstBuild = { firstBuildRequests };
   }
   const lockfileBefore = lockfile ? await readCaseLockfile(resolveDir) : undefined;
   let bundle;
@@ -219,6 +222,18 @@ async function runCase() {
   for (const pattern of fixture.forbiddenRequests ?? []) {
     if (requests.some(({ url }) => pattern.test(url)))
       graphErrors.push(`Unexpected CDN request: ${pattern}`);
+  }
+  // With a warm response cache, a second build requests again only what failed in the first
+  // build, such as a candidate of a search for an omitted extension: no failure is kept.
+  if (fixture.onlyFailedRequestsAgain && firstBuild) {
+    const failedBefore = new Set(
+      firstBuild.firstBuildRequests
+        .filter(({ status }) => status === undefined || status >= 400)
+        .map(({ url }) => url),
+    );
+    for (const { url } of requests) {
+      if (!failedBefore.has(url)) graphErrors.push(`Requested again although kept: ${url}`);
+    }
   }
   const unexpected = [...externalImports].filter((path) =>
     fixture.externalImports
@@ -352,9 +367,12 @@ async function recordResolveHookCalls(request) {
 }
 
 function proxyErrors() {
-  if (!requests.length) return ["No CDN requests were observed"];
+  // A case with `allowNoRequests` may build from the response cache alone. The requests of its
+  // first build, if it has one, then show that the route through the proxy works.
+  const observed = [...(fixture.allowNoRequests ? firstBuildRequests : []), ...requests];
+  if (!observed.length && !fixture.allowNoRequests) return ["No CDN requests were observed"];
   const errors = new Set();
-  for (const { url } of requests) {
+  for (const { url } of observed) {
     const { protocol, hostname, port } = new URL(url);
     if (protocol !== "https:" || !connectedHosts.has(`${hostname}:${port || "443"}`)) {
       errors.add(`No verified HTTPS proxy route for ${new URL(url).origin}`);

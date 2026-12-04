@@ -20,6 +20,7 @@ import {
   readCdnModuleIds,
   readLockfile,
 } from "./resolver-scenario";
+import type { CdnRequestRecord } from "./synthetic-cdn";
 import {
   findVersion,
   isExactVersion,
@@ -52,16 +53,44 @@ function walkOf(
  * exact version, so the plugin requests that file only when a request for the exact version
  * comes before the request for the tag or range.
  */
-function requestList(build: ScenarioBuild): string {
-  const urls = build.requests
+function requestList(build: ScenarioBuild, records = build.requests): string {
+  const urls = records
     .filter(({ kind, requested }) => !(kind === "manifest" && isExactVersion(requested ?? "")))
     .map(({ url }) => url)
     .sort();
   return urls.join("\n");
 }
 
+/**
+ * The requests of a build that a rebuild of the same esbuild context makes again. The README's
+ * `cache` option keeps an answer in memory when its request names an exact version and the
+ * answer, after any redirects, has status 200. So a rebuild requests again each chain of
+ * redirects that starts at a tag, a range, or no version, or that ends in another status.
+ */
+function requestsThatTheCacheCannotAnswer(build: ScenarioBuild): string {
+  const followed = build.requests.filter(({ followsRedirect }) => followsRedirect);
+  const repeated: CdnRequestRecord[] = [];
+  for (const start of build.requests) {
+    if (start.followsRedirect) continue;
+    const chain = [start];
+    let last = start;
+    while (last.redirectedTo !== undefined) {
+      const target = last.redirectedTo;
+      const next = followed.find((record) => record.url === target && !chain.includes(record));
+      if (!next) break;
+      chain.push(next);
+      last = next;
+    }
+    const kept =
+      start.kind !== "unknown" && isExactVersion(start.requested ?? "") && last.status === 200;
+    if (!kept) repeated.push(...chain);
+  }
+  return requestList(build, repeated);
+}
+
 // Property 7. Two builds with the same inputs give the same module IDs and make the same
-// requests, and a rebuild of one esbuild context equals a fresh build. The README says that
+// requests, and a rebuild of one esbuild context equals a fresh build, except that it requests
+// only what the response cache could not keep. The README says that
 // the version of a package can depend on which request comes first, and esbuild decides that
 // order. So the builds are compared when the README's rules give the scenario one result in
 // every order. In any case, each build must follow the version rule on its own.
@@ -99,7 +128,9 @@ property(
       ) {
         problems.push(`${name} gives other module IDs than the first build`);
       }
-      if (requestList(build) !== requestList(first)) {
+      const expected =
+        build === fourth ? requestsThatTheCacheCannotAnswer(first) : requestList(first);
+      if (requestList(build) !== expected) {
         problems.push(`${name} makes other requests than the first build`);
       }
       if (build.warnings.length !== first.warnings.length) {

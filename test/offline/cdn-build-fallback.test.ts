@@ -852,9 +852,13 @@ describe("a rebuild of one esbuild context", () => {
     });
     try {
       for (const build of ["first", "second"]) {
+        // A failed build is never kept, so each build requests it again. The published files
+        // that replace it are kept in memory after the first build.
         serve([
           ...failedBuild(buildUrl, 404, "Couldn't find the requested file."),
-          ...syntheticPackage(jsdelivr, "published", "pkg@1.0.0", publishedValue),
+          ...(build === "first"
+            ? syntheticPackage(jsdelivr, "published", "pkg@1.0.0", publishedValue)
+            : []),
         ]);
         const result = await watch.rebuild();
         expect(valueOf(result), `${build} build`).toBe("published");

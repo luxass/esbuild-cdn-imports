@@ -463,6 +463,9 @@ describe("the report of two versions of one package", () => {
       plugins: [
         CDNImports({
           ...jsdelivr.options,
+          // The cache is off: this test checks that a rebuild starts from no state of the build before,
+          // and its request ledger proves it with a request for every file.
+          cache: false,
           mode: "cdn-build",
           // The app imports the package, so its require() would get a view of the build. The
           // hook sends the require() to published files, which gives the second mode.

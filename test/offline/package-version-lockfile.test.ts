@@ -1010,7 +1010,9 @@ describe("rebuilds of one esbuild context with a lockfile", () => {
   it("reads the file again in each build, also after the user edited it", async () => {
     const lockfilePath = join(projectRoot, defaultLockfile);
     const watch = await context(
-      projectBuildOptions(appSource, { ...jsdelivrBuild, lockfile: true }),
+      // The cache is off: this test checks that a rebuild starts from no state of the build before,
+      // and its request ledger proves it with a request for every file.
+      projectBuildOptions(appSource, { ...jsdelivrBuild, lockfile: true, cache: false }),
     );
     try {
       serve(rangeRoutes("latest", "2.1.0"));
@@ -1061,7 +1063,11 @@ describe("rebuilds of one esbuild context with a lockfile", () => {
       import { version as other } from "other";
       export const actual = [version, other];
     `;
-    const watch = await context(projectBuildOptions(source, { ...jsdelivrBuild, lockfile: true }));
+    // The cache is off: this test checks that a rebuild starts from no state of the build before,
+    // and its request ledger proves it with a request for every file.
+    const watch = await context(
+      projectBuildOptions(source, { ...jsdelivrBuild, lockfile: true, cache: false }),
+    );
     try {
       serve([...exactRoutes("1.4.0"), ...exactRoutes("1.0.0", { name: "other" })]);
       expect(valueOf(await watch.rebuild())).toEqual(["1.4.0", "1.0.0"]);

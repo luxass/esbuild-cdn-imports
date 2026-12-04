@@ -520,7 +520,9 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       logLevel: "silent",
       metafile: true,
       write: false,
-      plugins: [CDNImports(readerOptions(cdn))],
+      // The cache is off: this test checks that a rebuild starts from no state of the build before,
+      // and its request ledger proves it with a request for every file.
+      plugins: [CDNImports({ ...readerOptions(cdn), cache: false })],
     });
     try {
       for (const build of ["first", "second"]) {
@@ -547,7 +549,9 @@ describe.each(viewCdns)("a require() of a shared package on $label", (cdn) => {
       logLevel: "silent",
       metafile: true,
       write: false,
-      plugins: [CDNImports(readerOptions(cdn))],
+      // The cache is off: this test checks that a rebuild starts from no state of the build before,
+      // and its request ledger proves it with a request for every file.
+      plugins: [CDNImports({ ...readerOptions(cdn), cache: false })],
     });
     try {
       serve([...readerRoutes(cdn), ...libraryRoutes(cdn, peerDependency)]);

@@ -241,7 +241,9 @@ describe.each(syntheticCdnModes)("the version rule on $name in mode $mode", ({ c
       logLevel: "silent",
       metafile: true,
       write: false,
-      plugins: [CDNImports(options)],
+      // The cache is off: this test checks that a rebuild starts from no state of the build before,
+      // and its request ledger proves it with a request for every file.
+      plugins: [CDNImports({ ...options, cache: false })],
     });
     try {
       for (const latest of ["1.4.0", "1.5.0"]) {

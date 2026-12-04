@@ -15,6 +15,7 @@ import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
 import { projectVersionCases } from "./project-version-cases.mjs";
 import { resolveHookCases } from "./resolve-hook-cases.mjs";
+import { responseCacheCases } from "./response-cache-cases.mjs";
 import { sharedRequireCases } from "./shared-require-cases.mjs";
 import { unpinnedCases } from "./unpinned-cases.mjs";
 import { unpkgEsmCases } from "./unpkg-esm-cases.mjs";
@@ -44,6 +45,7 @@ export const cases = [
   ...unpinnedCases,
   ...projectVersionCases,
   ...lockfileCases,
+  ...responseCacheCases,
   ...resolveHookCases,
   ...buildFallbackCases,
   ...buildFileVersionCases,

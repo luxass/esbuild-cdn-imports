@@ -1,3 +1,6 @@
+import { normalize } from "node:path/posix";
+
+import { normalizeCdnUrl } from "cdn-resolve";
 import type { BuildOptions, OnResolveArgs } from "esbuild";
 
 import type { CdnBuildOptions, CdnName } from "./plugin-options";
@@ -128,4 +131,19 @@ export function readPlainTextBuildFailureReason(contents: Uint8Array): string | 
   const reason = firstLine.trim().replace(/\.$/u, "");
   if (reason === "" || reason.startsWith("<")) return undefined;
   return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
+}
+
+/** Builds the absolute URL of a published file for an npm path such as `name@version/file`, slash-led or not. */
+export function buildCdnPackageUrl(cdn: CdnName, path: string): string {
+  // first normalize the path using posix style
+  const normalized = normalize(path);
+
+  // convert backslashes to forward slashes and remove duplicate slashes
+  const normalizedPath = normalized.replace(/\\+/g, "/").replace(/\/{2,}/g, "/");
+
+  // ensure we have exactly one leading slash
+  const withLeadingSlash = normalizedPath.startsWith("/") ? normalizedPath : `/${normalizedPath}`;
+
+  // A module ID is compared as a string, so "^" must be encoded the way a response URL is.
+  return new URL(normalizeCdnUrl(cdn, withLeadingSlash)).href;
 }

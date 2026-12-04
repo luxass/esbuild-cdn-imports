@@ -1,4 +1,4 @@
-import { shortenUrlForMessage } from "./message-text";
+import { shortenUrlForMessage } from "./plugin-messages";
 
 /**
  * How much one build can spend on requests. Each limit belongs to one build: a build starts at

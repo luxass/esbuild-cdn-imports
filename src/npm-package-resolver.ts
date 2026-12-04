@@ -15,27 +15,25 @@ import {
   recordJavaScriptPackageMode,
   reportPackageVersionConflict,
 } from "./duplicate-package-report";
-import { isExternalImport } from "./import-specifier";
+import { isExternalImport, describeUnsafePackageRequest } from "./import-specifier";
 import { getDeclaredDependency } from "./package-entries";
 import type { PackageImporter, PackageRequestImporter } from "./package-importer";
 import { describeCdnModuleImporter } from "./package-importer";
-import { describeUnsafePackageRequest } from "./package-request-check";
 import {
   planCdnBuildThatImportGets,
   planPackageRequest,
   readConfiguredPackageSettings,
 } from "./package-request-plan";
 import { askPackageResolveHook } from "./package-resolve-hook";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
-import { describeMissingFrozenLockfileEntry } from "./package-version-lock";
+import { describeMissingFrozenLockfileEntry } from "./package-version-lockfile";
 import {
   findExactPackageVersion,
   findVersionInImporterDeclaredRange,
   resolvePackageVersion,
   warnUnresolvedPackageVersion,
 } from "./package-version-resolver";
-import { isExactNpmVersion } from "./package-versions";
-import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
+import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
 import type { CdnBuildOptions, PackageResolveOverride } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
 import { resolveSharedPackageCommonJsView } from "./shared-package-commonjs-view";

@@ -1,7 +1,7 @@
 import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
-import { escapeControlCharacters } from "../../src/message-text";
+import { escapeControlCharacters } from "../../src/plugin-messages";
 import { buildCdnCaseWithWarnings } from "./build-cdn-case";
 import { readBuildErrorTexts } from "./build-failure";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
@@ -14,7 +14,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // the screen of a developer or of a CI log, write lines that look like other output, set the
 // window title, or print a link with another target.
 //
-// Each hook of the plugin now goes through `runHookWithSafeMessages` in `src/message-text.ts`,
+// Each hook of the plugin now goes through `runHookWithSafeMessages` in `src/plugin-messages.ts`,
 // which writes each control character of a warning or error text as `\u{…}`.
 const serve = useCdnHttp();
 

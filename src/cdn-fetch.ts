@@ -2,7 +2,7 @@ import type { CdnResponseCache } from "./cdn-response-cache";
 import type { KeptCdnResponse } from "./cdn-response-disk-cache";
 import type { NetworkPolicy } from "./network-policy";
 import { describeRefusedRequest, describeRefusedUrl } from "./network-policy";
-import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-error";
+import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-messages";
 import type { RequestLimitName, RequestLimits } from "./request-limits";
 import { describeLimitReached } from "./request-limits";
 
@@ -122,7 +122,7 @@ function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
 }
 
 /** Writes the build error for a request that `cache.offline` forbids, because the cache has no answer for it. */
-export function describeOfflineCacheMiss(url: URL, directory: string | undefined): string {
+function describeOfflineCacheMiss(url: URL, directory: string | undefined): string {
   return `Refused to request ${url.href}: the "cache.offline" option allows no network request, and the cache${directory === undefined ? "" : ` in ${directory}`} has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.`;
 }
 

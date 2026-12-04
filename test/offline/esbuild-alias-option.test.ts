@@ -1,7 +1,7 @@
 import type { BuildResult } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import { applyEsbuildAlias, isAliasedFilePath } from "../../src/esbuild-alias-option";
+import { applyEsbuildAlias, isAliasedFilePath } from "../../src/esbuild-alias";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 

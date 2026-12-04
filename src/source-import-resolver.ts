@@ -4,7 +4,7 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 import type { CdnImportsContext } from "./cdn-imports-context";
 import { cdnProviders } from "./cdn-provider-registry";
 import { markProjectDependenciesShared } from "./duplicate-package-report";
-import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias-option";
+import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias";
 import {
   isExternalImport,
   isRuntimeSchemeImport,
@@ -12,7 +12,7 @@ import {
 } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
 import { describeUserFileImporter } from "./package-importer";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
 import { findProjectFile, isProjectFileQuestion } from "./project-file-resolver";
 import { isBrowserBuild } from "./published-package-resolver";
 

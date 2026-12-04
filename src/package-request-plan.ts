@@ -73,7 +73,7 @@ function mergeCdnBuildOptions(
 }
 
 /** Derives build settings from esbuild's own options: a Node target for a Node build, and its custom conditions. */
-export function deriveCdnBuildDefaults(
+function deriveCdnBuildDefaults(
   esbuildOptions: Pick<BuildOptions, "platform" | "conditions">,
 ): Pick<CdnBuildOptions, "target" | "conditions"> {
   return {

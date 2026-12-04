@@ -10,7 +10,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 //
 // No response in this file crashes the process, hangs the build, or leaves a promise that
 // rejects with no handler. Vitest fails a run for such a promise, so each test here also proves
-// that. Before the checks in `src/package-manifest-response.ts` and `src/package-versions.ts`,
+// that. Before the checks in `src/package-manifest.ts` and `src/package-versions.ts`,
 // three responses made a `TypeError` leave a hook, and esbuild reported it with the stack and
 // the file paths of the plugin. Now a `package.json` that is not a JSON object is an error
 // that names the package and the URL, and a version that semver does not accept is not taken

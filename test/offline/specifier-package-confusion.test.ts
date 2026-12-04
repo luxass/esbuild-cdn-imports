@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { describeUnsafePackageRequest } from "../../src/import-specifier";
 import type { Options, PackageResolveRequest } from "../../src/index";
-import { describeUnsafePackageRequest } from "../../src/package-request-check";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
@@ -10,7 +10,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 //
 // The plugin reads the package name from the specifier and applies `versions`, `packages`,
 // `exclude`, and the `resolvePackage` hook to that name. The version and the subpath then go
-// into a URL. Before the check in `src/package-request-check.ts`, a subpath with `..`, a
+// into a URL. Before the check in `src/import-specifier.ts`, a subpath with `..`, a
 // version with backslashes, and a `?` in either one made the plugin request another package,
 // another path on the CDN, or a CDN build with settings that the options did not set, while
 // the hook was told the name in the specifier. Now such an import is a build error, and the

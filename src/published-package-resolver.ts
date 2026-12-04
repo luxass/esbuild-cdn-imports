@@ -2,25 +2,28 @@ import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnProvider } from "./cdn-provider";
+import { buildCdnPackageUrl } from "./cdn-provider";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { markPeerDependenciesShared } from "./duplicate-package-report";
-import { findBrowserFileReplacement } from "./package-browser-map";
-import type { CdnPackageManifest } from "./package-entries";
+import type { CdnPackageManifest, PackageFileOwner } from "./package-entries";
 import {
+  findBrowserFileReplacement,
   declaresNoSideEffects,
   isCommonJsImport,
   isScriptImport,
   PackageExportError,
   readExactManifestVersion,
   selectPackageEntry,
+  resolvePackageFileUrl,
 } from "./package-entries";
-import type { PackageFileOwner } from "./package-file-url";
-import { resolvePackageFileUrl } from "./package-file-url";
-import { readPackageManifestResponse } from "./package-manifest-response";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
-import { rethrowCdnImportsError, rethrowCdnRequestError } from "./plugin-error";
+import { readPackageManifestResponse } from "./package-manifest";
+import {
+  addPackageResolveMessages,
+  hasPackageResolveErrors,
+  rethrowCdnImportsError,
+  rethrowCdnRequestError,
+} from "./plugin-messages";
 import { isTypeScriptModuleUrl } from "./published-file-probe";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */

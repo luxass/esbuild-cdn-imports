@@ -10,30 +10,34 @@ import {
   recordCdnBuildModule,
   recordJavaScriptPackageMode,
 } from "./duplicate-package-report";
-import { applyEsbuildAlias } from "./esbuild-alias-option";
-import { resolveAliasedCdnModuleImport } from "./esbuild-alias-resolver";
+import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "./esbuild-alias";
 import {
   isAbsoluteUrlToken,
   isExternalImport,
   isRuntimeSchemeImport,
   URL_RE,
   warnRuntimeSchemeImport,
+  describeUnsafePackageRequest,
 } from "./import-specifier";
-import { isCdnUrlPath, resolveCdnUrlPath } from "./module-url";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
-import { findBrowserModuleReplacement } from "./package-browser-map";
-import { getDeclaredDependency, PackageExportError, selectPackageImport } from "./package-entries";
-import { resolvePackageFileUrl } from "./package-file-url";
+import {
+  findBrowserModuleReplacement,
+  getDeclaredDependency,
+  PackageExportError,
+  selectPackageImport,
+  resolvePackageFileUrl,
+} from "./package-entries";
 import { describeCdnModuleImporter } from "./package-importer";
-import type { PackageResolveMessages } from "./package-resolve-messages";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
 import { recordPackageVersionOfBuildFile } from "./package-version-resolver";
 import { isExactNpmVersion } from "./package-versions";
+import type { PackageResolveMessages } from "./plugin-messages";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
 import {
   isBrowserBuild,
   resolveDisabledModule,
   resolvePublishedModuleUrl,
 } from "./published-package-resolver";
+import { resolveSourceImport } from "./source-import-resolver";
 
 /**
  * Records a file that a CDN build names by path, for the reports of a package that is in the
@@ -324,4 +328,65 @@ export async function resolveCdnModuleImport(
     parent,
     parent?.responseUrl ?? args.importer,
   );
+}
+
+/**
+ * Resolves the target of an alias for an import in a CDN module. esbuild resolves such a target
+ * in the working directory and not beside the importer, so that the project selects the
+ * version of the substitute. The plugin does the same: a package is requested like an import in
+ * a file of the user, and a file path is left to esbuild.
+ *
+ * `importPath` is the import that the alias matched, as a bare specifier. The part of it behind
+ * the alias key is text of a module from a CDN, and it goes behind the target as written. With
+ * a `..` segment in it, a target such as `./shims/react` or `preact/compat` would name any file
+ * that the build machine can read: esbuild resolves the result on disk, in the working
+ * directory. So that part is checked like the subpath of a package request, and an unsafe one
+ * is a build error on the import.
+ */
+async function resolveAliasedCdnModuleImport(
+  context: CdnImportsContext,
+  args: OnResolveArgs,
+  importPath: string,
+  target: string,
+): Promise<OnResolveResult | null | undefined> {
+  const { alias, absWorkingDir } = context.build.initialOptions;
+  const subpath = readAliasedSubpath(alias, importPath) ?? "";
+  const unsafe = describeUnsafePackageRequest(
+    { name: importPath.slice(0, importPath.length - subpath.length), version: "latest", subpath },
+    importPath,
+  );
+  if (unsafe !== undefined) return { errors: [{ text: unsafe }] };
+
+  const resolveDir = absWorkingDir ?? process.cwd();
+  if (isAliasedFilePath(target)) {
+    return context.build.resolve(target, { kind: args.kind, resolveDir });
+  }
+  const sourceImport = {
+    ...args,
+    path: target,
+    namespace: "file",
+    resolveDir,
+    pluginData: undefined,
+  };
+  return resolveSourceImport(context, sourceImport, { aliasApplied: true });
+}
+
+/** Tests whether a CDN import is a URL path rather than a bare npm specifier. */
+export function isCdnUrlPath(specifier: string): boolean {
+  return specifier.startsWith("/") || /^\.{1,2}(?:\/|$)/u.test(specifier);
+}
+
+/** Resolves a path against the response URL, or against the base that its provider gives for it. */
+export function resolveCdnUrlPath(specifier: string, importer: string): URL {
+  const responseUrl = new URL(importer);
+  const base =
+    findCdnProviderByUrl(responseUrl)?.readRelativeImportBase?.(responseUrl) ?? responseUrl;
+  // whatwg-url requires ".//URL-impl.js". A file system ignores the doubled slash; a CDN does not.
+  // "//host/path" is a protocol-relative URL and stays as written.
+  const suffixStart = specifier.search(/[?#]/u);
+  const path = suffixStart === -1 ? specifier : specifier.slice(0, suffixStart);
+  const collapsed = specifier.startsWith("//")
+    ? specifier
+    : path.replace(/\/{2,}/gu, "/") + specifier.slice(path.length);
+  return new URL(collapsed, base);
 }

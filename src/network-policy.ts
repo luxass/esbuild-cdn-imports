@@ -1,5 +1,5 @@
 import { cdnProviders } from "./cdn-provider-registry";
-import { shortenUrlForMessage } from "./message-text";
+import { shortenUrlForMessage } from "./plugin-messages";
 
 /** A protocol that the plugin can request. */
 export type NetworkProtocol = "https:" | "http:";

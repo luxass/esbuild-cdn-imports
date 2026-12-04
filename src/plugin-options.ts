@@ -4,8 +4,10 @@ import type { CacheOptions } from "./cdn-response-cache";
 import { resolveCdnResponseCacheSettings } from "./cdn-response-cache";
 import type { NetworkOptions } from "./network-policy";
 import { resolveNetworkPolicy } from "./network-policy";
+import type { LockfileOptions } from "./package-version-lockfile";
 import { resolvePackageVersionLockfileSettings } from "./package-version-lockfile";
 import { validateCdnImportsOptions } from "./plugin-options-validation";
+import { resolveProjectPackageJsonSetting } from "./project-package-json";
 import type { LimitsOptions } from "./request-limits";
 import { resolveRequestLimits } from "./request-limits";
 
@@ -76,23 +78,6 @@ export interface CdnBuildOptions {
  * is silent.
  */
 export type DuplicatesReport = "warn" | "error" | "ignore";
-
-/** The object form of the `lockfile` option, which also has `frozen`. */
-export interface LockfileOptions {
-  /**
-   * The path of the lockfile. A relative path starts at esbuild's `absWorkingDir`, or at the
-   * current directory.
-   * @default "cdn-imports-lock.json"
-   */
-  path?: string;
-
-  /**
-   * For CI: a tag or range that has no entry in the lockfile is a build error, and the plugin
-   * never writes the file.
-   * @default false
-   */
-  frozen?: boolean;
-}
 
 /** How one package is requested; each field overrides the global option of the same name. */
 export interface PackageSettings {
@@ -382,7 +367,15 @@ export interface Options {
 /** Plugin options after validation, with defaults applied; `packages` is still unmerged. */
 export type ResolvedCdnImportsOptions = ReturnType<typeof resolveCdnImportsOptions>;
 
-/** Applies option defaults; throws when an option is invalid or was removed in version 3. */
+/**
+ * Applies option defaults; throws when an option is invalid or was removed in version 3.
+ *
+ * Where a check lives: an option that belongs to one feature, such as `network`, `limits`,
+ * `cache`, `lockfile`, or `packageJson`, is typed, checked, and given its defaults by the
+ * module of that feature, in its `resolve*` function. `plugin-options-validation.ts` checks
+ * the options that several features read: `cdn`, `mode`, `build`, `packages`, `duplicates`,
+ * the hook, and the options that version 3 removed.
+ */
 export function resolveCdnImportsOptions(options?: Options) {
   validateCdnImportsOptions(options);
   const cdn: CdnName = options?.cdn ?? "esm";
@@ -400,7 +393,7 @@ export function resolveCdnImportsOptions(options?: Options) {
       options?.packages,
     ),
     duplicates,
-    packageJson: options?.packageJson ?? true,
+    packageJson: resolveProjectPackageJsonSetting(options?.packageJson),
     // `undefined` when the option is off.
     lockfile: resolvePackageVersionLockfileSettings(options?.lockfile),
     // `undefined` when there is no hook, so that a request without one takes no extra step.
@@ -410,10 +403,8 @@ export function resolveCdnImportsOptions(options?: Options) {
     defaultLoader: options?.defaultLoader,
     relativeImportsHandler: options?.relativeImportsHandler,
     debug: options?.debug || false,
-    // Both check their value and throw an error that names the setting.
     network: resolveNetworkPolicy(options?.network),
     limits: resolveRequestLimits(options?.limits),
-    // Checks its value and throws an error that names the setting.
     cache: resolveCdnResponseCacheSettings(options?.cache),
   };
 }

@@ -42,47 +42,6 @@ function validateDuplicatesReport(duplicates: unknown): void {
   );
 }
 
-// `null`, a number, or an empty path would otherwise turn the option off, or name the working
-// directory, without a word.
-function validateProjectPackageJsonOption(packageJson: unknown): void {
-  if (packageJson === undefined || typeof packageJson === "boolean") return;
-  if (typeof packageJson === "string" && packageJson !== "") return;
-  throw new Error(
-    `Unknown packageJson setting in the "packageJson" option: ${JSON.stringify(packageJson)}. Use true, false, or the path of a package.json file or of the directory that holds it.`,
-  );
-}
-
-const LOCKFILE_OPTION_KEYS = ["path", "frozen"];
-
-// A misspelled key, such as "freeze", would otherwise leave a CI build free to ask the CDNs, and
-// an empty path would name the working directory.
-function validateLockfileOption(lockfile: unknown): void {
-  if (lockfile === undefined || typeof lockfile === "boolean") return;
-  if (typeof lockfile === "string" && lockfile !== "") return;
-  if (typeof lockfile !== "object" || lockfile === null || Array.isArray(lockfile)) {
-    throw new Error(
-      `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
-    );
-  }
-  const unknownKey = Object.keys(lockfile).find((key) => !LOCKFILE_OPTION_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(
-      `Unknown key in the "lockfile" option: ${JSON.stringify(unknownKey)}. Use ${listQuoted(LOCKFILE_OPTION_KEYS)}.`,
-    );
-  }
-  const { path, frozen } = lockfile as { path?: unknown; frozen?: unknown };
-  if (path !== undefined && (typeof path !== "string" || path === "")) {
-    throw new Error(
-      `Unknown path in the "lockfile.path" option: ${JSON.stringify(path)}. Use the path of the lockfile, such as "cdn-imports-lock.json".`,
-    );
-  }
-  if (frozen !== undefined && typeof frozen !== "boolean") {
-    throw new Error(
-      `Unknown frozen setting in the "lockfile.frozen" option: ${JSON.stringify(frozen)}. Use true or false.`,
-    );
-  }
-}
-
 function validateJsdelivrHasNoBuildOptions(cdn: unknown, build: unknown, source: string): void {
   if (cdn !== "jsdelivr" || build === undefined || build === null) return;
   // An empty object, as a config may build one, sets nothing.
@@ -225,8 +184,6 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
   validateCdnName(options.cdn, 'the "cdn" option');
   validatePackageMode(options.mode, 'the "mode" option');
   validateDuplicatesReport(options.duplicates);
-  validateProjectPackageJsonOption(options.packageJson);
-  validateLockfileOption(options.lockfile);
   validatePackageResolveHookOption(options.resolvePackage);
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;

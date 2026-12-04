@@ -93,6 +93,20 @@ async function readProjectPackageJsonFile(path: string): Promise<ProjectPackageJ
   return { status: "read", file: { path, dependencies: readProjectDependencies(manifest) } };
 }
 
+/**
+ * Checks the `packageJson` option and applies its default, `true`. Throws an error that names
+ * the setting when the value is not valid: `null`, a number, or an empty path would otherwise
+ * turn the option off, or name the working directory, without a word.
+ */
+export function resolveProjectPackageJsonSetting(packageJson: unknown): boolean | string {
+  if (packageJson === undefined) return true;
+  if (typeof packageJson === "boolean") return packageJson;
+  if (typeof packageJson === "string" && packageJson !== "") return packageJson;
+  throw new Error(
+    `Unknown packageJson setting in the "packageJson" option: ${JSON.stringify(packageJson)}. Use true, false, or the path of a package.json file or of the directory that holds it.`,
+  );
+}
+
 /** Creates the reader for the `packageJson` option: `true` finds the nearest file, a string names the file or its directory, `false` reads nothing. */
 export function createProjectPackageJsonReader(
   packageJson: boolean | string,

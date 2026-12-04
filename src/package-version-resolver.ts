@@ -12,15 +12,15 @@ import { reportTwoVersionsOfSharedPackage } from "./duplicate-package-report";
 import type { CdnPackageManifest } from "./package-entries";
 import { getDeclaredDependency, readExactManifestVersion } from "./package-entries";
 import type { PackageImporter, PackageRequestOrigin } from "./package-importer";
-import type { PackageResolveMessages } from "./package-resolve-messages";
-import type { PackageVersionLock } from "./package-version-lock";
+import type { PackageVersionLock } from "./package-version-lockfile";
 import {
   createPackageVersionLock,
   lookUpLockedPackageVersion,
   recordLockedPackageVersion,
-} from "./package-version-lock";
+} from "./package-version-lockfile";
 import { isExactNpmVersion, readResolvableDependencyRequest } from "./package-versions";
-import { rethrowCdnImportsError, rethrowCdnRequestError } from "./plugin-error";
+import type { PackageResolveMessages } from "./plugin-messages";
+import { rethrowCdnImportsError, rethrowCdnRequestError } from "./plugin-messages";
 
 /** The versions that one build has resolved; cleared when a build starts, like the manifest cache. */
 export interface BuildPackageVersions {

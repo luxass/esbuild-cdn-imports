@@ -1,6 +1,34 @@
-import type { PartialMessage, PluginBuild } from "esbuild";
+import type { PartialMessage, PluginBuild, OnResolveResult } from "esbuild";
 
-import { CdnImportsError } from "./plugin-error";
+/**
+ * An error for a failure that the plugin expects: a request that fails or that an option
+ * refuses, a limit, an import or a `package.json` that the plugin does not accept. Its message
+ * says what failed. The hooks turn it into a build error on the import that caused it, without
+ * the stack of the plugin. Any other error that leaves a hook is a fault in the plugin and
+ * keeps its stack.
+ */
+export class CdnImportsError extends Error {
+  override name = "CdnImportsError";
+}
+
+/**
+ * A request that the plugin did not make or did not finish, because the `network` option
+ * refuses the URL or because the build reached one of its `limits`. A step that treats a
+ * failed request as "this file does not exist" must not treat this error so: it throws it again.
+ */
+export class CdnRequestError extends CdnImportsError {
+  override name = "CdnRequestError";
+}
+
+/** Throws the error again when the `network` or `limits` option stopped a request; any other error is left to the caller. */
+export function rethrowCdnRequestError(error: unknown): void {
+  if (error instanceof CdnRequestError) throw error;
+}
+
+/** Throws the error again when the plugin wrote it for the user; any other error is left to the caller. */
+export function rethrowCdnImportsError(error: unknown): void {
+  if (error instanceof CdnImportsError) throw error;
+}
 
 // C0 and C1 control characters and DEL, and the two line separators that are not in that class.
 const CONTROL_CHARACTER = /[\p{Cc}\u2028\u2029]/gu;
@@ -98,4 +126,28 @@ export function withSafeHookMessages(build: PluginBuild): PluginBuild {
     onLoad: (options, callback) =>
       build.onLoad(options, (args) => runHookWithSafeMessages(() => callback(args))),
   };
+}
+
+/** The warnings and errors that one resolve step adds to esbuild's resolve result. */
+export type PackageResolveMessages = Pick<OnResolveResult, "warnings" | "errors">;
+
+/** Adds the warnings and errors of resolve steps to a resolve result; a result without messages stays as it is. */
+export function addPackageResolveMessages(
+  result: OnResolveResult,
+  ...messages: Array<PackageResolveMessages | undefined>
+): OnResolveResult {
+  const warnings = [...(result.warnings ?? []), ...messages.flatMap((it) => it?.warnings ?? [])];
+  const errors = [...(result.errors ?? []), ...messages.flatMap((it) => it?.errors ?? [])];
+  return {
+    ...result,
+    ...(warnings.length ? { warnings } : {}),
+    ...(errors.length ? { errors } : {}),
+  };
+}
+
+/** Reports whether resolve steps gave an error, after which the build fails and the package need not be requested. */
+export function hasPackageResolveErrors(
+  ...messages: Array<PackageResolveMessages | undefined>
+): boolean {
+  return messages.some((it) => (it?.errors?.length ?? 0) > 0);
 }

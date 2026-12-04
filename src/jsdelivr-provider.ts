@@ -1,6 +1,5 @@
 import { buildJSDelivrUrl } from "cdn-resolve";
 
-import { buildCdnPackageUrl } from "./cdn-package-url";
 import type {
   CdnBuildFailure,
   CdnBuildResponse,
@@ -9,10 +8,10 @@ import type {
   CdnProvider,
   PackageRequest,
 } from "./cdn-provider";
-import { readPlainTextBuildFailureReason } from "./cdn-provider";
+import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "./cdn-provider";
 import { isCommonJsImport } from "./package-entries";
 import { ANY_PACKAGE_VERSION } from "./package-versions";
-import { CdnImportsError } from "./plugin-error";
+import { CdnImportsError } from "./plugin-messages";
 import { isPublishedAssetPath } from "./published-file-probe";
 
 const JSDELIVR_BUILD_FAILURE_BANNER =

@@ -1,7 +1,9 @@
 import { posix } from "node:path";
 
-import type { Loader } from "esbuild";
+import type { Loader, OnLoadResult, OnResolveArgs, OnResolveResult } from "esbuild";
 
+import type { CdnResponse } from "./cdn-fetch";
+import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { isPublishedAssetPath } from "./published-file-probe";
 
 // https://esbuild.github.io/content-types/ lists the loaders esbuild enables by file extension.
@@ -53,7 +55,7 @@ function* listFileExtensions(pathname: string): Generator<string> {
 }
 
 /** Reads the extension of a URL path when it names a file type, such as `.woff2`; a version or a path with no dot has none. */
-export function readFileTypeExtension(pathname: string): string | undefined {
+function readFileTypeExtension(pathname: string): string | undefined {
   const extension = posix.extname(pathname);
   return FILE_TYPE_EXTENSION.test(extension) ? extension : undefined;
 }
@@ -93,4 +95,97 @@ export function selectModuleLoader(
     return undefined;
   }
   return "js";
+}
+
+/** Writes the error for a downloaded file that esbuild has no loader for, such as a font with no entry in the `loader` option. */
+function describeMissingLoader(responseUrl: URL): string {
+  const extension = readFileTypeExtension(responseUrl.pathname) ?? "";
+  return `No loader is configured for "${extension}" files: ${responseUrl.href}. Set a loader for the extension in esbuild's "loader" option, such as loader: { "${extension}": "file" }, or set the plugin's "defaultLoader" option.`;
+}
+
+/**
+ * Turns a downloaded file into what the loader hands esbuild: the contents, the loader that the
+ * final response URL selects, and the `pluginData` for the imports of the module. `owner` is
+ * the published package that the file belongs to, when the resolve step knew it.
+ * `importAttributes` are the attributes of the import, as in `with { type: "json" }`. The
+ * result is an error when esbuild has no loader for the file.
+ */
+export function createCdnModuleLoadResult(
+  context: CdnImportsContext,
+  file: Pick<CdnResponse, "url" | "contentType" | "contents">,
+  owner: Pick<CdnModuleData, "manifest" | "packageRootUrl"> | undefined,
+  importAttributes: Record<string, string> = {},
+): OnLoadResult {
+  const { resolvedOptions, build, debugLog } = context;
+  const responseUrl = new URL(file.url);
+  const loader = selectModuleLoader(responseUrl, file.contentType, {
+    configuredLoaders: build.initialOptions.loader,
+    defaultLoader: resolvedOptions.defaultLoader,
+    importType: importAttributes.type,
+  });
+
+  debugLog("Loaded file:", { url: file.url, loader });
+
+  if (loader === undefined) return { errors: [{ text: describeMissingLoader(responseUrl) }] };
+
+  return {
+    contents: file.contents,
+    loader,
+    pluginData: {
+      responseUrl: file.url,
+      manifest: owner?.manifest,
+      packageRootUrl: owner?.packageRootUrl,
+    } satisfies CdnModuleData,
+  };
+}
+
+// The loaders for which esbuild reads the extension of the module ID: for the name of the file
+// that it emits, and for the type of a data URL.
+const LOADERS_THAT_READ_THE_MODULE_ID = new Set(["file", "copy", "dataurl"]);
+
+/**
+ * Gives a module that esbuild emits as a file, or inlines as a data URL, a module ID without
+ * query and fragment.
+ *
+ * esbuild takes the extension from the text of the module ID after the last dot. The ID of
+ * `pkg/logo.svg` on esm.sh ends with `?raw=true` or `?target=es2022`. With that ID esbuild
+ * would name the emitted file `logo-<hash>.svg?raw=true`, and it would not know that a data
+ * URL holds an SVG.
+ *
+ * The query and fragment that the import itself has, as in `url(./a.woff2?v=3#iefix)`, go into
+ * `suffix`. esbuild writes a suffix after the path of the emitted file, as it does for a file
+ * on disk: `a-<hash>.woff2` is the file, and `./a-<hash>.woff2?v=3#iefix` is in the CSS. The
+ * loader gets the URL to request as `requestUrl`, without the fragment, which no server gets.
+ *
+ * The loader of a module is known here only from its URL. A URL with no extension that gets
+ * such a loader from the plugin's `defaultLoader` option is covered. Every other module keeps
+ * its URL as its ID.
+ */
+export function resolveEmittedFileUnderPlainName<Result extends OnResolveResult | null | undefined>(
+  context: CdnImportsContext,
+  args: Pick<OnResolveArgs, "path">,
+  result: Result,
+): Result | OnResolveResult {
+  if (result?.namespace !== "cdn-imports" || !result.path || result.external) return result;
+  const url = new URL(result.path);
+  if (!url.search && !url.hash) return result;
+  const loader = selectModuleLoader(url, null, {
+    configuredLoaders: context.build.initialOptions.loader,
+    defaultLoader: context.resolvedOptions.defaultLoader,
+  });
+  if (loader === undefined || !LOADERS_THAT_READ_THE_MODULE_ID.has(loader)) return result;
+
+  const requestUrl = new URL(url);
+  requestUrl.hash = "";
+  url.search = "";
+  url.hash = "";
+  return {
+    ...result,
+    path: url.href,
+    suffix: /[?#].*$/u.exec(args.path)?.[0] ?? "",
+    pluginData: {
+      ...(result.pluginData as CdnModuleData | undefined),
+      requestUrl: requestUrl.href,
+    } satisfies CdnModuleData,
+  };
 }

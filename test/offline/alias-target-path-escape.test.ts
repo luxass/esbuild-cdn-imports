@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { BuildOptions } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { readAliasedSubpath } from "../../src/esbuild-alias-option";
+import { readAliasedSubpath } from "../../src/esbuild-alias";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
@@ -13,7 +13,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // esbuild's `alias` option and an import in a module from a CDN.
 //
 // The plugin applies `alias` itself for an import in a CDN module, and resolves the target in
-// the working directory, as esbuild does (`src/esbuild-alias-resolver.ts`). The part of the
+// the working directory, as esbuild does (`src/cdn-module-import-resolver.ts`). The part of the
 // import behind the alias key goes behind the target as written. That part is text of a
 // package. Without a check, `react/../../../secret.txt` with the alias `react: "./shims/react"`
 // or `react: "preact/compat"` made esbuild read any file that the build machine can read, and

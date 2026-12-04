@@ -16,8 +16,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { createPackageVersionLock } from "../../src/package-version-lock";
-import { createPackageVersionLockfile } from "../../src/package-version-lockfile";
+import {
+  createPackageVersionLock,
+  createPackageVersionLockfile,
+} from "../../src/package-version-lockfile";
 import { buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { readBuildErrorTexts } from "./build-failure";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
@@ -31,7 +33,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // Now safe: a tag or range with a control character. The URL parser removes a line feed, so a
 // CDN can answer such a range, and the plugin once wrote a key that it could not read again:
 // each later build then failed when it started. An import with such a range is now a build
-// error (`src/package-request-check.ts`), and the lockfile neither stores nor reads such a key
+// error (`src/import-specifier.ts`), and the lockfile neither stores nor reads such a key
 // (`src/package-version-lockfile.ts`).
 //
 // By design, and still so: the lockfile is as trusted as the builds that wrote it. It holds no

@@ -6,9 +6,9 @@ import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import type { CdnPackageManifest } from "./package-entries";
 import { isCommonJsImport } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
-import type { PackageResolveMessages } from "./package-resolve-messages";
-import { addPackageResolveMessages } from "./package-resolve-messages";
 import { readDependencyRequest } from "./package-versions";
+import type { PackageResolveMessages } from "./plugin-messages";
+import { addPackageResolveMessages } from "./plugin-messages";
 import type { CdnBuildOptions } from "./plugin-options";
 import type { ProjectPackageJson } from "./project-package-json";
 import { isPublishedAssetPath } from "./published-file-probe";
@@ -290,7 +290,7 @@ function reportSecondPackageBuild(
  * module of a build and when a package becomes shared, so that the report does not depend on
  * which of the two comes first.
  */
-export function reportTwoBuildsOfSharedPackage(
+function reportTwoBuildsOfSharedPackage(
   context: CdnImportsContext,
   packageName: string,
 ): PackageResolveMessages {

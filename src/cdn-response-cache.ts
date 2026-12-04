@@ -80,7 +80,7 @@ export function resolveCdnResponseCacheSettings(cache: unknown): CdnResponseCach
  * cache directory. Never the system's temporary directory: another user of the machine could
  * write entries there, and the plugin would bundle them.
  */
-export function findDefaultCdnResponseCacheDirectory(workingDirectory: string): string {
+function findDefaultCdnResponseCacheDirectory(workingDirectory: string): string {
   const nodeModules = join(workingDirectory, "node_modules");
   if (existsSync(nodeModules)) {
     return join(nodeModules, ".cache", CDN_RESPONSE_CACHE_DIRECTORY_NAME);
@@ -90,7 +90,7 @@ export function findDefaultCdnResponseCacheDirectory(workingDirectory: string): 
 }
 
 /** Reports whether a URL names an exact package version on a CDN that the plugin knows, so that what it answers can never change. */
-export function isImmutableCdnUrl(url: URL): boolean {
+function isImmutableCdnUrl(url: URL): boolean {
   const named = findCdnProviderByUrl(url)?.readModulePackage(url);
   return named !== undefined && isExactNpmVersion(named.version);
 }

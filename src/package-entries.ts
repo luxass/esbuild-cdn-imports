@@ -3,6 +3,9 @@ import type { Exports } from "resolve.exports";
 import { exports as resolveExports, imports as resolveImports } from "resolve.exports";
 
 import { isExactNpmVersion } from "./package-versions";
+import { shortenUrlForMessage, CdnImportsError, CdnRequestError } from "./plugin-messages";
+import type { RequestLimits } from "./request-limits";
+import { describeLimitReached } from "./request-limits";
 
 export interface CdnPackageManifest {
   [field: string]: unknown;
@@ -204,4 +207,101 @@ export function getDeclaredDependency(
   if (range !== undefined) return { range, peer: false };
   const peerRange = readOwnRange(manifest.peerDependencies, name);
   return peerRange === undefined ? undefined : { range: peerRange, peer: true };
+}
+
+/** The package that a file path belongs to: its name for the error text, and its root URL, which ends in `/`. */
+export interface PackageFileOwner {
+  name: string;
+  packageRootUrl: string;
+}
+
+/**
+ * Joins a file path with the root URL of its package. The path is text from a `package.json`:
+ * an `exports` or `imports` target, `main`, `module`, `browser`, or the entry of a nested
+ * `package.json`. Throws a `CdnImportsError` when the result is not a URL below the root:
+ * `../` leaves the package, and `//host/`, the same with backslashes, or a full URL leaves
+ * the CDN. Node rejects such a target in `exports` and `imports` too. Throws a `CdnRequestError` for a path above
+ * `limits.maxUrlLength`: a pattern in `exports` can make a path of a megabyte from a short
+ * import, and the check here is in front of each step that would copy it.
+ */
+export function resolvePackageFileUrl(
+  file: string,
+  owner: PackageFileOwner,
+  limits: RequestLimits,
+  // The entry of a nested `package.json` starts at the directory of that file.
+  base: string = owner.packageRootUrl,
+): URL {
+  const { name, packageRootUrl } = owner;
+  if (packageRootUrl.length + file.length > limits.maxUrlLength) {
+    throw new CdnRequestError(
+      describeLimitReached(
+        "maxUrlLength",
+        limits,
+        packageRootUrl + file,
+        `the URL has ${packageRootUrl.length + file.length} characters`,
+      ),
+    );
+  }
+  const url = URL.canParse(file, base) ? new URL(file, base) : undefined;
+  if (!url?.href.startsWith(packageRootUrl)) {
+    throw new CdnImportsError(
+      `Cannot resolve the file ${JSON.stringify(shortenUrlForMessage(file))} of ${name}: the package.json names a file outside the package. A file of this package is below ${packageRootUrl}.`,
+    );
+  }
+  return url;
+}
+
+/** A `browser` field entry: a file of the declaring package, another module, or `false` for none. */
+export type BrowserReplacement = { file: string } | { module: string } | false;
+
+function readBrowserMap(manifest: CdnPackageManifest): Record<string, unknown> | undefined {
+  const { browser } = manifest;
+  return typeof browser === "object" && browser !== null ? browser : undefined;
+}
+
+function readBrowserReplacement(
+  map: Record<string, unknown>,
+  key: string,
+): BrowserReplacement | undefined {
+  if (!Object.hasOwn(map, key)) return undefined;
+  const replacement = map[key];
+  if (replacement === false) return false;
+  if (typeof replacement !== "string") return undefined;
+  // "./shim.js" is a file of the declaring package; "shim-package" names another module.
+  return /^\.{0,2}\//u.test(replacement)
+    ? { file: replacement.replace(/^\.?\/+/u, "") }
+    : { module: replacement };
+}
+
+/** Finds the `browser` replacement for a package file such as `./lib/node`, with or without its extension. */
+export function findBrowserFileReplacement(
+  manifest: CdnPackageManifest,
+  packageFile: string,
+): BrowserReplacement | undefined {
+  const map = readBrowserMap(manifest);
+  if (!map) return undefined;
+  const base = packageFile.replace(/\/$/u, "");
+  const candidates = [
+    packageFile,
+    `${base}.js`,
+    `${base}.json`,
+    `${base}/index.js`,
+    `${base}/index.json`,
+  ];
+  for (const candidate of candidates) {
+    // Published maps write the same file as "./lib/node.js" or "lib/node.js".
+    const replacement =
+      readBrowserReplacement(map, candidate) ?? readBrowserReplacement(map, candidate.slice(2));
+    if (replacement !== undefined) return replacement;
+  }
+  return undefined;
+}
+
+/** Finds the `browser` replacement for a bare import such as `util` inside the declaring package. */
+export function findBrowserModuleReplacement(
+  manifest: CdnPackageManifest,
+  specifier: string,
+): BrowserReplacement | undefined {
+  const map = readBrowserMap(manifest);
+  return map ? readBrowserReplacement(map, specifier) : undefined;
 }

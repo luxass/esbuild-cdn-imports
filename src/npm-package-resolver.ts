@@ -6,7 +6,7 @@ import type {
   CdnModuleData,
   PublishedFallbackRequest,
 } from "./cdn-imports-context";
-import type { BuiltPackageUrl } from "./cdn-provider";
+import type { BuiltPackageUrl, CdnProvider } from "./cdn-provider";
 import {
   isJavaScriptPackageRequest,
   isSharedPackage,
@@ -15,27 +15,25 @@ import {
   recordJavaScriptPackageMode,
   reportPackageVersionConflict,
 } from "./duplicate-package-report";
-import { isExternalImport } from "./import-specifier";
+import { isExternalImport, describeUnsafePackageRequest } from "./import-specifier";
 import { getDeclaredDependency } from "./package-entries";
 import type { PackageImporter, PackageRequestImporter } from "./package-importer";
 import { describeCdnModuleImporter } from "./package-importer";
-import { describeUnsafePackageRequest } from "./package-request-check";
 import {
   planCdnBuildThatImportGets,
   planPackageRequest,
   readConfiguredPackageSettings,
 } from "./package-request-plan";
 import { askPackageResolveHook } from "./package-resolve-hook";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
-import { describeMissingFrozenLockfileEntry } from "./package-version-lock";
+import { describeMissingFrozenLockfileEntry } from "./package-version-lockfile";
 import {
   findExactPackageVersion,
   findVersionInImporterDeclaredRange,
   resolvePackageVersion,
   warnUnresolvedPackageVersion,
 } from "./package-version-resolver";
-import { isExactNpmVersion } from "./package-versions";
-import { pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
+import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
 import type { CdnBuildOptions, PackageResolveOverride } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
 import { resolveSharedPackageCommonJsView } from "./shared-package-commonjs-view";
@@ -269,28 +267,21 @@ export async function resolveNpmPackage(
 }
 
 /**
- * Reports whether a `versions` pin can stand in for the range that an importing package
- * declares for a regular dependency. A pin that is a tag or a range has the major version of
- * the exact version that it means, so that version is selected first, as it is for the app's
- * own import. Without it, a pin such as `^2.0.0` would replace a declared `^1.0.0`.
+ * Finds the exact version that a `versions` pin means: the version that the app's own import of
+ * the package gets. A pin that is a tag or a range has the major version of that exact version,
+ * so it is compared with a range by that version. An exact pin costs no request.
  */
-async function pinAllowsDeclaredRange(
+async function findPinnedPackageVersion(
   context: CdnImportsContext,
-  request: { name: string; version: string },
+  provider: CdnProvider,
+  packageName: string,
   pin: string,
-  kind: OnResolveArgs["kind"],
-): Promise<boolean> {
-  if (isExactNpmVersion(pin)) return pinSatisfiesRequest(pin, request.version);
-  const { provider } = planPackageRequest(context.resolvedOptions, context.build.initialOptions, {
-    name: request.name,
-    subpath: "",
-    kind,
-  });
-  const pinned = await findExactPackageVersion(context, provider, request.name, pin, {
+): Promise<string> {
+  const pinned = await findExactPackageVersion(context, provider, packageName, pin, {
     origin: "user-file",
   });
-  // A pin whose exact version the CDN does not give has nothing to compare.
-  return pinSatisfiesRequest(pinned.version, request.version);
+  // A pin whose exact version the CDN does not give stays as written: nothing to compare.
+  return pinned.version;
 }
 
 /**
@@ -326,12 +317,25 @@ export async function resolveBareCdnImport(
   const pin = versions[parsed.name] || (request && versions[request.name]);
   if (request) parsed.name = request.name;
 
+  // A pin must not replace a declared range of another major version, as `^2.0.0` for `^1.0.0`.
+  const pinnedVersion =
+    pin && request && !declared.peer
+      ? await findPinnedPackageVersion(
+          context,
+          planPackageRequest(context.resolvedOptions, context.build.initialOptions, {
+            name: request.name,
+            subpath: "",
+            kind,
+          }).provider,
+          request.name,
+          pin,
+        )
+      : undefined;
   let pinConflict: string | undefined;
   if (
-    pin &&
     request &&
-    !declared.peer &&
-    !(await pinAllowsDeclaredRange(context, request, pin, kind))
+    pinnedVersion !== undefined &&
+    !pinSatisfiesRequest(pinnedVersion, request.version)
   ) {
     // A dependency may need another major version than the app uses, as wrap-ansi@7 needs
     // ansi-styles@4. A peer dependency is different: it must be the app's own copy.
@@ -402,18 +406,15 @@ export async function resolveBuiltPackageUrlImport(
     // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
     // React). The user's pin must win there too, or the bundle gets a second copy. A range pin
     // is resolved as it is for the app's own import, so that it compares as an exact version.
-    const pinned = await findExactPackageVersion(context, provider, named.name, pin, {
-      origin: "user-file",
-    });
+    const pinned = await findPinnedPackageVersion(context, provider, named.name, pin);
     const pinApplies =
-      pinned.version === version ||
-      pinSatisfiesRequest(pinned.version, version) ||
+      pinned === version ||
+      pinSatisfiesRequest(pinned, version) ||
       // The CDN chose the exact version on another major line than the pin. The importing
       // package may still accept the pin: its declared range says so, and the URL does not.
       (isExactNpmVersion(version) &&
-        (await findVersionInImporterDeclaredRange(context, importer, named.name, [
-          pinned.version,
-        ])) !== undefined);
+        (await findVersionInImporterDeclaredRange(context, importer, named.name, [pinned])) !==
+          undefined);
     if (pinApplies) {
       // The pin as written: the request below resolves it like the pin of the app's own import,
       // so a version on the same major line that the build already has does not replace it.

@@ -21,7 +21,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // - Each table that is keyed by a package name from a specifier, a `package.json`, or the
 //   lockfile is a `Map`, an object without a prototype (`versions` and `packages` in
 //   `src/plugin-options.ts`), or is read with `Object.hasOwn` (`readOwnRange` in
-//   `src/package-entries.ts`, `readBrowserReplacement` in `src/package-browser-map.ts`,
+//   `src/package-entries.ts`, `readBrowserReplacement` in `src/package-entries.ts`,
 //   `findPackageSettings` in `src/package-request-plan.ts`).
 const serve = useCdnHttp();
 

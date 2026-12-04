@@ -7,13 +7,13 @@ import type {
   CdnModuleData,
   PublishedFallbackRequest,
 } from "./cdn-imports-context";
-import { createCdnModuleLoadResult } from "./cdn-module-load-result";
 import type { CdnBuildFailure, CdnProvider } from "./cdn-provider";
 import { cdnProviders } from "./cdn-provider-registry";
 import {
   isJavaScriptPackageRequest,
   recordPublishedFilesInPlaceOfBuild,
 } from "./duplicate-package-report";
+import { createCdnModuleLoadResult } from "./module-loader-selection";
 import {
   DISABLED_MODULE_CONTENTS,
   DISABLED_MODULE_NAMESPACE,

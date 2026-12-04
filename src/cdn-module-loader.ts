@@ -6,9 +6,9 @@ import {
 } from "./cdn-build-fallback";
 import { fetchCdnModule } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
-import { createCdnModuleLoadResult } from "./cdn-module-load-result";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
-import { CdnImportsError } from "./plugin-error";
+import { createCdnModuleLoadResult } from "./module-loader-selection";
+import { CdnImportsError } from "./plugin-messages";
 
 /**
  * Downloads a `cdn-imports` module; relative imports in it resolve against the final response

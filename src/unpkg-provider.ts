@@ -12,7 +12,7 @@ import type {
 import { readPlainTextBuildFailureReason } from "./cdn-provider";
 import { URL_RE } from "./import-specifier";
 import { isCommonJsImport } from "./package-entries";
-import { CdnImportsError } from "./plugin-error";
+import { CdnImportsError } from "./plugin-messages";
 import type { CdnBuildOptions } from "./plugin-options";
 
 // The body of a 500 from esm.unpkg.com. It names no cause.

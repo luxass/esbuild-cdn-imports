@@ -5,15 +5,14 @@ import { join } from "node:path";
 import { parsePackage } from "cdn-resolve";
 import { describe, expect, it } from "vitest";
 
-import { buildCdnPackageUrl } from "../../src/cdn-package-url";
+import { isCdnUrlPath, resolveCdnUrlPath } from "../../src/cdn-module-import-resolver";
 import type { CdnProvider } from "../../src/cdn-provider";
-import { readPlainTextBuildFailureReason } from "../../src/cdn-provider";
+import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "../../src/cdn-provider";
 import { esmShProvider } from "../../src/esm-sh-provider";
 import { isRuntimeSchemeImport } from "../../src/import-specifier";
 import { jsdelivrProvider } from "../../src/jsdelivr-provider";
-import { isCdnUrlPath, resolveCdnUrlPath } from "../../src/module-url";
-import { findBrowserFileReplacement } from "../../src/package-browser-map";
 import {
+  findBrowserFileReplacement,
   declaresNoSideEffects,
   selectPackageEntry,
   selectPackageImport,

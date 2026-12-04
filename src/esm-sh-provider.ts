@@ -14,7 +14,7 @@ import type {
 import { readPlainTextBuildFailureReason } from "./cdn-provider";
 import { isCommonJsImport } from "./package-entries";
 import { ANY_PACKAGE_VERSION } from "./package-versions";
-import { CdnImportsError } from "./plugin-error";
+import { CdnImportsError } from "./plugin-messages";
 import type { CdnBuildOptions } from "./plugin-options";
 
 /**

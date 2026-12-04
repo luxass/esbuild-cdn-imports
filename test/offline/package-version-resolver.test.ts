@@ -11,7 +11,7 @@ import type { PackageImporter } from "../../src/package-importer";
 import {
   lookUpLockedPackageVersion,
   recordLockedPackageVersion,
-} from "../../src/package-version-lock";
+} from "../../src/package-version-lockfile";
 import { resolvePackageVersion } from "../../src/package-version-resolver";
 import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";

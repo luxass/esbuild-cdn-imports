@@ -1,4 +1,3 @@
-import type { BuildFailure, BuildOptions } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -9,11 +8,18 @@ import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import { unpkgProvider } from "../../src/unpkg-provider";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+  readErrorTexts,
+  buildCdnCaseFailure,
+} from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn } from "./synthetic-cdn-packages";
 import {
-  cdnModuleIds,
   syntheticCdns,
   syntheticLibrary,
   syntheticManifest,
@@ -72,31 +78,6 @@ function fallbackWarning(parts: {
 }
 
 const bothFailed = "A CDN build failed, and published files could not replace it.";
-
-async function buildFailureOf(
-  source: string,
-  plugin: Options,
-  options: BuildOptions = {},
-): Promise<BuildFailure> {
-  try {
-    await buildCdnCaseWithWarnings(source, plugin, options);
-  } catch (error) {
-    return error as BuildFailure;
-  }
-  throw new Error("Expected the build to fail");
-}
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
-
-function errorsOf(failure: BuildFailure): string[] {
-  return failure.errors.map(({ text }) => text);
-}
 
 const appSource = 'export { value as actual } from "pkg@1.0.0";';
 const publishedValue = 'export const value = "published";';
@@ -171,8 +152,8 @@ describe("each shape of a failed build", () => {
       ]);
       const result = await buildCdnCaseWithWarnings(appSource, cdn.options);
 
-      expect(valueOf(result)).toBe("published");
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe("published");
+      expect(readWarningTexts(result)).toEqual([
         fallbackWarning({ label: cdn.label, buildUrl, reason, status, replacedBy: entryUrl }),
       ]);
       // The published file is loaded under the module ID of the build, so it is one module.
@@ -188,7 +169,7 @@ describe("each shape of a failed build", () => {
         ...cdn.options,
         packages: { pkg: { mode: "published" } },
       });
-      expect(valueOf(result)).toBe("published");
+      expect(readBuildValue(result)).toBe("published");
       expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("pkg@1.0.0/index.js")]);
     });
   });
@@ -326,8 +307,8 @@ describe('a failed build with mode: "cdn-build" stays what it is', () => {
       async (choice) => {
         const buildUrl = cdn.buildUrl("pkg@1.0.0");
         serve(failedBuild(buildUrl, 404, "could not resolve build entry"));
-        const failure = await buildFailureOf(appSource, { ...cdn.options, ...choice.options });
-        expect(errorsOf(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
+        const failure = await buildCdnCaseFailure(appSource, { ...cdn.options, ...choice.options });
+        expect(readErrorTexts(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
       },
     );
   });
@@ -339,7 +320,7 @@ describe('a failed build with mode: "cdn-build" stays what it is', () => {
       ...jsdelivr.options,
       ...choice.options,
     });
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       `jsDelivr could not build ${buildUrl} as an ES module: failed to resolve an internal import. The bundle contains jsDelivr's error stub. Set mode: "published" for this package in the "packages" option, or use another CDN for it.`,
     ]);
     expect(result.outputFiles?.[0]?.text).toContain("throw new Error(");
@@ -357,8 +338,8 @@ describe('a failed build with mode: "cdn-build" stays what it is', () => {
     async ({ status, body }) => {
       const buildUrl = unpkg.buildUrl("pkg@1.0.0");
       serve(failedBuild(buildUrl, status, body));
-      const failure = await buildFailureOf(appSource, { ...unpkg.options, mode: "cdn-build" });
-      expect(errorsOf(failure)).toEqual([`failed to load ${buildUrl}: ${status}`]);
+      const failure = await buildCdnCaseFailure(appSource, { ...unpkg.options, mode: "cdn-build" });
+      expect(readErrorTexts(failure)).toEqual([`failed to load ${buildUrl}: ${status}`]);
     },
   );
 
@@ -374,8 +355,8 @@ describe('a failed build with mode: "cdn-build" stays what it is', () => {
       mode: "cdn-build",
       resolvePackage: () => ({ mode: "auto" }),
     });
-    expect(valueOf(result)).toBe("published");
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toBe("published");
+    expect(readWarningTexts(result)).toEqual([
       fallbackWarning({
         label: "jsDelivr",
         buildUrl,
@@ -393,17 +374,17 @@ describe("a URL that is no package request gets no published files", () => {
 
     it("is a load error for a build URL that a file of the user imports", async () => {
       serve(failedBuild(buildUrl, 404, "could not resolve build entry"));
-      const failure = await buildFailureOf(`import "${buildUrl}";`, cdn.options);
-      expect(errorsOf(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
+      const failure = await buildCdnCaseFailure(`import "${buildUrl}";`, cdn.options);
+      expect(readErrorTexts(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
     });
 
     it("is a load error for a build URL that the resolvePackage hook returns", async () => {
       serve(failedBuild(buildUrl, 404, "could not resolve build entry"));
-      const failure = await buildFailureOf('import "pkg";', {
+      const failure = await buildCdnCaseFailure('import "pkg";', {
         ...cdn.options,
         resolvePackage: () => ({ url: buildUrl }),
       });
-      expect(errorsOf(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
+      expect(readErrorTexts(failure)).toEqual([`failed to load ${buildUrl}: 404`]);
     });
   });
 
@@ -411,7 +392,7 @@ describe("a URL that is no package request gets no published files", () => {
     const buildUrl = jsdelivr.buildUrl("pkg@1.0.0");
     serve([cdnBody(buildUrl, jsdelivrStub("failed to resolve an internal import"))]);
     const result = await buildCdnCaseWithWarnings(`import "${buildUrl}";`, jsdelivr.options);
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(`jsDelivr could not build ${buildUrl} as an ES module`),
     ]);
     expect(result.outputFiles?.[0]?.text).toContain("throw new Error(");
@@ -425,8 +406,8 @@ describe("a URL that is no package request gets no published files", () => {
       cdnBody(esmSh.buildUrl("pkg@1.0.0"), 'export * from "/pkg@1.0.0/es2022/pkg.mjs";'),
       ...failedBuild(buildFile, 404, "could not resolve build entry"),
     ]);
-    const failure = await buildFailureOf(appSource, esmSh.options);
-    expect(errorsOf(failure)).toEqual([`failed to load ${buildFile}: 404`]);
+    const failure = await buildCdnCaseFailure(appSource, esmSh.options);
+    expect(readErrorTexts(failure)).toEqual([`failed to load ${buildFile}: 404`]);
   });
 });
 
@@ -444,8 +425,8 @@ describe("the published files that replace a build", () => {
         cdnBody(cdn.fileUrl("pkg@1.0.0/dist/pkg.mjs"), publishedValue),
       ]);
       const result = await buildCdnCaseWithWarnings(appSource, cdn.options);
-      expect(valueOf(result)).toBe("published");
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe("published");
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining(
           `The bundle contains ${cdn.fileUrl("pkg@1.0.0/dist/pkg.mjs")} in its place.`,
         ),
@@ -474,11 +455,11 @@ describe("the published files that replace a build", () => {
         `,
         cdn.options,
       );
-      expect(valueOf(result)).toEqual([true, 1]);
+      expect(readBuildValue(result)).toEqual([true, 1]);
       expect(cdnModuleIds(result)).toEqual([cdn.buildUrl("lib@1.0.0"), buildUrl].sort());
       // One warning for the module, and no report of two modes: both importers get the
       // published files.
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
       ]);
     });
@@ -512,7 +493,7 @@ describe("the published files that replace a build", () => {
         ...syntheticPackage(cdn, "cdn-build", "dep@2.3.0", 'export const version = "2.3.0";'),
       ]);
       const result = await buildCdnCaseWithWarnings(appSource, cdn.options);
-      expect(valueOf(result)).toEqual(["helper", "browser", "internal", "2.3.0"]);
+      expect(readBuildValue(result)).toEqual(["helper", "browser", "internal", "2.3.0"]);
       expect(cdnModuleIds(result)).toEqual(
         [
           buildUrl,
@@ -522,7 +503,7 @@ describe("the published files that replace a build", () => {
           cdn.buildUrl("dep@2.3.0"),
         ].sort(),
       );
-      expect(warningsOf(result)).toHaveLength(1);
+      expect(readWarningTexts(result)).toHaveLength(1);
     });
 
     it("replace the build of a subpath, with the file that a probe finds for it", async () => {
@@ -539,9 +520,9 @@ describe("the published files that replace a build", () => {
         'export { value as actual } from "pkg@1.0.0/feature";',
         cdn.options,
       );
-      expect(valueOf(result)).toBe("published");
+      expect(readBuildValue(result)).toBe("published");
       expect(cdnModuleIds(result)).toEqual([subpathBuild]);
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         fallbackWarning({
           label: cdn.label,
           buildUrl: subpathBuild,
@@ -565,9 +546,9 @@ describe("the published files that replace a build", () => {
         'export { value as actual } from "pkg";',
         cdn.options,
       );
-      expect(valueOf(result)).toBe("published");
+      expect(readBuildValue(result)).toBe("published");
       expect(cdnModuleIds(result)).toEqual([exactBuild]);
-      expect(warningsOf(result)).toEqual([
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining(
           `The bundle contains ${cdn.fileUrl("pkg@1.4.0/index.js")} in its place.`,
         ),
@@ -585,7 +566,7 @@ describe("the published files that replace a build", () => {
         'import ids from "pkg@1.0.0"; export const actual = ids;',
         cdn.options,
       );
-      expect(valueOf(result)).toEqual(["MIT", "ISC"]);
+      expect(readBuildValue(result)).toEqual(["MIT", "ISC"]);
     });
 
     it("replace the build for a dynamic import too", async () => {
@@ -595,7 +576,7 @@ describe("the published files that replace a build", () => {
         cdn.options,
       );
       expect(cdnModuleIds(result)).toEqual([buildUrl]);
-      expect(warningsOf(result)).toHaveLength(1);
+      expect(readWarningTexts(result)).toHaveLength(1);
     });
 
     it("are an empty module when the browser field of the package turns its entry off", async () => {
@@ -607,8 +588,8 @@ describe("the published files that replace a build", () => {
         'import pkg from "pkg@1.0.0"; export const actual = Object.keys(pkg);',
         cdn.options,
       );
-      expect(valueOf(result)).toEqual([]);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toEqual([]);
+      expect(readWarningTexts(result)).toEqual([
         fallbackWarning({
           label: cdn.label,
           buildUrl,
@@ -634,7 +615,7 @@ describe("the published files that replace a build", () => {
         return { cdn: "jsdelivr" };
       },
     });
-    expect(valueOf(result)).toBe("published");
+    expect(readBuildValue(result)).toBe("published");
     expect(cdnModuleIds(result)).toEqual([buildUrl]);
     expect(calls).toBe(1);
   });
@@ -651,8 +632,8 @@ describe("the published files that replace a build", () => {
       cdnBody(otherBuild, 'export const value = "other";'),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource, jsdelivr.options);
-    expect(valueOf(result)).toBe("other");
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toBe("other");
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining(`The bundle contains ${otherBuild} in its place.`),
     ]);
   });
@@ -665,8 +646,8 @@ describe("a failed build whose published files fail too", () => {
       ...failedBuild(buildUrl, 404, "Couldn't find the requested file."),
       syntheticManifest(jsdelivr, "pkg", "1.0.0", "1.0.0", { exports: { ".": "./index.js" } }),
     ]);
-    const failure = await buildFailureOf('import "pkg@1.0.0/missing";', jsdelivr.options);
-    expect(errorsOf(failure)).toEqual([
+    const failure = await buildCdnCaseFailure('import "pkg@1.0.0/missing";', jsdelivr.options);
+    expect(readErrorTexts(failure)).toEqual([
       expect.stringMatching(
         new RegExp(
           `^${bothFailed.replaceAll(".", "\\.")} jsDelivr could not build ${buildUrl.replaceAll(/[.+?]/gu, "\\$&")}: Couldn't find the requested file \\(HTTP 404\\)\\. Published files of pkg@1\\.0\\.0/missing: .*missing`,
@@ -685,8 +666,8 @@ describe("a failed build whose published files fail too", () => {
       syntheticManifest(esmSh, "pkg", "1.0.0", "1.0.0"),
       { url: entryUrl, response: () => new HttpResponse(null, { status: 404 }) },
     ]);
-    const failure = await buildFailureOf(appSource, esmSh.options);
-    expect(errorsOf(failure)).toEqual([
+    const failure = await buildCdnCaseFailure(appSource, esmSh.options);
+    expect(readErrorTexts(failure)).toEqual([
       `${bothFailed} esm.sh could not build ${buildUrl}: cjsModuleLexer: failed to parse module (HTTP 500). Published files of pkg@1.0.0: failed to load ${entryUrl}: 404`,
     ]);
   });
@@ -701,8 +682,8 @@ describe("a failed build whose published files fail too", () => {
       // Without a `package.json` the plugin requests the package URL as written.
       { url: rootUrl, response: notFound },
     ]);
-    const failure = await buildFailureOf('import "pkg@9.9.9";', jsdelivr.options);
-    expect(errorsOf(failure)).toEqual([
+    const failure = await buildCdnCaseFailure('import "pkg@9.9.9";', jsdelivr.options);
+    expect(readErrorTexts(failure)).toEqual([
       `${bothFailed} jsDelivr could not build ${buildUrl}: Couldn't find the requested file (HTTP 404). Published files of pkg@9.9.9: failed to load ${rootUrl}: 404`,
     ]);
   });
@@ -713,11 +694,11 @@ describe("a failed build whose published files fail too", () => {
       ...failedBuild(buildUrl, 404, "Couldn't find the requested file."),
       syntheticManifest(jsdelivr, "pkg", "1.0.0", "1.0.0", { browser: { "./index.js": "other" } }),
     ]);
-    const failure = await buildFailureOf(appSource, {
+    const failure = await buildCdnCaseFailure(appSource, {
       ...jsdelivr.options,
       resolvePackage: (request) => (request.name === "other" ? { external: true } : undefined),
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `${bothFailed} jsDelivr could not build ${buildUrl}: Couldn't find the requested file (HTTP 404). Published files of pkg@1.0.0: the entry is the external import "other".`,
     ]);
   });
@@ -744,8 +725,8 @@ describe("the report of two modes after published files replaced a build", () =>
          export const actual = [value, require("pkg").value];`,
         { ...cdn.options, versions: { pkg: "1.0.0" } },
       );
-      expect(valueOf(result)).toEqual(["published", "published"]);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toEqual(["published", "published"]);
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
       ]);
       expect(cdnModuleIds(result)).toEqual([buildUrl]);
@@ -774,8 +755,8 @@ describe("the report of two modes after published files replaced a build", () =>
           ...cdn.options,
         },
       );
-      expect(valueOf(result)).toBe("published");
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe("published");
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
       ]);
     });
@@ -798,8 +779,8 @@ describe("the report of two modes after published files replaced a build", () =>
         ...cdn.options,
         versions: { pkg: "1.0.0" },
       });
-      expect(valueOf(result)).toBe("built");
-      expect(warningsOf(result).sort()).toEqual([
+      expect(readBuildValue(result)).toBe("built");
+      expect(readWarningTexts(result).sort()).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
         'Two modes of one package are in the bundle: pkg@1.0.0 as a CDN build, which pkg@1.0.0 requires, and as published files, which <stdin> imports. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.',
       ]);
@@ -820,8 +801,8 @@ describe("the report of two modes after published files replaced a build", () =>
     it("is written when another build of the package is in the bundle", async () => {
       serve(twoBuilds());
       const result = await buildCdnCaseWithWarnings(twoBuildsSource, cdn.options);
-      expect(valueOf(result)).toEqual(["published", "built"]);
-      expect(warningsOf(result).sort()).toEqual([
+      expect(readBuildValue(result)).toEqual(["published", "built"]);
+      expect(readWarningTexts(result).sort()).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
         twoModes,
       ]);
@@ -829,11 +810,11 @@ describe("the report of two modes after published files replaced a build", () =>
 
     it('is a build error with duplicates: "error"', async () => {
       serve(twoBuilds());
-      const failure = await buildFailureOf(twoBuildsSource, {
+      const failure = await buildCdnCaseFailure(twoBuildsSource, {
         ...cdn.options,
         duplicates: "error",
       });
-      expect(errorsOf(failure)).toEqual([twoModes]);
+      expect(readErrorTexts(failure)).toEqual([twoModes]);
     });
   });
 });
@@ -861,8 +842,8 @@ describe("a rebuild of one esbuild context", () => {
             : []),
         ]);
         const result = await watch.rebuild();
-        expect(valueOf(result), `${build} build`).toBe("published");
-        expect(warningsOf(result), `${build} build`).toEqual([
+        expect(readBuildValue(result), `${build} build`).toBe("published");
+        expect(readWarningTexts(result), `${build} build`).toEqual([
           expect.stringContaining("Published files replaced a CDN build that failed."),
         ]);
         serve.verify();
@@ -888,13 +869,13 @@ describe("a rebuild of one esbuild context", () => {
         ...failedBuild(buildUrl, 500, "Failed to bundle pkg@1.0.0 as ESM."),
         ...syntheticPackage(jsdelivr, "published", "pkg@1.0.0", publishedValue),
       ]);
-      expect(valueOf(await watch.rebuild())).toBe("published");
+      expect(readBuildValue(await watch.rebuild())).toBe("published");
       serve.verify();
 
       serve([cdnBody(buildUrl, 'export const value = "built";')]);
       const second = await watch.rebuild();
-      expect(valueOf(second)).toBe("built");
-      expect(warningsOf(second)).toEqual([]);
+      expect(readBuildValue(second)).toBe("built");
+      expect(readWarningTexts(second)).toEqual([]);
     } finally {
       await watch.dispose();
     }

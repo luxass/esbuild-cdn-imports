@@ -2,7 +2,8 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, expect } from "vitest";
 
-interface Route {
+/** One answer of the CDN model for one URL. */
+export interface Route {
   method?: "GET" | "HEAD";
   url: string;
   response: () => Response;
@@ -78,4 +79,15 @@ export function cdnBody(url: string, body: string): Route {
 /** Serves npm package metadata from the provider's raw package path. */
 export function cdnManifest(url: string, manifest: Record<string, unknown>): Route {
   return { url, response: () => HttpResponse.json(manifest) };
+}
+
+/** Serves bytes with exactly this content type, or with no content-type header at all. */
+export function cdnBytes(url: string, bytes: Uint8Array, contentType?: string): Route {
+  const headers = contentType === undefined ? undefined : { "content-type": contentType };
+  return { url, response: () => new HttpResponse(bytes, { headers }) };
+}
+
+/** Answers 404, as a CDN does for a file that a package does not contain. */
+export function cdnMissing(url: string): Route {
+  return { url, response: () => new HttpResponse(null, { status: 404 }) };
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
+import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // The `network` option: which hosts and protocols the plugin can request.

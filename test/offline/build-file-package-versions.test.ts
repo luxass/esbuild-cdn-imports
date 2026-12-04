@@ -1,16 +1,17 @@
-import type { BuildFailure } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+  buildCdnCaseFailure,
+} from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn } from "./synthetic-cdn-packages";
-import {
-  cdnModuleIds,
-  syntheticCdns,
-  syntheticLibrary,
-  syntheticPackage,
-} from "./synthetic-cdn-packages";
+import { syntheticCdns, syntheticLibrary, syntheticPackage } from "./synthetic-cdn-packages";
 
 // A CDN build can name a file of another package by path, as esm.sh's build of `react-dom`
 // names `/react@19.1.0/es2022/react.mjs`. The plugin uses such a path as written: it is no
@@ -20,23 +21,6 @@ import {
 const serve = useCdnHttp();
 
 const [esmSh, jsdelivr, unpkg] = syntheticCdns as [SyntheticCdn, SyntheticCdn, SyntheticCdn];
-
-async function buildFailureOf(source: string, options: Options): Promise<BuildFailure> {
-  try {
-    await buildCdnCaseWithWarnings(source, options);
-  } catch (error) {
-    return error as BuildFailure;
-  }
-  throw new Error("Expected the build to fail");
-}
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
 
 const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const libraryBody = (dependencySpecifier: string) =>
@@ -83,24 +67,24 @@ describe.each(filePaths)(
     it("is used as written, and its version is reported as the second version of a shared package", async () => {
       serve(routes());
       const result = await buildCdnCaseWithWarnings(appSource, options);
-      expect(valueOf(result)).toEqual(["1.4.0", "1.2.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.0"]);
       // The path is not rewritten: the file is a module of the bundle.
       expect(cdnModuleIds(result)).toEqual(
         [cdn.buildUrl("dep@1.4.0"), cdn.buildUrl("lib@1.0.0"), fileUrl].sort(),
       );
-      expect(warningsOf(result)).toEqual([twoVersionsText]);
+      expect(readWarningTexts(result)).toEqual([twoVersionsText]);
     });
 
     it('is a build error with duplicates: "error", and the file is not requested', async () => {
       serve(routes().filter((route) => route.url !== fileUrl));
-      const failure = await buildFailureOf(appSource, { ...options, duplicates: "error" });
+      const failure = await buildCdnCaseFailure(appSource, { ...options, duplicates: "error" });
       expect(failure.errors.map(({ text }) => text)).toEqual([twoVersionsText]);
     });
 
     it('is silent with duplicates: "ignore"', async () => {
       serve(routes());
       const result = await buildCdnCase(appSource, { ...options, duplicates: "ignore" });
-      expect(valueOf(result)).toEqual(["1.4.0", "1.2.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.0"]);
     });
 
     it("is not reported for a package that is not shared", async () => {
@@ -119,7 +103,7 @@ describe.each(filePaths)(
         `,
         options,
       );
-      expect(valueOf(result)).toEqual(["1.2.0", "2.0.0"]);
+      expect(readBuildValue(result)).toEqual(["1.2.0", "2.0.0"]);
     });
 
     it("is not reported when its version is the one that the bundle has", async () => {
@@ -129,7 +113,7 @@ describe.each(filePaths)(
         cdnBody(url("dep@1.4.0"), dependencyBody("1.4.0")),
       ]);
       const result = await buildCdnCase(appSource, options);
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
     });
 
     it("is shared by a later range request, so that no CDN is asked what the range means", async () => {
@@ -146,7 +130,7 @@ describe.each(filePaths)(
         'export { libraryVersion as actual } from "lib@1.0.0";',
         options,
       );
-      expect(valueOf(result)).toBe("1.2.0");
+      expect(readBuildValue(result)).toBe("1.2.0");
       expect(cdnModuleIds(result)).toContain(cdn.buildUrl("dep@1.2.0"));
     });
   },
@@ -170,7 +154,7 @@ describe("what the plugin does not record", () => {
       `,
       esmSh.options,
     );
-    expect(valueOf(result)).toEqual(["1.4.0", "1.2.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.0"]);
   });
 
   it("a path whose version is a tag or a range", async () => {
@@ -181,7 +165,7 @@ describe("what the plugin does not record", () => {
       cdnBody(fileUrl, dependencyBody("1.2.0")),
     ]);
     const result = await buildCdnCase(appSource, jsdelivr.options);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.2.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.2.0"]);
   });
 
   it("a relative path, which names a file of the same build", async () => {
@@ -194,7 +178,7 @@ describe("what the plugin does not record", () => {
       'export { libraryVersion as actual } from "lib@1.0.0";',
       esmSh.options,
     );
-    expect(valueOf(result)).toBe("1");
+    expect(readBuildValue(result)).toBe("1");
   });
 });
 
@@ -231,10 +215,10 @@ describe("esm.sh's build of a renderer, which names its core by build file path"
       cdn: "esm",
       versions: { core: "19.2.0", renderer: "19.1.0" },
     });
-    expect(valueOf(result)).toEqual(["19.2.0", "19.1.0"]);
+    expect(readBuildValue(result)).toEqual(["19.2.0", "19.1.0"]);
     // The importer is the package of the build file. The pin is the version of the path,
     // because the plugin cannot change the path.
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       'Two versions of one package are in the bundle: core@19.2.0, which <stdin> imports, and core@19.1.0, which renderer@19.1.0 imports. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { "core": "19.1.0" } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.',
     ]);
   });
@@ -245,7 +229,7 @@ describe("esm.sh's build of a renderer, which names its core by build file path"
       cdn: "esm",
       versions: { core: "19.1.0", renderer: "19.1.0" },
     });
-    expect(valueOf(result)).toEqual(["19.1.0", "19.1.0"]);
+    expect(readBuildValue(result)).toEqual(["19.1.0", "19.1.0"]);
     expect(cdnModuleIds(result)).toEqual(
       [
         esmSh.buildUrl("core@19.1.0"),
@@ -272,6 +256,6 @@ describe("the control: a package URL in a build is a request, and shares the app
       ),
     ]);
     const result = await buildCdnCase(appSource, esmSh.options);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
   });
 });

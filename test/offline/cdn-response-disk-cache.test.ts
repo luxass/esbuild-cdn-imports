@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 
-import type { BuildOptions, BuildResult } from "esbuild";
+import type { BuildOptions } from "esbuild";
 import { build } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -9,9 +9,9 @@ import { describe, expect, it } from "vitest";
 import { createCdnResponseDiskCache } from "../../src/cdn-response-cache";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readBuildValue } from "./build-cdn-case";
+import { buildErrors, useTemporaryDirectory } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
-import { buildErrors, useTemporaryDirectory } from "./esbuild-feature-fixtures";
 
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-response-disk-cache-");
@@ -39,10 +39,6 @@ function buildWithCache(code: string, plugin: Options, options: BuildOptions = {
   });
 }
 
-function valueOf(result: BuildResult): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
 const entryName = (url: string) => createHash("sha256").update(url).digest("hex");
 const entryPath = (url: string, extension: "json" | "body") =>
   project.path("cache", "v1", `${entryName(url)}.${extension}`);
@@ -50,7 +46,7 @@ const entryPath = (url: string, extension: "json" | "body") =>
 /** Fills the cache with `dep@1.0.0` and checks the ledger of that first build. */
 async function fillCache(plugin: Options = {}) {
   serve(depRoutes());
-  expect(valueOf(await buildWithCache(source, plugin))).toBe(42);
+  expect(readBuildValue(await buildWithCache(source, plugin))).toBe(42);
   serve.verify();
 }
 
@@ -62,7 +58,7 @@ describe("the disk cache", () => {
     // No route: the strict ledger fails the test on any request.
     const warm = await buildWithCache(source, {});
     expect(warm.outputFiles?.[0]?.text).toBe(cold.outputFiles?.[0]?.text);
-    expect(valueOf(warm)).toBe(42);
+    expect(readBuildValue(warm)).toBe(42);
   });
 
   it("writes a metadata file and a body for each URL, and no temporary file", async () => {
@@ -98,10 +94,10 @@ describe("the disk cache", () => {
     await fillCache();
     await writeFile(entryPath(entry, file), contents);
     serve([cdnBody(entry, "export const actual = 42;")]);
-    expect(valueOf(await buildWithCache(source, {}))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, {}))).toBe(42);
     serve.verify();
     // The replaced entry answers the next build.
-    expect(valueOf(await buildWithCache(source, {}))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, {}))).toBe(42);
   });
 
   it("does not use an entry whose metadata names another URL", async () => {
@@ -113,7 +109,7 @@ describe("the disk cache", () => {
       JSON.stringify({ ...metadata, url: "https://unpkg.com/other@1.0.0/index.js" }),
     );
     serve([cdnBody(entry, "export const actual = 42;")]);
-    expect(valueOf(await buildWithCache(source, {}))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, {}))).toBe(42);
   });
 
   // Two instances stand for two processes that share the directory.
@@ -161,7 +157,7 @@ describe("the disk cache", () => {
     const result = await buildWithCache(source, {
       cache: project.path("not-a-directory", "cache"),
     });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringMatching(
         /^Could not write the CDN response cache in .*not-a-directory\/cache: .*\. This build keeps responses in memory only\.$/u,
@@ -172,7 +168,7 @@ describe("the disk cache", () => {
   it("is not read by a build with cache: false", async () => {
     await fillCache();
     serve(depRoutes());
-    expect(valueOf(await buildWithCache(source, { cache: false }))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, { cache: false }))).toBe(42);
   });
 });
 
@@ -181,7 +177,7 @@ describe("cache.offline", () => {
 
   it("builds from a full cache with no request", async () => {
     await fillCache();
-    expect(valueOf(await buildWithCache(source, offline()))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, offline()))).toBe(42);
   });
 
   it("fails on a URL that the cache does not hold, and names it", async () => {
@@ -202,7 +198,7 @@ describe("cache.offline", () => {
       }),
       cdnBody(entry, "export const actual = 42;"),
     ]);
-    expect(valueOf(await buildWithCache(tagSource, { lockfile: true }))).toBe(42);
+    expect(readBuildValue(await buildWithCache(tagSource, { lockfile: true }))).toBe(42);
     serve.verify();
 
     expect(await buildErrors(buildWithCache(tagSource, offline()))).toEqual([
@@ -210,7 +206,9 @@ describe("cache.offline", () => {
     ]);
     // The lockfile gives the exact version, and the answer for `latest` is kept as the
     // package.json of that version.
-    expect(valueOf(await buildWithCache(tagSource, { ...offline(), lockfile: true }))).toBe(42);
+    expect(readBuildValue(await buildWithCache(tagSource, { ...offline(), lockfile: true }))).toBe(
+      42,
+    );
   });
 });
 
@@ -227,7 +225,7 @@ describe("the options of a build that reads the disk cache", () => {
       },
     ]);
     const code = `export { actual } from "${url}";`;
-    expect(valueOf(await buildWithCache(code, {}))).toBe(42);
+    expect(readBuildValue(await buildWithCache(code, {}))).toBe(42);
     serve.verify();
     const errors = await buildErrors(buildWithCache(code, { network: { hosts: "cdn" } }));
     expect(errors).toEqual([expect.stringContaining("example.test")]);
@@ -243,7 +241,7 @@ describe("the options of a build that reads the disk cache", () => {
       },
       cdnBody(mirror, "export const actual = 42;"),
     ]);
-    expect(valueOf(await buildWithCache(source, {}))).toBe(42);
+    expect(readBuildValue(await buildWithCache(source, {}))).toBe(42);
     serve.verify();
     const errors = await buildErrors(buildWithCache(source, { network: { hosts: "cdn" } }));
     expect(errors).toEqual([expect.stringContaining("mirror.test")]);
@@ -280,7 +278,7 @@ describe("a warm cache gives the build of a cold one", () => {
     const cold = await buildWithCache(code, {});
     serve.verify();
     const warm = await buildWithCache(code, {});
-    expect(valueOf(warm)).toEqual([42, 2]);
+    expect(readBuildValue(warm)).toEqual([42, 2]);
     expect(warm.outputFiles?.[0]?.text).toBe(cold.outputFiles?.[0]?.text);
     expect(warm.warnings.map(({ text }) => text)).toEqual(cold.warnings.map(({ text }) => text));
     expect(cold.warnings.map(({ text }) => text)).toEqual([
@@ -296,7 +294,7 @@ describe("a warm cache gives the build of a cold one", () => {
     const cold = await buildWithCache('export { actual } from "dep@9.9.9";', plugin);
     serve.verify();
     const warm = await buildWithCache('export { actual } from "dep@9.9.9";', plugin);
-    expect(valueOf(warm)).toBe(42);
+    expect(readBuildValue(warm)).toBe(42);
     expect(warm.outputFiles?.[0]?.text).toBe(cold.outputFiles?.[0]?.text);
   });
 
@@ -308,7 +306,7 @@ describe("a warm cache gives the build of a cold one", () => {
     const cold = await buildWithCache(code, { cdn: "esm" });
     serve.verify();
     const warm = await buildWithCache(code, { cdn: "esm" });
-    expect(valueOf(warm)).toBe(true);
+    expect(readBuildValue(warm)).toBe(true);
     expect(warm.outputFiles?.[0]?.text).toBe(cold.outputFiles?.[0]?.text);
   });
 
@@ -332,7 +330,7 @@ describe("a warm cache gives the build of a cold one", () => {
     // The failed build is never kept; the published files are.
     serve([failed]);
     const warm = await buildWithCache(source, { cdn: "jsdelivr" });
-    expect(valueOf(warm)).toBe(42);
+    expect(readBuildValue(warm)).toBe(42);
     expect(warm.outputFiles?.[0]?.text).toBe(cold.outputFiles?.[0]?.text);
     expect(warm.warnings.map(({ text }) => text)).toEqual(cold.warnings.map(({ text }) => text));
   });

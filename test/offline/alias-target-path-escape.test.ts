@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readAliasedSubpath } from "../../src/esbuild-alias";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
+import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // esbuild's `alias` option and an import in a module from a CDN.

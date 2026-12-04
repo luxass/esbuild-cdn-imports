@@ -18,8 +18,9 @@ import { resolveNetworkPolicy } from "../../src/network-policy";
 import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import { resolveRequestLimits } from "../../src/request-limits";
 import { readCdnCaseValue } from "./build-cdn-case";
+import { useTemporaryDirectory } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
-import { unpkg, useTemporaryDirectory } from "./esbuild-feature-fixtures";
+import { unpkg } from "./synthetic-cdn-packages";
 import { syntheticCdnModes, syntheticManifest, syntheticPackage } from "./synthetic-cdn-packages";
 
 const serve = useCdnHttp();

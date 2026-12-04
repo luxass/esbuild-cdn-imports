@@ -8,7 +8,7 @@ import { CDNImports } from "../../src/index";
 import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import { DEFAULT_REQUEST_LIMITS, resolveRequestLimits } from "../../src/request-limits";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 
 // The `limits` option: its defaults, the values that it accepts, and that each limit belongs

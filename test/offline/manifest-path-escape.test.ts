@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrors, readBuildErrorTexts } from "./build-failure";
+import { readBuildErrors, readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // A file that a `package.json` names must be a file of that package.

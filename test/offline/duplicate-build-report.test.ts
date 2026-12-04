@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import type { BuildFailure, BuildOptions, Plugin } from "esbuild";
+import type { Plugin } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { CdnBuildFileVariant, CdnProvider } from "../../src/cdn-provider";
@@ -9,9 +9,15 @@ import type { CdnBuildOptions, Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import { unpkgProvider } from "../../src/unpkg-provider";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  cdnModuleIds,
+  readBuildValue,
+  readWarningTexts,
+  buildCdnCaseFailure,
+} from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
-import { cdnModuleIds } from "./synthetic-cdn-packages";
 
 // The third report of a package that the bundle contains twice: one file of one `name@version`
 // from two CDN builds. On esm.sh a build names the files of its dependencies by path, with its
@@ -78,27 +84,6 @@ function twoBuildsText(parts: {
 }): string {
   const { name = "core", version = "19.1.0", first, second, entry } = parts;
   return `Two builds of one package are in the bundle: ${name}@${version} ${first}, and ${second}. A package that keeps state, as React does for hooks, fails when it is loaded twice. A CDN build names the files of its dependencies itself, with its own build settings. To request one build everywhere, set packages: { "${name}": { build: ${entry} } } in the plugin options. If you need both builds, set duplicates: "ignore" to turn this report off.`;
-}
-
-async function buildFailureOf(
-  code: string,
-  plugin: Options,
-  options: BuildOptions = {},
-): Promise<BuildFailure> {
-  try {
-    await buildCdnCaseWithWarnings(code, plugin, options);
-  } catch (error) {
-    return error as BuildFailure;
-  }
-  throw new Error("Expected the build to fail");
-}
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
 }
 
 describe("one package with other build settings than the package that imports it, on esm.sh", () => {
@@ -168,8 +153,8 @@ describe("one package with other build settings than the package that imports it
       ]);
       const result = await buildCdnCaseWithWarnings(source, options);
       // Two copies of the core: the state of one is not the state of the other.
-      expect(valueOf(result)).toBe(false);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe(false);
+      expect(readWarningTexts(result)).toEqual([
         twoBuildsText({
           first: "built for es2022, which <stdin> imports",
           second: `${words}, which renderer@19.1.0 imports`,
@@ -184,7 +169,7 @@ describe("one package with other build settings than the package that imports it
         ...options,
         packages: { renderer: { build }, core: { build } },
       });
-      expect(valueOf(result)).toBe(true);
+      expect(readBuildValue(result)).toBe(true);
     });
   });
 
@@ -201,7 +186,7 @@ describe("one package with other build settings than the package that imports it
       versions,
       packages: { core: { build: { target: "node" } } },
     });
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       twoBuildsText({
         first: "built for node, which <stdin> imports",
         second: "built for es2022, which renderer@19.1.0 imports",
@@ -223,7 +208,7 @@ describe("one package with other build settings than the package that imports it
       build: { conditions: ["worker"] },
       packages: { renderer: { build: { conditions: [] } } },
     });
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       twoBuildsText({
         first: "built for es2022 with conditions worker, which <stdin> imports",
         second: "built for es2022, which renderer@19.1.0 imports",
@@ -255,8 +240,8 @@ describe("one package with other build settings than the package that imports it
         packages: { second: { build: { target: "node" } } },
       },
     );
-    expect(valueOf(result)).toBe(false);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toBe(false);
+    expect(readWarningTexts(result)).toEqual([
       twoBuildsText({
         first: "built for es2022, which first@1.0.0 imports",
         second: "built for node, which second@1.0.0 imports",
@@ -285,8 +270,8 @@ describe("one package with other build settings than the package that imports it
       `,
       { cdn: "esm", versions, packages: { renderer: { build: { target: "node" } } } },
     );
-    expect(valueOf(result)).toBe(false);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toBe(false);
+    expect(readWarningTexts(result)).toEqual([
       twoBuildsText({
         first: "built for es2022, which <stdin> imports",
         second: "built for node, which renderer@19.1.0 imports",
@@ -314,7 +299,7 @@ describe("one package with other build settings than the package that imports it
         third: { build: { target: "deno" } },
       },
     });
-    expect(warningsOf(result)).toHaveLength(1);
+    expect(readWarningTexts(result)).toHaveLength(1);
   });
 });
 
@@ -362,7 +347,7 @@ describe("the duplicates option and the report of two builds", () => {
   it('is a warning with duplicates: "warn"', async () => {
     serve([...routes(), coreFileOfRenderer("node/")]);
     const result = await buildCdnCaseWithWarnings(source, { ...options, duplicates: "warn" });
-    expect(warningsOf(result)).toEqual([report]);
+    expect(readWarningTexts(result)).toEqual([report]);
     // The warning is at the import that brings the second build.
     expect(result.warnings[0]?.location?.file).toBe(
       `cdn-imports:${esm}/renderer@19.1.0/node/renderer.mjs`,
@@ -371,15 +356,15 @@ describe("the duplicates option and the report of two builds", () => {
 
   it('is a build error with duplicates: "error", and the second build is not requested', async () => {
     serve(routes());
-    const failure = await buildFailureOf(source, { ...options, duplicates: "error" });
+    const failure = await buildCdnCaseFailure(source, { ...options, duplicates: "error" });
     expect(failure.errors.map(({ text }) => text)).toEqual([report]);
-    expect(warningsOf(failure)).toEqual([]);
+    expect(readWarningTexts(failure)).toEqual([]);
   });
 
   it('is silent with duplicates: "ignore", and the bundle still has both builds', async () => {
     serve([...routes(), coreFileOfRenderer("node/")]);
     const result = await buildCdnCase(source, { ...options, duplicates: "ignore" });
-    expect(valueOf(result)).toBe(false);
+    expect(readBuildValue(result)).toBe(false);
     expect(cdnModuleIds(result)).toEqual(
       expect.arrayContaining([
         `${esm}/core@19.1.0/es2022/core.mjs`,
@@ -404,7 +389,7 @@ describe("what is no second build", () => {
       cdn: "esm",
       versions,
     });
-    expect(valueOf(result)).toEqual({ renders: 0 });
+    expect(readBuildValue(result)).toEqual({ renders: 0 });
   });
 
   it("two package URLs with two targets that re-export one build file: a package URL holds no state", async () => {
@@ -422,7 +407,7 @@ describe("what is no second build", () => {
       `,
       { cdn: "esm", versions },
     );
-    expect(valueOf(result)).toBe(true);
+    expect(readBuildValue(result)).toBe(true);
   });
 
   it("two builds of a package that is not shared", async () => {
@@ -460,7 +445,7 @@ describe("what is no second build", () => {
       versions,
       packages: { renderer: { build: { target: "node" } } },
     });
-    expect(warningsOf(result)).toEqual([
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining("Two versions of one package are in the bundle: core@19.1.0"),
     ]);
   });
@@ -528,7 +513,7 @@ describe("a package that becomes shared after the bundle has two builds of it", 
     const result = await buildCdnCaseWithWarnings(lateSource, options, {
       plugins: [plugin, CDNImports(options)],
     });
-    expect(warningsOf(result)).toEqual([report]);
+    expect(readWarningTexts(result)).toEqual([report]);
     expect(result.warnings[0]?.location?.file).toBe("late-user-file:late.js");
   });
 
@@ -536,7 +521,7 @@ describe("a package that becomes shared after the bundle has two builds of it", 
     const { plugin, routes } = lateUserFile('import "core@19.1.0";');
     // The build stops at the late import, so the core is not requested for it.
     serve(routes.filter((route) => route.url !== packageUrl("core@19.1.0")));
-    const failure = await buildFailureOf(lateSource, options, {
+    const failure = await buildCdnCaseFailure(lateSource, options, {
       plugins: [plugin, CDNImports({ ...options, duplicates: "error" })],
     });
     expect(failure.errors.map(({ text }) => text)).toEqual([report]);
@@ -555,7 +540,7 @@ describe("a package that becomes shared after the bundle has two builds of it", 
         plugins: [plugin, CDNImports(pinned)],
       },
     );
-    expect(warningsOf(result)).toEqual([report]);
+    expect(readWarningTexts(result)).toEqual([report]);
     expect(result.warnings[0]?.location?.file).toBe(
       `cdn-imports:${packageUrl("second@1.0.0", { target: "node" })}`,
     );
@@ -593,8 +578,8 @@ describe("two builds on esm.unpkg.com, where the query of a module URL is the bu
       cdnBody(nodeBuild, coreBody),
     ]);
     const result = await buildCdnCaseWithWarnings(appSource, options);
-    expect(valueOf(result)).toBe(false);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toBe(false);
+    expect(readWarningTexts(result)).toEqual([
       twoBuildsText({
         name: "dep",
         version: "1.0.0",
@@ -622,7 +607,7 @@ describe("two builds on esm.unpkg.com, where the query of a module URL is the bu
       appSource.replace('"dep@1.0.0"', '"dep@1.0.0/first"'),
       options,
     );
-    expect(valueOf(result)).toBe(false);
+    expect(readBuildValue(result)).toBe(false);
   });
 });
 

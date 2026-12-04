@@ -5,18 +5,15 @@ import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   cdnInput,
-  cdnInputUrls,
+  cdnModuleIds,
   featureBuildOptions,
-  modeOptions,
-  publishedFiles,
-  publishedPackage,
-  unpkg,
   useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+} from "./build-cdn-case";
+import { useCdnHttp } from "./cdn-http";
+import { modeOptions, publishedFiles, publishedPackage, unpkg } from "./synthetic-cdn-packages";
 import { syntheticCdnModes, syntheticModuleId, syntheticPackage } from "./synthetic-cdn-packages";
 
 // Several entry points with `outdir`, `outbase`, and `entryNames`. Each test writes a project
@@ -176,7 +173,7 @@ describe("an entry point that is not a file of the user", () => {
       unpkg.options,
     );
     expect(Object.keys(metafile?.outputs ?? {})).toEqual(["out/index.js"]);
-    expect(cdnInputUrls({ metafile })).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
+    expect(cdnModuleIds({ metafile })).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
     expect((await importOutput("out/index.js")).actual).toBe(42);
   });
 

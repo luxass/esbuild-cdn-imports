@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  readBuildValue,
+  readWarningTexts,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // Each case reproduces, with synthetic packages, a failure that a live run of popular
@@ -9,14 +14,6 @@ const serve = useCdnHttp();
 const unpkg = "https://unpkg.com";
 const npm = "https://cdn.jsdelivr.net/npm";
 const esm = "https://esm.sh";
-
-function valueOf(result: Awaited<ReturnType<typeof buildCdnCase>>) {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: Awaited<ReturnType<typeof buildCdnCaseWithWarnings>>) {
-  return result.warnings.map(({ text }) => text);
-}
 
 function rawPackage(id: string, manifest: Record<string, unknown>, files: Record<string, string>) {
   const [name, version] = id.split("@") as [string, string];
@@ -47,7 +44,7 @@ describe("a relative path with a doubled slash", () => {
       { cdn: "unpkg" },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps the slashes of a query string", async () => {
@@ -57,7 +54,7 @@ describe("a relative path with a doubled slash", () => {
       cdnBody(`${unpkg}/fixture/child.mjs?source=a//b`, "export const actual = 42;"),
     ]);
     const result = await buildCdnCase(`export { actual } from "${entry}";`, { cdn: "unpkg" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps a protocol-relative URL as written", async () => {
@@ -67,7 +64,7 @@ describe("a relative path with a doubled slash", () => {
       cdnBody("https://cdn.example.test/lib//child.mjs", "export const actual = 42;"),
     ]);
     const result = await buildCdnCase(`export { actual } from "${entry}";`, { cdn: "unpkg" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 
@@ -85,13 +82,13 @@ describe("legacy entry fields off the browser platform", () => {
       { cdn: "unpkg" },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("still prefers module for an import in a browser build", async () => {
     serve(rawPackage("pkg@1.0.0", dual, { "lib/index.mjs": "export const actual = 42;" }));
     const result = await buildCdnCase('export { actual } from "pkg@1.0.0";', { cdn: "unpkg" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("follows the build's mainFields option when it is set", async () => {
@@ -101,7 +98,7 @@ describe("legacy entry fields off the browser platform", () => {
       { cdn: "unpkg" },
       { platform: "node", mainFields: ["module", "main"] },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 
@@ -143,8 +140,8 @@ describe("a versions pin that an importer's own range excludes", () => {
       cdn: "unpkg",
       versions: { styles: "6.2.1", wrap: "7.0.0" },
     });
-    expect(valueOf(result)).toEqual([6, 4]);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toEqual([6, 4]);
+    expect(readWarningTexts(result)).toEqual([
       expect.stringMatching(/pins styles to 6\.2\.1, but wrap depends on styles@\^4\.0\.0/u),
     ]);
   });
@@ -166,7 +163,7 @@ describe("a versions pin that an importer's own range excludes", () => {
         cdn: "unpkg",
         versions: { styles: "6.2.1", wrap: "9.0.0" },
       });
-      expect(valueOf(result)).toEqual([6, 6]);
+      expect(readBuildValue(result)).toEqual([6, 6]);
     },
   );
 
@@ -185,7 +182,7 @@ describe("a versions pin that an importer's own range excludes", () => {
       cdn: "unpkg",
       versions: { styles: "6.2.1", wrap: "7.0.0" },
     });
-    expect(valueOf(result)).toEqual([6, 6]);
+    expect(readBuildValue(result)).toEqual([6, 6]);
   });
 
   it.each([
@@ -229,8 +226,8 @@ describe("a versions pin that an importer's own range excludes", () => {
         cdn: provider,
         versions: { lib: "1.0.0", styles: "6.2.1" },
       });
-      expect(valueOf(result)).toBe(42);
-      expect(warningsOf(result)).toEqual([
+      expect(readBuildValue(result)).toBe(42);
+      expect(readWarningTexts(result)).toEqual([
         expect.stringContaining('"versions" pins styles to 6.2.1, but a module built by the CDN'),
       ]);
     },

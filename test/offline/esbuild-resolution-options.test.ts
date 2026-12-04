@@ -7,20 +7,22 @@ import { describe, expect, it } from "vitest";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildFeature,
-  cdnInputUrls,
-  esmSh,
+  cdnModuleIds,
   featureBuildOptions,
-  modeOptions,
   outputImports,
+  useTemporaryDirectory,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import {
+  esmSh,
+  modeOptions,
   publishedFiles,
   publishedManifest,
   publishedPackage,
   unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+} from "./synthetic-cdn-packages";
 import {
   syntheticCdnModes,
   syntheticManifest,
@@ -72,7 +74,7 @@ describe("alias", () => {
       alias: { react: "preact/compat" },
     });
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe("preact/compat");
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/preact@10.26.9/compat/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/preact@10.26.9/compat/index.js"]);
   });
 
   // The same for an import inside a CDN module.
@@ -117,7 +119,7 @@ describe("alias", () => {
       alias: { settings: "./src/settings.js" },
     });
     expect(actual).toBe("local settings");
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("requests a package that no alias names as before", async () => {
@@ -145,7 +147,7 @@ describe("external", () => {
       external,
     });
     expect(outputImports(result)).toEqual([kept(specifier)]);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("requests the package itself when only one of its subpaths is external", async () => {
@@ -156,7 +158,7 @@ describe("external", () => {
       { format: "esm", external: ["dep/sub"] },
     );
     expect(outputImports(result)).toEqual([kept("dep/sub")]);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
   });
 
   it.each(syntheticCdnModes)(
@@ -171,7 +173,7 @@ describe("external", () => {
         { format: "esm", external: ["peer"] },
       );
       expect(outputImports(result)).toEqual([kept("peer")]);
-      expect(cdnInputUrls(result)).toEqual([syntheticModuleId(cdn, mode, "lib@1.0.0")]);
+      expect(cdnModuleIds(result)).toEqual([syntheticModuleId(cdn, mode, "lib@1.0.0")]);
     },
   );
 
@@ -192,7 +194,7 @@ describe("external", () => {
         external,
       });
       expect(outputImports(result)).toEqual([kept(specifier)]);
-      expect(cdnInputUrls(result)).toEqual([]);
+      expect(cdnModuleIds(result)).toEqual([]);
     },
   );
 
@@ -203,7 +205,7 @@ describe("external", () => {
       external: ["dep/sub"],
     });
     expect(outputImports(result)).toEqual([]);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
   });
 
   // esbuild reads `external` after the plugins, so the plugin reads the option itself before
@@ -248,7 +250,7 @@ describe('packages: "external"', () => {
       const source = `import ${JSON.stringify(specifier)};`;
       const result = await buildFeature(source, unpkg.options, externalPackages(source));
       expect(outputImports(result)).toEqual([keptImport(specifier)]);
-      expect(cdnInputUrls(result)).toEqual([]);
+      expect(cdnModuleIds(result)).toEqual([]);
     },
   );
 
@@ -276,7 +278,7 @@ describe('packages: "external"', () => {
     const source = 'export { actual } from "https://example.test/widget.js";';
     const result = await buildFeature(source, unpkg.options, externalPackages(source));
     expect(outputImports(result)).toEqual([keptImport("dep")]);
-    expect(cdnInputUrls(result)).toEqual(["https://example.test/widget.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://example.test/widget.js"]);
   });
 
   it("keeps a package that a stylesheet of the user imports external, and bundles the file beside it", async () => {
@@ -340,7 +342,7 @@ describe("conditions and mainFields", () => {
       conditions: ["custom"],
     });
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe("custom build");
-    expect(cdnInputUrls(result)).toEqual([built]);
+    expect(cdnModuleIds(result)).toEqual([built]);
   });
 
   it("reads the legacy entry fields in the order of mainFields", async () => {
@@ -406,7 +408,7 @@ describe("tsconfig paths and baseUrl", () => {
     serve(dep());
     const { result, actual } = await buildProject("src/main.ts", unpkg.options);
     expect(actual).toBe(42);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/dep@1.0.0/index.js"]);
   });
 
   // The same for a name that resolves below `baseUrl`.
@@ -435,7 +437,7 @@ describe("tsconfig paths and baseUrl", () => {
       tsconfig: "config/tsconfig.build.json",
     });
     expect(actual).toBe(42);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("leaves a package that the `browser` field of the project's package.json maps to a file to esbuild", async () => {
@@ -446,7 +448,7 @@ describe("tsconfig paths and baseUrl", () => {
     });
     const { result, actual } = await buildProject("src/main.js", unpkg.options);
     expect(actual).toBe("shim");
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   // README, "How imports resolve": a package in node_modules is no file of the project. The
@@ -524,7 +526,7 @@ describe("tsconfig paths and baseUrl", () => {
       inject: [project.path("src/shim.ts")],
     });
     expect(actual).toBe(42);
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   // A plugin after this one can ask esbuild's resolver about the same import, as this plugin
@@ -666,7 +668,7 @@ describe("inject", () => {
         inject: [project.path("shim.js")],
       });
       expect(actual).toBe(42);
-      expect(cdnInputUrls(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.0.0")]);
+      expect(cdnModuleIds(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.0.0")]);
     },
   );
 
@@ -705,7 +707,7 @@ describe("define, pure, and drop", () => {
       { ...runnable, define: { "process.env.NODE_ENV": '"production"' } },
     );
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe("production");
-    expect(cdnInputUrls(result)).toEqual([
+    expect(cdnModuleIds(result)).toEqual([
       "https://unpkg.com/dep@1.0.0/index.js",
       "https://unpkg.com/dep@1.0.0/prod.js",
     ]);

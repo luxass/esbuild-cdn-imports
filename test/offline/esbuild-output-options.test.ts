@@ -6,26 +6,28 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   buildFeature,
   buildFeatureWithWarnings,
   cdnInput,
-  cdnInputUrls,
-  esmSh,
+  cdnModuleIds,
   evaluateCommonJs,
   featureBuildOptions,
   importEsmText,
+  outputText,
+  useTemporaryDirectory,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import type { SyntheticCdn } from "./synthetic-cdn-packages";
+import {
+  esmSh,
   jsdelivr,
   modeOptions,
-  outputText,
   publishedCdns,
   publishedPackage,
   unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
-import type { SyntheticCdn } from "./synthetic-cdn-packages";
+} from "./synthetic-cdn-packages";
 import {
   syntheticCdnModes,
   syntheticCdns,
@@ -160,7 +162,7 @@ describe("platform", () => {
       serve(syntheticPackage(cdn, mode, "dep@1.0.0", "export const actual = 42;"));
       const result = await buildFeature(source, cdn.options, { platform, ...runnable });
       expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
-      expect(cdnInputUrls(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.0.0")]);
+      expect(cdnModuleIds(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.0.0")]);
     },
   );
 
@@ -283,7 +285,7 @@ describe("target and supported", () => {
       ...runnable,
     });
     const output = result.outputFiles[0]?.text ?? "";
-    expect(cdnInputUrls(result)).toEqual([built]);
+    expect(cdnModuleIds(result)).toEqual([built]);
     expect(output).not.toMatch(/#count|\?\?|\?\./u);
     expect(await readCdnCaseValue(output)).toEqual(modernValue);
   });

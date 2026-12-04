@@ -2,7 +2,7 @@ import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
-import { readBuildErrorTexts } from "./build-failure";
+import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 
 // Redirects. The plugin follows a redirect itself (`redirect: "manual"` in `src/cdn-fetch.ts`),

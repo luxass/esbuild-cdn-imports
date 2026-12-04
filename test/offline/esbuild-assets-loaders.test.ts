@@ -6,27 +6,29 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { readCdnCaseValue } from "./build-cdn-case";
-import { cdnBody, useCdnHttp } from "./cdn-http";
 import {
   buildErrors,
   buildFeature,
   buildFeatureWithWarnings,
-  cdnBytes,
   cdnInput,
-  cdnInputUrls,
-  esmSh,
-  jsdelivr,
-  modeOptions,
+  cdnModuleIds,
   outputFile,
   outputImports,
   outputText,
+} from "./build-cdn-case";
+import { cdnBody, useCdnHttp } from "./cdn-http";
+import { cdnBytes } from "./cdn-http";
+import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
+import {
+  esmSh,
+  jsdelivr,
+  modeOptions,
   publishedCdns,
   publishedFiles,
   publishedManifest,
   publishedPackage,
   unpkg,
-} from "./esbuild-feature-fixtures";
-import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
+} from "./synthetic-cdn-packages";
 import { syntheticCdnModes } from "./synthetic-cdn-packages";
 
 // Assets, import attributes, and esbuild's `loader` option for files of a package. The plugin
@@ -61,7 +63,7 @@ describe('new URL("./asset.wasm", import.meta.url) in a CDN module', () => {
       'new URL("./asset.wasm", import.meta.url).href',
     );
     expect(result.outputFiles).toHaveLength(1);
-    expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/pkg@1.0.0/index.js"]);
+    expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/pkg@1.0.0/index.js"]);
   });
 
   // esbuild behaviour: IIFE and CommonJS output have no `import.meta`. esbuild replaces it with
@@ -91,7 +93,7 @@ describe('import attributes: with { type: "json" }', () => {
     serve(publishedPackage(cdn, "pkg@1.0.0", { "data.json": '{"answer":42}' }));
     const result = await buildFeature(source, published(cdn), runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
-    expect(cdnInputUrls(result)).toEqual([cdn.fileUrl("pkg@1.0.0/data.json")]);
+    expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("pkg@1.0.0/data.json")]);
   });
 
   it("loads the published .json file on jsDelivr in auto mode, where a script would get a build", async () => {
@@ -152,7 +154,7 @@ describe("esbuild's loader option for a .txt file of a package", () => {
   async function importNotes(options: BuildOptions = {}) {
     serve(textPackage());
     const result = await buildFeature(source, unpkg.options, { ...runnable, ...options });
-    expect(cdnInputUrls(result)).toEqual([txt]);
+    expect(cdnModuleIds(result)).toEqual([txt]);
     return readCdnCaseValue(result.outputFiles[0]?.text ?? "");
   }
 
@@ -218,7 +220,7 @@ describe("esbuild's loader option for a .txt file of a package", () => {
     serve(publishedPackage(jsdelivr, "pkg@1.0.0", { "notes.txt": notes }));
     const result = await buildFeature(source, jsdelivr.options, runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(notes);
-    expect(cdnInputUrls(result)).toEqual([jsdelivr.fileUrl("pkg@1.0.0/notes.txt")]);
+    expect(cdnModuleIds(result)).toEqual([jsdelivr.fileUrl("pkg@1.0.0/notes.txt")]);
   });
 
   it("requests the file from esm.sh by its build URL in auto mode", async () => {
@@ -226,7 +228,7 @@ describe("esbuild's loader option for a .txt file of a package", () => {
     serve([cdnBody(built, notes)]);
     const result = await buildFeature(source, esmSh.options, runnable);
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(notes);
-    expect(cdnInputUrls(result)).toEqual([built]);
+    expect(cdnModuleIds(result)).toEqual([built]);
   });
 });
 
@@ -263,7 +265,7 @@ describe("a .wasm file of a package with a loader that emits or inlines it", () 
       expect(basename(asset.path)).toMatch(/^module-[A-Z0-9]{8}\.wasm$/u);
       expect(readCdnCaseValue(outputText(result, "stdin.js"))).toBe(`./${basename(asset.path)}`);
       // The module ID is the URL of the file with no query.
-      expect(cdnInputUrls(result)).toEqual([
+      expect(cdnModuleIds(result)).toEqual([
         expect.stringMatching(/^https:\/\/[^?#]+\/pkg@1\.0\.0\/module\.wasm$/u),
       ]);
     },
@@ -372,7 +374,7 @@ describe("a .wasm file of a package with a loader that emits or inlines it", () 
       esmSh.options,
       runnable,
     );
-    expect(cdnInputUrls(result)).toEqual(["https://esm.sh/pkg@1.0.0/notes.txt?target=es2022"]);
+    expect(cdnModuleIds(result)).toEqual(["https://esm.sh/pkg@1.0.0/notes.txt?target=es2022"]);
   });
 });
 

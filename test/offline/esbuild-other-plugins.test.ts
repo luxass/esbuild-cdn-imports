@@ -4,16 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Options, PackageResolveRequest } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readBuildValue } from "./build-cdn-case";
+import { cdnInput, cdnModuleIds, useTemporaryDirectory } from "./build-cdn-case";
 import { useCdnHttp } from "./cdn-http";
-import {
-  cdnInput,
-  cdnInputUrls,
-  publishedFiles,
-  publishedPackage,
-  unpkg,
-  useTemporaryDirectory,
-} from "./esbuild-feature-fixtures";
+import { publishedFiles, publishedPackage, unpkg } from "./synthetic-cdn-packages";
 import { syntheticManifest } from "./synthetic-cdn-packages";
 
 // The plugin beside other esbuild plugins. esbuild asks the `onResolve` hooks in the order of
@@ -38,10 +32,6 @@ function buildWithPlugins(source: string, plugins: Plugin[], options: BuildOptio
     ...runnable,
     ...options,
   });
-}
-
-function valueOf(result: Awaited<ReturnType<typeof buildWithPlugins>>): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
 }
 
 // esbuild compiles the filter of a hook with Go, whose regular expressions have no "u" flag.
@@ -69,7 +59,7 @@ describe("the order of onResolve hooks", () => {
       stubPlugin(asked),
       CDNImports(unpkg.options),
     ]);
-    expect(valueOf(result)).toBe("stub");
+    expect(readBuildValue(result)).toBe("stub");
     expect(asked).toEqual(["dep"]);
   });
 
@@ -83,7 +73,7 @@ describe("the order of onResolve hooks", () => {
       CDNImports(unpkg.options),
       stubPlugin(asked),
     ]);
-    expect(valueOf(result)).toBe("cdn");
+    expect(readBuildValue(result)).toBe("cdn");
     expect(asked).toEqual([]);
   });
 
@@ -93,7 +83,7 @@ describe("the order of onResolve hooks", () => {
       CDNImports({ ...unpkg.options, exclude: ["dep"] }),
       stubPlugin(asked),
     ]);
-    expect(valueOf(result)).toBe("stub");
+    expect(readBuildValue(result)).toBe("stub");
   });
 
   it("lets a plugin in front of it answer for an import inside a CDN module", async () => {
@@ -103,7 +93,7 @@ describe("the order of onResolve hooks", () => {
       stubPlugin(asked),
       CDNImports(unpkg.options),
     ]);
-    expect(valueOf(result)).toBe("stub");
+    expect(readBuildValue(result)).toBe("stub");
     expect(asked).toEqual(["dep"]);
   });
 
@@ -171,7 +161,7 @@ describe("a virtual module of another plugin", () => {
       CDNImports(unpkg.options),
     ]);
     expect(result.warnings).toEqual([]);
-    expect(valueOf(result)).toBe("1.0.0");
+    expect(readBuildValue(result)).toBe("1.0.0");
     expect(result.metafile?.inputs["virtual:virtual:config"]?.imports).toEqual(virtualImports);
   });
 
@@ -199,7 +189,7 @@ describe("a virtual module of another plugin", () => {
       virtualPlugin('export { actual } from "dep";'),
     ]);
     expect(result.warnings).toEqual([]);
-    expect(valueOf(result)).toBe("1.0.0");
+    expect(readBuildValue(result)).toBe("1.0.0");
     expect(result.metafile?.inputs["virtual:virtual:config"]?.imports).toEqual(virtualImports);
   });
 
@@ -230,7 +220,7 @@ describe("a virtual module of another plugin", () => {
       virtualPlugin('export { actual } from "dep";', project.root),
       CDNImports(unpkg.options),
     ]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 
   // esbuild behaviour: the plugin leaves a relative import to esbuild, and esbuild has no
@@ -241,7 +231,7 @@ describe("a virtual module of another plugin", () => {
       virtualPlugin('export { actual } from "./local.js";', project.root),
       CDNImports(unpkg.options),
     ]);
-    expect(valueOf(result)).toBe("local");
+    expect(readBuildValue(result)).toBe("local");
   });
 
   // The plugin asks esbuild's resolver whether a name is a file of the project, and esbuild
@@ -264,8 +254,8 @@ describe("a virtual module of another plugin", () => {
       absWorkingDir: project.root,
       entryPoints: ["main.js"],
     });
-    expect(valueOf(result)).toBe("config file");
-    expect(cdnInputUrls(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("config file");
+    expect(cdnModuleIds(result)).toEqual([]);
   });
 
   it("answers for a virtual module with a package-like name when it comes first", async () => {
@@ -289,7 +279,7 @@ describe("a virtual module of another plugin", () => {
       CDNImports(unpkg.options),
       owner,
     ]);
-    expect(valueOf(result)).toBe("npm");
+    expect(readBuildValue(result)).toBe("npm");
     expect(asked).toEqual([]);
   });
 });
@@ -328,8 +318,8 @@ describe("a plugin that compiles a file type to JavaScript", () => {
         position === "before" ? [singleFileComponents, cdn] : [cdn, singleFileComponents],
         { stdin: undefined, absWorkingDir: project.root, entryPoints: ["main.js"] },
       );
-      expect(valueOf(result)).toBe("3.5.13");
-      expect(cdnInputUrls(result)).toEqual(["https://unpkg.com/vue@3.5.13/index.js"]);
+      expect(readBuildValue(result)).toBe("3.5.13");
+      expect(cdnModuleIds(result)).toEqual(["https://unpkg.com/vue@3.5.13/index.js"]);
     },
   );
 
@@ -349,6 +339,6 @@ describe("a plugin that compiles a file type to JavaScript", () => {
       remoteComponents,
       CDNImports(unpkg.options),
     ]);
-    expect(valueOf(result)).toBe("https://unpkg.com/ui@1.0.0/Button.vue");
+    expect(readBuildValue(result)).toBe("https://unpkg.com/ui@1.0.0/Button.vue");
   });
 });

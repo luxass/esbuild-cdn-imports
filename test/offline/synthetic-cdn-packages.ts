@@ -1,9 +1,6 @@
-import type { BuildResult } from "esbuild";
-
 import type { Options } from "../../src/index";
-import { cdnBody, cdnManifest } from "./cdn-http";
-
-type Route = ReturnType<typeof cdnBody>;
+import type { Route } from "./cdn-http";
+import { cdnBody, cdnBytes, cdnManifest } from "./cdn-http";
 
 /** The two ways to request a package; a browser build with this `mode` option gets it on every CDN. */
 export type SyntheticPackageMode = "cdn-build" | "published";
@@ -136,10 +133,47 @@ export function syntheticLibrary(
   return syntheticPackage(cdn, mode, id, body(dependency.name), { fields });
 }
 
-/** The CDN module IDs of a build, sorted. */
-export function cdnModuleIds(result: Pick<BuildResult, "metafile">): string[] {
-  return Object.keys(result.metafile?.inputs ?? {})
-    .filter((input) => input.startsWith("cdn-imports:"))
-    .map((input) => input.slice("cdn-imports:".length))
-    .sort();
+export const [esmSh, jsdelivr, unpkg] = syntheticCdns as [SyntheticCdn, SyntheticCdn, SyntheticCdn];
+
+/** Each CDN with published files: the mode in which esbuild itself reads every file of a package. */
+export const publishedCdns = syntheticCdns.map((cdn) => ({ name: cdn.label, cdn }));
+
+/** The plugin options that request every package of a CDN in one mode. */
+export function modeOptions(cdn: SyntheticCdn, mode: SyntheticPackageMode): Options {
+  return { ...cdn.options, mode };
+}
+
+/** The manifest route of the exact version `id`, which is `name@version`. */
+export function publishedManifest(
+  cdn: SyntheticCdn,
+  id: string,
+  fields: Record<string, unknown> = { main: "./index.js" },
+): Route {
+  return cdnManifest(`${cdn.base}/${id}/package.json`, { ...splitPackageId(id), ...fields });
+}
+
+/** The routes of published files of `id`, without the manifest. A string is text; bytes are served with no content type. */
+export function publishedFiles(
+  cdn: SyntheticCdn,
+  id: string,
+  files: Record<string, string | Uint8Array>,
+): Route[] {
+  return Object.entries(files).map(([path, body]) => {
+    const url = cdn.fileUrl(`${id}/${path}`);
+    return typeof body === "string" ? cdnBody(url, body) : cdnBytes(url, body);
+  });
+}
+
+/**
+ * The routes of a package that is requested as published files by its exact version: one
+ * manifest and one route for each file. `id` is `name@version`. The manifest has
+ * `main: "./index.js"` unless `fields` replaces it.
+ */
+export function publishedPackage(
+  cdn: SyntheticCdn,
+  id: string,
+  files: Record<string, string | Uint8Array>,
+  fields?: Record<string, unknown>,
+): Route[] {
+  return [publishedManifest(cdn, id, fields), ...publishedFiles(cdn, id, files)];
 }

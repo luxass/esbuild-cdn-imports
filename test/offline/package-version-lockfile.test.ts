@@ -20,11 +20,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { cdnModuleIds, readBuildValue, readWarningTexts, readErrorTexts } from "./build-cdn-case";
 import { useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn, SyntheticPackageMode } from "./synthetic-cdn-packages";
 import {
-  cdnModuleIds,
   syntheticCdnModes,
   syntheticCdns,
   syntheticLibrary,
@@ -130,18 +129,6 @@ async function projectBuildFailure(
   throw new Error("Expected the build to fail");
 }
 
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
-
-function warningsOf(result: { warnings: { text: string }[] }): string[] {
-  return result.warnings.map(({ text }) => text);
-}
-
-function errorsOf(failure: BuildFailure): string[] {
-  return failure.errors.map(({ text }) => text);
-}
-
 const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const appSource = 'export { version as actual } from "dep";';
 
@@ -201,8 +188,8 @@ describe("the first build with a lockfile", () => {
       `,
       { ...jsdelivrBuild, lockfile: true },
     );
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["2.0.0", "1.4.0", "3.0.0-rc.1", "5.0.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["2.0.0", "1.4.0", "3.0.0-rc.1", "5.0.0"]);
     // The exact format of the file. The exact request has no entry.
     expect(readLockfileText()).toBe(
       [
@@ -229,7 +216,7 @@ describe("the first build with a lockfile", () => {
       lockfile: true,
       versions: { other: "1.0.0" },
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(lockfileExists()).toBe(false);
     expect(vi.mocked(writeFile)).not.toHaveBeenCalled();
   });
@@ -237,7 +224,7 @@ describe("the first build with a lockfile", () => {
   it("writes no file without the option, which is off by default", async () => {
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject(appSource, jsdelivrBuild);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
     expect(readdirSync(projectRoot)).toEqual([]);
     expect(vi.mocked(writeFile)).not.toHaveBeenCalled();
   });
@@ -253,7 +240,7 @@ describe("the first build with a lockfile", () => {
       export const actual = [dep, real];
     `;
     const plugin: Options = { ...jsdelivrBuild, packageJson: true, lockfile: true };
-    expect(valueOf(await buildProject(source, plugin))).toEqual(["1.4.0", "3.2.0"]);
+    expect(readBuildValue(await buildProject(source, plugin))).toEqual(["1.4.0", "3.2.0"]);
     // An `npm:` alias is stored under the package that is really published.
     expect(readLockfileText()).toBe(
       lockfileText({ "dep@^1.0.0": "1.4.0", "real@^3.0.0": "3.2.0" }),
@@ -262,7 +249,7 @@ describe("the first build with a lockfile", () => {
 
     // The second build asks for neither range.
     serve([...exactRoutes("1.4.0"), ...exactRoutes("3.2.0", { name: "real" })]);
-    expect(valueOf(await buildProject(source, plugin))).toEqual(["1.4.0", "3.2.0"]);
+    expect(readBuildValue(await buildProject(source, plugin))).toEqual(["1.4.0", "3.2.0"]);
   });
 });
 
@@ -280,7 +267,7 @@ describe.each(syntheticCdnModes)("a lockfile on $name in mode $mode", ({ cdn, mo
       ...rangeRoutes("^1.0.0", "1.4.0", { cdn, mode, name: "other" }),
     ]);
     const first = await buildProject(source, plugin);
-    expect(valueOf(first)).toEqual(["2.1.0", "1.4.0"]);
+    expect(readBuildValue(first)).toEqual(["2.1.0", "1.4.0"]);
     expect(readLockfileText()).toBe(
       lockfileText({ "dep@latest": "2.1.0", "other@^1.0.0": "1.4.0" }),
     );
@@ -293,8 +280,8 @@ describe.each(syntheticCdnModes)("a lockfile on $name in mode $mode", ({ cdn, mo
       ...exactRoutes("1.4.0", { cdn, mode, name: "other" }),
     ]);
     const second = await buildProject(source, plugin);
-    expect(warningsOf(second)).toEqual([]);
-    expect(valueOf(second)).toEqual(["2.1.0", "1.4.0"]);
+    expect(readWarningTexts(second)).toEqual([]);
+    expect(readBuildValue(second)).toEqual(["2.1.0", "1.4.0"]);
     expect(cdnModuleIds(second)).toEqual(cdnModuleIds(first));
     // Nothing was added, so the file was written once, by the first build.
     expect(lockfileWrites()).toBe(1);
@@ -306,8 +293,8 @@ describe.each(syntheticCdnModes)("a lockfile on $name in mode $mode", ({ cdn, mo
     writeLockfile({ "dep@latest": "1.4.0" });
     serve(exactRoutes("1.4.0", { cdn, mode }));
     const result = await buildProject(appSource, plugin);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(cdnModuleIds(result)).toEqual([syntheticModuleId(cdn, mode, "dep@1.4.0")]);
     expect(lockfileWrites()).toBe(0);
   });
@@ -317,7 +304,7 @@ describe.each(syntheticCdnModes)("a lockfile on $name in mode $mode", ({ cdn, mo
     // `other` has an entry and is built. `dep@latest` has none: no route answers it.
     serve(exactRoutes("1.4.0", { cdn, mode, name: "other" }));
     const failure = await projectBuildFailure(source, { ...plugin, lockfile: { frozen: true } });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `Missing entry in the frozen lockfile: "dep@latest" is not in ${join(projectRoot, defaultLockfile)}. With "frozen" the plugin does not ask a CDN for the version of a tag or range. To add the entry, run the build once without "frozen".`,
     ]);
     expect(lockfileWrites()).toBe(0);
@@ -335,7 +322,7 @@ describe("the order of the version rule with a lockfile", () => {
       lockfile: true,
       versions: { dep: "2.0.0" },
     });
-    expect(valueOf(result)).toBe("2.0.0");
+    expect(readBuildValue(result)).toBe("2.0.0");
     expect(readLockfileText()).toBe(JSON.stringify({ lockfileVersion: 1, packages: entries }));
   });
 
@@ -346,7 +333,7 @@ describe("the order of the version rule with a lockfile", () => {
       ...jsdelivrBuild,
       lockfile: true,
     });
-    expect(valueOf(result)).toBe("3.0.0");
+    expect(readBuildValue(result)).toBe("3.0.0");
     expect(lockfileWrites()).toBe(0);
   });
 
@@ -357,7 +344,7 @@ describe("the order of the version rule with a lockfile", () => {
       ...jsdelivrBuild,
       lockfile: true,
     });
-    expect(valueOf(result)).toBe("3.5.0");
+    expect(readBuildValue(result)).toBe("3.5.0");
     expect(readLockfileText()).toBe(
       lockfileText({ "dep@^1.0.0": "1.4.0", "dep@^3.0.0": "3.5.0", "dep@latest": "1.4.0" }),
     );
@@ -385,8 +372,8 @@ describe("the order of the version rule with a lockfile", () => {
       `,
       { ...jsdelivrBuild, lockfile: true },
     );
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
     // An entry changes only when the user deletes it.
     expect(lockfileWrites()).toBe(0);
   });
@@ -427,8 +414,8 @@ describe("the order of two requests with a lockfile", () => {
       'import { exact, range } from "exact-lib@1.0.0"; export const actual = [exact, range];',
       plugin,
     );
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.3.0", "1.3.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.3.0", "1.3.0"]);
     // The entry stays as it is.
     expect(lockfileWrites()).toBe(0);
   });
@@ -444,8 +431,8 @@ describe("the order of two requests with a lockfile", () => {
       'import { exact, range } from "range-lib@1.0.0"; export const actual = [exact, range];',
       plugin,
     );
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toEqual(["1.9.0", "1.9.0"]);
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toEqual(["1.9.0", "1.9.0"]);
     expect(lockfileWrites()).toBe(0);
   });
 });
@@ -469,8 +456,8 @@ describe.each(syntheticCdnModes)(
       // the range shares the version of the app.
       serve([...rangeRoutes("^1.0.0", "1.4.0", { cdn, mode }), ...library()]);
       const result = await buildProject(bothSource, plugin);
-      expect(warningsOf(result)).toEqual([]);
-      expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+      expect(readWarningTexts(result)).toEqual([]);
+      expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
       expect(readLockfileText()).toBe(lockfileText(afterFirstBuild));
     });
 
@@ -482,8 +469,8 @@ describe.each(syntheticCdnModes)(
       for (const lockfile of [true, { frozen: true }]) {
         serve([...exactRoutes("1.4.0", { cdn, mode }), ...library()]);
         const result = await buildProject(libraryOnlySource, { ...plugin, lockfile });
-        expect(warningsOf(result)).toEqual([]);
-        expect(valueOf(result)).toBe("1.4.0");
+        expect(readWarningTexts(result)).toEqual([]);
+        expect(readBuildValue(result)).toBe("1.4.0");
         serve.verify();
       }
       expect(lockfileWrites()).toBe(0);
@@ -509,7 +496,7 @@ describe.each(syntheticCdnModes)(
         `,
         plugin,
       );
-      expect(valueOf(result)).toEqual(["2.1.0", "2.1.0"]);
+      expect(readBuildValue(result)).toEqual(["2.1.0", "2.1.0"]);
       expect(readLockfileText()).toBe(lockfileText({ "dep@latest": "2.1.0" }));
     });
   },
@@ -536,7 +523,7 @@ describe("a frozen build passes where step 3 of the version rule answers", () =>
       `,
       { ...jsdelivrBuild, lockfile: { frozen: true } },
     );
-    expect(valueOf(result)).toEqual(["1.4.0", "1.4.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "1.4.0"]);
     expect(readLockfileText()).toBe(JSON.stringify({ lockfileVersion: 1, packages: {} }));
   });
 });
@@ -553,7 +540,7 @@ describe("entries that a build adds", () => {
       `,
       { ...jsdelivrBuild, lockfile: true },
     );
-    expect(valueOf(result)).toEqual(["1.4.0", "3.0.0"]);
+    expect(readBuildValue(result)).toEqual(["1.4.0", "3.0.0"]);
     expect(readLockfileText()).toBe(
       lockfileText({ "added@latest": "3.0.0", "dep@latest": "1.4.0", "unused@latest": "9.0.0" }),
     );
@@ -638,7 +625,7 @@ describe("entries that a build adds", () => {
       ...options,
       plugins: [writesLockfileDuringBuild(JSON.stringify(otherBuild)), ...(options.plugins ?? [])],
     });
-    expect(valueOf(result)).toEqual(["1.0.0", "2.1.0"]);
+    expect(readBuildValue(result)).toEqual(["1.0.0", "2.1.0"]);
     expect(readLockfileText()).toBe(
       lockfileText({ "dep@latest": "2.1.0", "kept@latest": "1.1.0", "other@latest": "7.0.0" }),
     );
@@ -668,7 +655,7 @@ describe("entries that a build adds", () => {
     vi.mocked(rename).mockRejectedValueOnce(new Error("EACCES: permission denied"));
     serve(rangeRoutes("latest", "2.1.0"));
     const failure = await projectBuildFailure(appSource, { ...jsdelivrBuild, lockfile: true });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `Cannot write the lockfile that the "lockfile" option names: ${join(projectRoot, defaultLockfile)}. Error: EACCES: permission denied`,
     ]);
     expect(failure.errors[0]?.pluginName).toBe("esbuild-cdn-imports");
@@ -693,8 +680,8 @@ describe("what a lockfile does not store", () => {
       `,
       { ...jsdelivrBuild, lockfile: true },
     );
-    expect(valueOf(result)).toEqual(["2.1.0", "next"]);
-    expect(warningsOf(result)).toEqual([
+    expect(readBuildValue(result)).toEqual(["2.1.0", "next"]);
+    expect(readWarningTexts(result)).toEqual([
       expect.stringContaining("Could not read the exact version of dep@next from jsDelivr"),
     ]);
     // The build passed, so the answer that it did get is stored.
@@ -727,7 +714,7 @@ describe("what a lockfile does not store", () => {
       'export { version as actual } from "dep"; import "./no-such-file.js";',
       { ...jsdelivrBuild, lockfile: true },
     );
-    expect(errorsOf(failure)).toEqual([expect.stringContaining("./no-such-file.js")]);
+    expect(readErrorTexts(failure)).toEqual([expect.stringContaining("./no-such-file.js")]);
     expect(readLockfileText()).toBe(lockfileText({ "dep@latest": "2.1.0" }));
   });
 });
@@ -740,8 +727,8 @@ describe("frozen: true", () => {
     const before = statSync(join(projectRoot, defaultLockfile), { bigint: true });
     serve(exactRoutes("1.4.0"));
     const result = await buildProject(appSource, frozen);
-    expect(warningsOf(result)).toEqual([]);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readWarningTexts(result)).toEqual([]);
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(vi.mocked(writeFile)).not.toHaveBeenCalled();
     expect(lockfileWrites()).toBe(0);
     const after = statSync(join(projectRoot, defaultLockfile), { bigint: true });
@@ -754,7 +741,7 @@ describe("frozen: true", () => {
     const before = readLockfileText();
     // No route is served: the range is not requested.
     const failure = await projectBuildFailure('import "react";', { ...frozen, packageJson: true });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `Missing entry in the frozen lockfile: "react@^19.1.0" is not in ${join(projectRoot, defaultLockfile)}. With "frozen" the plugin does not ask a CDN for the version of a tag or range. To add the entry, run the build once without "frozen".`,
     ]);
     // The error belongs to the import.
@@ -767,7 +754,7 @@ describe("frozen: true", () => {
   it("reports each import that has no entry", async () => {
     writeLockfile({});
     const failure = await projectBuildFailure('import "dep"; import "other@^2.0.0";', frozen);
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       expect.stringContaining('Missing entry in the frozen lockfile: "dep@latest" is not in '),
       expect.stringContaining('Missing entry in the frozen lockfile: "other@^2.0.0" is not in '),
     ]);
@@ -775,7 +762,7 @@ describe("frozen: true", () => {
 
   it("says that the file does not exist, and does not create it", async () => {
     const failure = await projectBuildFailure(appSource, frozen);
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       `Missing entry in the frozen lockfile: "dep@latest" is not in ${join(projectRoot, defaultLockfile)}, which does not exist. With "frozen" the plugin does not ask a CDN for the version of a tag or range. To add the entry, run the build once without "frozen".`,
     ]);
     expect(readdirSync(projectRoot)).toEqual([]);
@@ -785,7 +772,7 @@ describe("frozen: true", () => {
   it("passes with no file when every request is exact", async () => {
     serve(exactRoutes("1.4.0"));
     const result = await buildProject('export { version as actual } from "dep@1.4.0";', frozen);
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(readdirSync(projectRoot)).toEqual([]);
   });
 
@@ -796,7 +783,7 @@ describe("frozen: true", () => {
     await buildProject(appSource, { ...jsdelivrBuild, lockfile: { frozen: false } });
     serve.verify();
     serve(exactRoutes("2.1.0"));
-    expect(valueOf(await buildProject(appSource, frozen))).toBe("2.1.0");
+    expect(readBuildValue(await buildProject(appSource, frozen))).toBe("2.1.0");
   });
 });
 
@@ -864,7 +851,7 @@ describe("a lockfile that is not valid", () => {
       const before = readLockfileText();
       // No route is served: a request for dep would fail the ledger.
       const failure = await projectBuildFailure(appSource, { ...jsdelivrBuild, lockfile: true });
-      expect(errorsOf(failure)).toEqual([
+      expect(readErrorTexts(failure)).toEqual([
         expect.stringContaining(`${cannotRead}${join(projectRoot, defaultLockfile)}. ${reason}`),
       ]);
       // The error belongs to the build, not to one import.
@@ -878,7 +865,7 @@ describe("a lockfile that is not valid", () => {
   it("fails the build at its start when the path names a directory", async () => {
     mkdirSync(join(projectRoot, defaultLockfile));
     const failure = await projectBuildFailure(appSource, { ...jsdelivrBuild, lockfile: true });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       expect.stringContaining(`${cannotRead}${join(projectRoot, defaultLockfile)}. Error: EISDIR`),
     ]);
   });
@@ -889,7 +876,7 @@ describe("a lockfile that is not valid", () => {
       ...jsdelivrBuild,
       lockfile: { frozen: true },
     });
-    expect(errorsOf(failure)).toEqual([
+    expect(readErrorTexts(failure)).toEqual([
       expect.stringContaining(`${cannotRead}${join(projectRoot, defaultLockfile)}. SyntaxError: `),
     ]);
   });
@@ -898,7 +885,7 @@ describe("a lockfile that is not valid", () => {
     writeProject({ [defaultLockfile]: `\uFEFF${lockfileText({ "dep@latest": "1.4.0" })}` });
     serve(exactRoutes("1.4.0"));
     const result = await buildProject(appSource, { ...jsdelivrBuild, lockfile: true });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
   });
 });
 
@@ -906,13 +893,13 @@ describe("the path of the lockfile", () => {
   const firstBuild = async (lockfile: Options["lockfile"], options: BuildOptions = {}) => {
     serve(rangeRoutes("latest", "2.1.0"));
     const result = await buildProject(appSource, { ...jsdelivrBuild, lockfile }, options);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
     serve.verify();
   };
   const secondBuild = async (lockfile: Options["lockfile"], options: BuildOptions = {}) => {
     serve(exactRoutes("2.1.0"));
     const result = await buildProject(appSource, { ...jsdelivrBuild, lockfile }, options);
-    expect(valueOf(result)).toBe("2.1.0");
+    expect(readBuildValue(result)).toBe("2.1.0");
   };
   const expectedText = lockfileText({ "dep@latest": "2.1.0" });
 
@@ -983,7 +970,7 @@ describe("a lockfile and the CDN of a package", () => {
       lockfile: true,
       packages: { other: { cdn: "esm" } },
     });
-    expect(valueOf(first)).toEqual(["2.1.0", "1.4.0"]);
+    expect(readBuildValue(first)).toEqual(["2.1.0", "1.4.0"]);
     expect(readLockfileText()).toBe(
       lockfileText({ "dep@latest": "2.1.0", "other@^1.0.0": "1.4.0" }),
     );
@@ -1001,7 +988,7 @@ describe("a lockfile and the CDN of a package", () => {
       lockfile: true,
       packages: { other: { cdn: "unpkg" } },
     });
-    expect(valueOf(second)).toEqual(["2.1.0", "1.4.0"]);
+    expect(readBuildValue(second)).toEqual(["2.1.0", "1.4.0"]);
     expect(lockfileWrites()).toBe(1);
   });
 });
@@ -1016,20 +1003,20 @@ describe("rebuilds of one esbuild context with a lockfile", () => {
     );
     try {
       serve(rangeRoutes("latest", "2.1.0"));
-      expect(valueOf(await watch.rebuild())).toBe("2.1.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("2.1.0");
       expect(readLockfileText()).toBe(lockfileText({ "dep@latest": "2.1.0" }));
       serve.verify();
 
       // The second build of the context has the entry that the first one wrote.
       serve(exactRoutes("2.1.0"));
-      expect(valueOf(await watch.rebuild())).toBe("2.1.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("2.1.0");
       expect(lockfileWrites()).toBe(1);
       serve.verify();
 
       // The user sets another version by hand.
       writeLockfile({ "dep@latest": "1.4.0" });
       serve(exactRoutes("1.4.0"));
-      expect(valueOf(await watch.rebuild())).toBe("1.4.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("1.4.0");
       serve.verify();
 
       // A file that is not valid fails that build, and nothing is requested.
@@ -1048,7 +1035,7 @@ describe("rebuilds of one esbuild context with a lockfile", () => {
       // The user deletes the file to update every package: the CDN is asked again.
       rmSync(lockfilePath);
       serve(rangeRoutes("latest", "3.0.0"));
-      expect(valueOf(await watch.rebuild())).toBe("3.0.0");
+      expect(readBuildValue(await watch.rebuild())).toBe("3.0.0");
       expect(readLockfileText()).toBe(lockfileText({ "dep@latest": "3.0.0" }));
       expect(lockfileWrites()).toBe(2);
     } finally {
@@ -1070,12 +1057,12 @@ describe("rebuilds of one esbuild context with a lockfile", () => {
     );
     try {
       serve([...exactRoutes("1.4.0"), ...exactRoutes("1.0.0", { name: "other" })]);
-      expect(valueOf(await watch.rebuild())).toEqual(["1.4.0", "1.0.0"]);
+      expect(readBuildValue(await watch.rebuild())).toEqual(["1.4.0", "1.0.0"]);
       serve.verify();
 
       writeLockfile({ "other@latest": "1.0.0" });
       serve([...rangeRoutes("latest", "2.1.0"), ...exactRoutes("1.0.0", { name: "other" })]);
-      expect(valueOf(await watch.rebuild())).toEqual(["2.1.0", "1.0.0"]);
+      expect(readBuildValue(await watch.rebuild())).toEqual(["2.1.0", "1.0.0"]);
       expect(readLockfileText()).toBe(
         lockfileText({ "dep@latest": "2.1.0", "other@latest": "1.0.0" }),
       );

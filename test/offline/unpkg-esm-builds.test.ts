@@ -2,7 +2,12 @@ import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { CdnBuildOptions, Options } from "../../src/index";
-import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseWithWarnings,
+  readBuildValue,
+  cdnModuleIds,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 // esm.unpkg.com builds a package into one module. A build imports other packages by absolute
@@ -14,17 +19,6 @@ const unpkg = "https://unpkg.com";
 
 function unpkgEsm(build: true | CdnBuildOptions, versions: Record<string, string>): Options {
   return { versions, cdn: "unpkg", mode: "cdn-build", build: build === true ? undefined : build };
-}
-
-function cdnInputs(result: Awaited<ReturnType<typeof buildCdnCase>>) {
-  return Object.keys(result.metafile?.inputs ?? {})
-    .filter((input) => input.startsWith("cdn-imports:"))
-    .map((input) => input.slice("cdn-imports:".length))
-    .sort();
-}
-
-function valueOf(result: Awaited<ReturnType<typeof buildCdnCase>>) {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
 }
 
 // The app and the hooks build must read one mutable object, as Preact's `options` is.
@@ -45,8 +39,8 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
       cdnBody(`${esm}/preact@10.26.9/hooks`, hooks(`${esm}/preact@10.26.9`)),
     ]);
     const result = await buildCdnCase(appSource, unpkgEsm(true, { preact: "10.26.9" }));
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${esm}/preact@10.26.9`, `${esm}/preact@10.26.9/hooks`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([`${esm}/preact@10.26.9`, `${esm}/preact@10.26.9/hooks`]);
   });
 
   const floatingVersions: Array<{
@@ -69,8 +63,11 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
         cdnBody(`${esm}/preact@10.26.10/hooks`, hooks(`${esm}/preact@10.26.10`)),
       ]);
       const result = await buildCdnCase(appSource, unpkgEsm(true, versions));
-      expect(valueOf(result)).toBe(42);
-      expect(cdnInputs(result)).toEqual([`${esm}/preact@10.26.10`, `${esm}/preact@10.26.10/hooks`]);
+      expect(readBuildValue(result)).toBe(42);
+      expect(cdnModuleIds(result)).toEqual([
+        `${esm}/preact@10.26.10`,
+        `${esm}/preact@10.26.10/hooks`,
+      ]);
     },
   );
 
@@ -86,8 +83,8 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
         cdnBody(`${esm}/preact@10.26.9/hooks${query}`, hooks(`${esm}/preact@10.26.9`)),
       ]);
       const result = await buildCdnCase(appSource, unpkgEsm(option, { preact: "10.26.9" }));
-      expect(valueOf(result)).toBe(42);
-      expect(cdnInputs(result)).toHaveLength(2);
+      expect(readBuildValue(result)).toBe(42);
+      expect(cdnModuleIds(result)).toHaveLength(2);
     },
   );
 
@@ -100,7 +97,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
       appSource,
       unpkgEsm({ conditions: ["browser"] }, { preact: "10.26.9" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("matches a URL that keeps the deps option", async () => {
@@ -113,7 +110,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
       appSource,
       unpkgEsm({ deps: ["preact@10.26.9"] }, { preact: "10.26.9" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps the tag and warns when the manifest cannot be read", async () => {
@@ -126,7 +123,7 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
       'export { actual } from "preact";',
       unpkgEsm(true, {}),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining("Could not read the exact version of preact@latest from UNPKG"),
     ]);
@@ -143,8 +140,8 @@ describe("require() while the mode asks for an esm.unpkg.com build", () => {
        export const actual = [typeof pkg, pkg()];`,
       unpkgEsm(true, { pkg: "1.0.0" }),
     );
-    expect(valueOf(result)).toEqual(["function", 42]);
-    expect(cdnInputs(result)).toEqual([`${esm}/pkg@1.0.0`]);
+    expect(readBuildValue(result)).toEqual(["function", 42]);
+    expect(cdnModuleIds(result)).toEqual([`${esm}/pkg@1.0.0`]);
   });
 
   it("loads the published files from unpkg.com for a package that is not shared", async () => {
@@ -170,8 +167,8 @@ describe("require() while the mode asks for an esm.unpkg.com build", () => {
        export const actual = [typeof pkg, pkg()];`,
       { ...unpkgEsm(true, { lib: "1.0.0" }), packages: { lib: { mode: "published" } } },
     );
-    expect(valueOf(result)).toEqual(["function", 42]);
-    expect(cdnInputs(result)).toEqual([
+    expect(readBuildValue(result)).toEqual(["function", 42]);
+    expect(cdnModuleIds(result)).toEqual([
       `${unpkg}/lib@1.0.0/index.js`,
       `${unpkg}/pkg@1.0.0/index.js`,
     ]);
@@ -187,8 +184,8 @@ describe("require() while the mode asks for an esm.unpkg.com build", () => {
        export const actual = require("pkg")(value);`,
       unpkgEsm(true, { pkg: "1.0.0", dep: "2.0.0" }),
     );
-    expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${esm}/dep@2.0.0`, `${esm}/pkg@1.0.0`]);
+    expect(readBuildValue(result)).toBe(42);
+    expect(cdnModuleIds(result)).toEqual([`${esm}/dep@2.0.0`, `${esm}/pkg@1.0.0`]);
   });
 });
 
@@ -204,7 +201,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
       'export { actual } from "lib";',
       unpkgEsm(true, { lib: "1.0.0", react: "19.1.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("replaces the version of a subpath and of a scoped package", async () => {
@@ -222,7 +219,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
       'export { actual } from "lib";',
       unpkgEsm(true, { lib: "1.0.0", react: "19.1.0", "@scope/core": "2.1.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("leaves another major version as written and warns", async () => {
@@ -240,7 +237,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
       'export { actual } from "lib";',
       unpkgEsm(true, { lib: "1.0.0", react: "19.1.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringContaining('"versions" pins react to 19.1.0, but a module built by the CDN'),
     ]);
@@ -257,7 +254,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
       'export { actual } from "lib";',
       unpkgEsm({ deps: ["react@19.1.0"] }, { lib: "1.0.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps a package external that the external option and esbuild both list", async () => {
@@ -287,7 +284,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
       'export { actual } from "lib";',
       unpkgEsm(true, { lib: "1.0.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 });
 
@@ -299,7 +296,7 @@ describe("absolute URLs that are not package imports of a build", () => {
       `export { actual } from "${url}";`,
       unpkgEsm({ target: "es2020" }, { react: "19.1.0" }),
     );
-    expect(cdnInputs(result)).toEqual([url]);
+    expect(cdnModuleIds(result)).toEqual([url]);
   });
 
   it("loads an absolute URL inside a published file as written", async () => {
@@ -313,7 +310,7 @@ describe("absolute URLs that are not package imports of a build", () => {
       cdn: "unpkg",
       versions: { react: "19.1.0" },
     });
-    expect(cdnInputs(result)).toEqual([other, entry]);
+    expect(cdnModuleIds(result)).toEqual([other, entry]);
   });
 
   it("uses a root-relative path of a build as written", async () => {
@@ -328,7 +325,7 @@ describe("absolute URLs that are not package imports of a build", () => {
       'export { actual } from "lib";',
       unpkgEsm({ target: "es2020" }, { lib: "1.0.0" }),
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   });
 
   it("keeps a URL that esbuild lists as external", async () => {

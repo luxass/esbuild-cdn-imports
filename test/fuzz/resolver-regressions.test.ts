@@ -1,12 +1,7 @@
-import { HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
-import {
-  buildCdnCase,
-  buildCdnCaseWithWarnings,
-  readCdnCaseValue,
-} from "../offline/build-cdn-case";
-import { cdnBody, cdnManifest, useCdnHttp } from "../offline/cdn-http";
+import { buildCdnCase, buildCdnCaseWithWarnings, readBuildValue } from "../offline/build-cdn-case";
+import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "../offline/cdn-http";
 
 // The smallest case of each plugin bug that the resolver properties found, kept after the fix.
 // Each test states what the README says. While a bug is open, its test is marked `it.fails`
@@ -17,11 +12,6 @@ import { cdnBody, cdnManifest, useCdnHttp } from "../offline/cdn-http";
 // fails the test, and so does a request that no route serves.
 const serve = useCdnHttp();
 const root = "https://unpkg.com";
-const missing = (url: string) => ({ url, response: () => new HttpResponse(null, { status: 404 }) });
-
-function valueOf(result: { outputFiles?: { text: string }[] }): unknown {
-  return readCdnCaseValue(result.outputFiles?.[0]?.text ?? "");
-}
 
 // Finding "range-pin-major". README, "How imports resolve": for a package's regular dependency
 // a pin "applies when the declared range allows the pin's major version", and "a package that
@@ -59,7 +49,7 @@ it("keeps the declared range of a dependency that a range pin of another major v
       cdn: "unpkg",
       versions: { dep: "^2.0.0" },
     });
-    expect(valueOf(result)).toBe("1.4.0");
+    expect(readBuildValue(result)).toBe("1.4.0");
     expect(result.warnings.map(({ text }) => text)).toEqual([
       '"versions" pins dep to ^2.0.0, but lib depends on dep@^1.0.0. The bundle contains that version for it as well.',
     ]);
@@ -85,7 +75,7 @@ it("finds a file whose name ends in .node.js when the import omits .js", async (
       }),
       cdnBody(`${root}/lib@1.0.0/index.js`, 'export { actual } from "./env.node";'),
       // Node.js looks for the file as written first.
-      missing(`${root}/lib@1.0.0/env.node`),
+      cdnMissing(`${root}/lib@1.0.0/env.node`),
       cdnBody(`${root}/lib@1.0.0/env.node.js`, "export const actual = 42;"),
     ]);
     const result = await buildCdnCase(
@@ -93,7 +83,7 @@ it("finds a file whose name ends in .node.js when the import omits .js", async (
       { cdn: "unpkg" },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   } finally {
     serve.verify();
   }
@@ -121,7 +111,7 @@ it("downloads a file once when it is imported with and without its extension", a
       cdnBody(`${root}/lib@1.0.0/core.js`, "export const value = 21;"),
     ]);
     const result = await buildCdnCase('export { actual } from "lib@1.0.0";', { cdn: "unpkg" });
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   } finally {
     serve.verify();
   }
@@ -141,7 +131,7 @@ it("requests the package.json of a subdirectory once for an import and a require
         main: "./index.js",
       }),
       ...[".js", ".mjs", ".json", ".node", ".cjs"].map((extension) =>
-        missing(`${root}/lib@1.0.0/feature${extension}`),
+        cdnMissing(`${root}/lib@1.0.0/feature${extension}`),
       ),
       cdnManifest(`${root}/lib@1.0.0/feature/package.json`, { main: "./main.js" }),
       cdnBody(`${root}/lib@1.0.0/feature/main.js`, "exports.value = 21;"),
@@ -151,7 +141,7 @@ it("requests the package.json of a subdirectory once for an import and a require
       { cdn: "unpkg" },
       { platform: "node" },
     );
-    expect(valueOf(result)).toBe(42);
+    expect(readBuildValue(result)).toBe(42);
   } finally {
     serve.verify();
   }
@@ -213,7 +203,7 @@ it("gives a require() of a package that a build names by path the same build fil
       'import { fromBuild } from "lib@1.0.0"; export const actual = fromBuild === require("dep@1.0.0").state;',
       { cdn: "esm" },
     );
-    expect(valueOf(result)).toBe(true);
+    expect(readBuildValue(result)).toBe(true);
     expect(result.warnings).toEqual([]);
   } finally {
     serve.verify();
@@ -242,7 +232,7 @@ it("reports a package that a build names by path and that published files of it 
       { cdn: "esm", packages: { dep: { mode: "published" } } },
     );
     // The bundle holds two copies of dep, so the two states are two objects.
-    expect(valueOf(result)).toBe(false);
+    expect(readBuildValue(result)).toBe(false);
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]?.text).toMatch(
       /^Two modes of one package are in the bundle: dep@1\.0\.0 as a CDN build, which lib@1\.0\.0 imports, and as published files, which <stdin> requires\./u,

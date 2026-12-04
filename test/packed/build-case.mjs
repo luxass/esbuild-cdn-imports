@@ -17,7 +17,7 @@ assert(
   fixture && Object.hasOwn(providers, fixture.provider),
   "Unknown packed consumer case or provider",
 );
-assert.equal(version, "0.25.5");
+assert.equal(version, "0.28.2");
 // A case record holds data only, so a case names its `resolvePackage` hook with `resolveHook`.
 assert(
   !fixture.resolveHook || Object.hasOwn(resolveHooks, fixture.resolveHook),

@@ -1,6 +1,6 @@
 # Packed consumer tests
 
-`pnpm test:packed` builds and packs this checkout. It installs the tarball and exact esbuild 0.25.5 into a new temporary project. The project does not install any of the CDN fixtures. It uses both the CommonJS and ESM entry points of the plugin.
+`pnpm test:packed` builds and packs this checkout. It installs the tarball and exact esbuild 0.28.2 into a new temporary project. The project does not install any of the CDN fixtures. It uses both the CommonJS and ESM entry points of the plugin.
 
 ## Run the matrix
 

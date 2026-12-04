@@ -93,7 +93,12 @@ describe("loader for a fetched module", () => {
   it("exposes .wasm bytes as a Uint8Array when the user selects the binary loader", async () => {
     const url = `${base}/module.wasm`;
     serve([{ url, response: () => new HttpResponse(wasmBytes) }]);
-    const actual = await buildValue(importDefault(url), unpkg, { loader: { ".wasm": "binary" } });
+    // The bundle runs in this Node. For a newer target esbuild decodes the bytes with
+    // Uint8Array.fromBase64, which Node 24 does not have.
+    const actual = await buildValue(importDefault(url), unpkg, {
+      loader: { ".wasm": "binary" },
+      target: "node22",
+    });
     // The bundle runs in another realm, where `instanceof Uint8Array` would be false.
     expect(types.isUint8Array(actual)).toBe(true);
     expect(Buffer.from(actual as Uint8Array).toString("hex")).toBe(wasmHeader);

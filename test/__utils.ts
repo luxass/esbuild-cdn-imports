@@ -1,5 +1,4 @@
 import type { BuildOptions } from "esbuild";
-import type { TestdirFromOptions, TestdirOptions } from "vitest-testdirs";
 import type { Options as CDNImportsOptions } from "../src";
 import { join } from "node:path";
 import { build as esbuildBuild } from "esbuild";
@@ -16,7 +15,7 @@ interface TestSetupOptions {
   exclude?: CDNImportsOptions["exclude"];
   defaultLoader?: CDNImportsOptions["defaultLoader"];
   relativeImportsHandler?: CDNImportsOptions["relativeImportsHandler"];
-  testdirOptions?: TestdirFromOptions & TestdirOptions;
+  testdirOptions?: Parameters<typeof testdir.from>[1];
   esbuildOptions?: BuildOptions;
   fileName: string;
   allowWarnings?: boolean;

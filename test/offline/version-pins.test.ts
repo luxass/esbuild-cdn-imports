@@ -6,15 +6,24 @@ import type { BuildOptions } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue, cdnModuleIds } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  readCdnCaseValue,
+  cdnModuleIds,
+  buildCdnCaseWithWarnings,
+  expectCdnModuleIds,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
 const serve = useCdnHttp();
+
 const npm = "https://cdn.jsdelivr.net/npm";
+
 const esm = "https://esm.sh";
 
 // The app and the library must read one mutable object, as React's hook dispatcher is.
 const core = "export const state = { value: 0 };";
+
 const appSource = `
   import { state } from "react";
   import { bump } from "lib";
@@ -420,4 +429,48 @@ describe("a project package.json entry for a package named like a Node builtin",
     ]);
     expect(cdnModuleIds(result)).toEqual([`${root}/events.js`]);
   });
+});
+
+// The request ledger is strict: each served route must be requested exactly once,
+// and a request for anything else fails the test.
+
+const answer = "export const actual = 42;";
+
+// A `versions` pin is the first rule for the version of a request. A version that the build
+// already has is the third. A CDN build can bring a second version of a pinned package by the
+// path of a build file, as esm.sh's build of `react-dom` does for React. A later package URL
+// for the pinned package must still get the pin.
+describe("a versions pin for a package URL in a CDN build", () => {
+  const esm = "https://esm.sh";
+  const es2022 = "?target=es2022";
+  const renderer = `${esm}/renderer@1.0.0${es2022}`;
+  const newerBuildFile = `${esm}/dep@1.5.0/es2022/dep.mjs`;
+  const library = `${esm}/library@1.0.0${es2022}`;
+  const pinned = `${esm}/dep@1.2.0${es2022}`;
+
+  it.each([
+    { written: "a range", url: `/dep@^1.0.0${es2022}` },
+    { written: "another exact version", url: `/dep@1.0.0${es2022}` },
+    { written: "the pin itself", url: `/dep@1.2.0${es2022}` },
+  ])(
+    "wins over a newer version that a build file path brought, when the URL names $written",
+    async ({ url }) => {
+      serve([
+        // The build file is resolved when this module is read, before the library is loaded.
+        cdnBody(
+          renderer,
+          `import "/dep@1.5.0/es2022/dep.mjs"; export { actual } from "/library@1.0.0${es2022}";`,
+        ),
+        cdnBody(newerBuildFile, "globalThis.newer = true;"),
+        cdnBody(library, `export { actual } from "${url}";`),
+        cdnBody(pinned, answer),
+      ]);
+      const result = await buildCdnCaseWithWarnings('export { actual } from "renderer@1.0.0";', {
+        cdn: "esm",
+        versions: { dep: "1.2.0" },
+      });
+      expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+      expectCdnModuleIds(result, [renderer, newerBuildFile, library, pinned]);
+    },
+  );
 });

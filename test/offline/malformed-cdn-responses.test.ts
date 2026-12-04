@@ -16,8 +16,8 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // that names the package and the URL, and a version that semver does not accept is not taken
 // for an exact version.
 //
-// A response that never ends is in `request-timeouts.test.ts`, and a redirect loop is in
-// `redirect-steps.test.ts`.
+// A response that never ends is in `limits-option.test.ts`, and a redirect loop is in
+// `network-option.test.ts`.
 const serve = useCdnHttp();
 const root = "https://unpkg.com/dep@1.0.0";
 const unpkg = { cdn: "unpkg", versions: { dep: "1.0.0" } } as const;

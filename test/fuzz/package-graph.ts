@@ -11,8 +11,9 @@ export interface GraphProvider {
   base: string;
   options: Options;
   /**
-   * `esm-sh` and `jsdelivr-auto` are auto mode: a build for an `import` in a browser build, and
-   * published files otherwise. The other build styles ask for the build, which an `import` gets.
+   * `esm-sh` and `jsdelivr-auto` are auto mode: a build in a browser build, and published files
+   * otherwise. The other build styles ask for the build. An `import` gets the build itself, and
+   * the app's `require()` gets a CommonJS view of it.
    */
   buildStyle: "raw" | "esm-sh" | "esm-sh-build" | "jsdelivr-esm" | "jsdelivr-auto" | "unpkg-esm";
 }
@@ -88,17 +89,19 @@ export function materializeGraph(provider: GraphProvider, graph: Graph) {
   const mode = graph.requireEntry ? "cjs" : "mjs";
   const style = provider.buildStyle;
   const esmSh = style === "esm-sh" || style === "esm-sh-build";
-  // No provider has a build for require(). Auto mode selects a build for a browser build only.
-  const buildsEntry = !graph.requireEntry;
+  // Auto mode selects a build for a browser build only.
   const browserBuild = graph.platform === "browser";
   // A provider that builds the import chooses the entry, so the plugin requests its package URL.
+  // No provider has a build for require(). The app's own file requires the package here, so the
+  // package is shared, and the require() gets a CommonJS view of the build that an import gets.
+  // So the entry is the same module for both, and the view hands on its named exports.
   const providerBuilt = {
     raw: false,
-    "esm-sh": buildsEntry && browserBuild,
-    "esm-sh-build": buildsEntry,
-    "jsdelivr-esm": buildsEntry,
-    "jsdelivr-auto": buildsEntry && browserBuild,
-    "unpkg-esm": buildsEntry,
+    "esm-sh": browserBuild,
+    "esm-sh-build": true,
+    "jsdelivr-esm": true,
+    "jsdelivr-auto": browserBuild,
+    "unpkg-esm": true,
   }[style];
   // esm.unpkg.com builds packages; their manifests and published files come from unpkg.com.
   const publishedBase = style === "unpkg-esm" ? "https://unpkg.com" : provider.base;

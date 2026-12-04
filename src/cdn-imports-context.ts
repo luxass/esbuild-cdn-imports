@@ -39,7 +39,7 @@ export interface PublishedFallbackRequest {
   version: string;
   /** The path after the package name with its leading slash, as the import wrote it; absent for the package itself. */
   path: string | undefined;
-  /** The kind of the request, which selects the published entry. It is never a `require()`: that gets no CDN build. */
+  /** The kind of the request, which selects the published entry. It is never a `require()`: a `require()` that gets a CommonJS view of the build names the kind of an `import` here. */
   kind: OnResolveArgs["kind"];
   /** Who asked, for the report of a package that is in the bundle in two modes. */
   importer: PackageImporter;

@@ -12,7 +12,8 @@ export type CdnName = "esm" | "jsdelivr" | "unpkg";
  * choose, and never selects a build for a Node build. When the CDN cannot make a build that
  * `auto` chose, the plugin loads the published files in its place and reports a warning; with
  * `cdn-build` the failed build stays. A `require()` gets published files in every mode, because
- * a build is an ES module.
+ * a build is an ES module. The exception is a `require()` of a shared package where an `import`
+ * gets a CDN build: it gets a CommonJS view of that build, so that the bundle holds one instance.
  */
 export type PackageMode = "auto" | "cdn-build" | "published";
 
@@ -218,7 +219,10 @@ export interface Options {
   /**
    * How packages are requested. `"auto"` uses a CDN build where the CDN can make one that
    * matches the esbuild build, and published files otherwise: for a Node build, and on UNPKG.
-   * A `require()` gets published files in every mode. In `"auto"` mode, published files also
+   * A `require()` gets published files in every mode, except that a `require()` of a shared
+   * package gets a CommonJS view of the CDN build that an `import` of it gets. A shared package
+   * is one that your files import, that your `package.json` declares, that a published package
+   * declares as a peer dependency, or that `versions` pins. In `"auto"` mode, published files also
    * replace a CDN build that the CDN cannot make, with a warning. `"cdn-build"` keeps such a
    * failure: a load error, or jsDelivr's stub that throws when the bundle runs.
    * Example: `mode: "published"`.

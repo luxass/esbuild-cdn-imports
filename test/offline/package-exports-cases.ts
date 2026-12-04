@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
+import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "../../src/shared-package-commonjs-view";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import type { useCdnHttp } from "./cdn-http";
 import { cdnBody, cdnManifest } from "./cdn-http";
@@ -14,12 +15,18 @@ interface ProviderFixture {
   /**
    * Set when the provider builds the import cases itself. For those the plugin requests the
    * provider's package URL and leaves the entry choice to the provider. The require cases
-   * always load published files: no provider has a build for require().
+   * build for Node, where the `auto` mode selects published files.
    */
   providerBuilds?: {
     suffix: string;
     /** The query that the build URL gets in a browser build, which the import cases use. */
     browserPlatformQuery?: string;
+    /**
+     * Set when the mode asks for a build in a Node build too. An import then gets the build.
+     * The require cases are in the user's file, so the package is shared, and the require()
+     * gets a CommonJS view of that build.
+     */
+    requireGetsViewOfBuild?: boolean;
   };
 }
 
@@ -40,11 +47,19 @@ export function describePackageExports(
       const entry = kind === "require" ? "dist/node.cjs" : "dist/module.mjs";
       const value = `${marker}:${kind}`;
       const { providerBuilds } = fixture;
-      const providerSelectsEntry = providerBuilds !== undefined && kind === "import";
-      const body =
-        kind === "require"
-          ? `module.exports = { value: ${JSON.stringify(value)} };`
-          : `export const value = ${JSON.stringify(value)};`;
+      const requireGetsViewOfBuild =
+        kind === "require" && providerBuilds?.requireGetsViewOfBuild === true;
+      const providerSelectsEntry =
+        providerBuilds !== undefined && (kind === "import" || requireGetsViewOfBuild);
+      let body: string;
+      if (requireGetsViewOfBuild) {
+        // A CDN's build of a CommonJS file exports `module.exports` as its default.
+        body = `var exported = { value: ${JSON.stringify(value)} }; export default exported;`;
+      } else if (kind === "require") {
+        body = `module.exports = { value: ${JSON.stringify(value)} };`;
+      } else {
+        body = `export const value = ${JSON.stringify(value)};`;
+      }
       const manifest = cdnManifest(`${fixture.base}/${name}@${version}/package.json`, {
         name,
         version: exactVersion,
@@ -57,7 +72,7 @@ export function describePackageExports(
       });
       let url: string;
       if (providerSelectsEntry) {
-        const query = providerBuilds.browserPlatformQuery ?? "";
+        const query = kind === "import" ? (providerBuilds.browserPlatformQuery ?? "") : "";
         url = `${root}${subpath}${providerBuilds.suffix}${query}`;
         // A build needs the manifest only to turn a tag into an exact version.
         serve([...(floating ? [manifest] : []), cdnBody(url, body)]);
@@ -74,11 +89,11 @@ export function describePackageExports(
         platform: kind === "require" ? "node" : "browser",
       });
       expect(readCdnCaseValue(bundle.outputFiles?.[0]?.text ?? "")).toBe(value);
-      expect(
-        Object.keys(bundle.metafile?.inputs ?? {}).some((input) =>
-          input.startsWith(`cdn-imports:${url}`),
-        ),
-      ).toBe(true);
+      const inputs = Object.keys(bundle.metafile?.inputs ?? {});
+      expect(inputs.some((input) => input.startsWith(`cdn-imports:${url}`))).toBe(true);
+      expect(inputs.includes(`${SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE}:${url}`)).toBe(
+        requireGetsViewOfBuild,
+      );
     });
   });
 }

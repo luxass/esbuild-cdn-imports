@@ -892,13 +892,29 @@ describe("the cdn, mode, and build that the hook returns", () => {
     },
   );
 
-  it('mode: "cdn-build" still gives a require() published files', async () => {
-    serve(syntheticPackage(esmSh, "published", "dep@1.4.0", 'exports.version = "1.4.0";'));
+  it('mode: "cdn-build" gives a require() of a shared package a view of the build, not its namespace', async () => {
+    // A build of a CommonJS package exports `module.exports` as its default, and the view
+    // hands that on. The app's file requires the package, so it is shared.
+    serve([
+      cdnBody(esmSh.buildUrl("dep@1.4.0"), 'var dep = { version: "1.4.0" }; export default dep;'),
+    ]);
     const result = await buildCdnCase('export const actual = require("dep@1.4.0").version;', {
       ...esmSh.options,
+      mode: "published",
       resolvePackage: () => ({ mode: "cdn-build" }),
     });
     expect(valueOf(result)).toBe("1.4.0");
+    expect(cdnModuleIds(result)).toEqual([esmSh.buildUrl("dep@1.4.0")]);
+  });
+
+  it('mode: "published" gives a require() of a shared package published files', async () => {
+    serve(syntheticPackage(esmSh, "published", "dep@1.4.0", 'exports.version = "1.4.0";'));
+    const result = await buildCdnCase('export const actual = require("dep@1.4.0").version;', {
+      ...esmSh.options,
+      resolvePackage: () => ({ mode: "published" }),
+    });
+    expect(valueOf(result)).toBe("1.4.0");
+    expect(cdnModuleIds(result)).toEqual([esmSh.fileUrl("dep@1.4.0/index.js")]);
   });
 
   it("build is merged over the build settings of the package, key by key", async () => {
@@ -985,7 +1001,7 @@ describe("the cdn, mode, and build that the hook returns", () => {
         ].sort(),
       );
       expect(warningsOf(result)).toEqual([
-        'Two modes of one package are in the bundle: dep@1.4.0 as a CDN build, which <stdin> imports, and as published files, which lib@1.0.0 imports. A require() always loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { "dep": { mode: "published" } } to the plugin options.',
+        'Two modes of one package are in the bundle: dep@1.4.0 as a CDN build, which <stdin> imports, and as published files, which lib@1.0.0 imports. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "dep": { mode: "published" } } to the plugin options.',
       ]);
     });
   });

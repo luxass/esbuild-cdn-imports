@@ -17,13 +17,14 @@ describePackageExports(
 );
 
 // The require cases build for Node. In auto mode the platform already selects published files
-// there, so this run proves that a requested build still leaves require() to published files.
+// there. With mode "cdn-build" an import gets the build. A package that the user's file requires
+// is shared, so the require() gets a CommonJS view of that build and not a second copy.
 describePackageExports(
-  'jsDelivr transformed import and raw require with mode: "cdn-build"',
+  'jsDelivr transformed import, and require through a view of the build, with mode: "cdn-build"',
   {
     base: "https://cdn.jsdelivr.net/npm",
     options: { cdn: "jsdelivr", mode: "cdn-build" },
-    providerBuilds: { suffix: "/+esm" },
+    providerBuilds: { suffix: "/+esm", requireGetsViewOfBuild: true },
   },
   serve,
 );
@@ -58,7 +59,10 @@ it("keeps nested CommonJS raw when jsDelivr transformation is enabled", async ()
   const result = await buildCdnCase(
     'export const actual = require("parent@1").actual;',
     // Auto mode selects published files for a Node build anyway; the test is about a build.
-    { cdn: "jsdelivr", mode: "cdn-build" },
+    // The app's require() of "parent" would get a view of its build, because a package that the
+    // user's file requires is shared. The `packages` entry gives the published file, whose
+    // own require() of "dep" is the nested one: "dep" is not shared, so it stays a raw file.
+    { cdn: "jsdelivr", mode: "cdn-build", packages: { parent: { mode: "published" } } },
     { platform: "node" },
   );
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);

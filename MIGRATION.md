@@ -45,7 +45,7 @@ CDNImports({ cdn: "jsdelivr", mode: "cdn-build" });
 CDNImports({ cdn: "jsdelivr" });
 ```
 
-In version 2, jsDelivr already used published files for `require()`. Version 3 does that on every CDN.
+In version 2, jsDelivr already used published files for `require()`. Version 3 does that on every CDN, with one exception for a shared package. [Behavior that changed](#behavior-that-changed) describes it.
 
 ### esm.sh build settings
 
@@ -123,7 +123,8 @@ await build({
 
 Read this list even if you pass no removed option.
 
-- **`require()`.** A `require()` now always gets published files, on every CDN and in every mode. Version 2 requested a CDN build for `require()` on esm.sh and esm.unpkg.com. Such a build is an ES module, so `require()` did not return the package's own value.
+- **`require()`.** A `require()` now gets published files, on every CDN and in every mode. Version 2 requested a CDN build for `require()` on esm.sh and esm.unpkg.com. Such a build is an ES module, so `require()` did not return the package's own value.
+- **`require()` of a shared package.** One exception to the rule above exists. A shared package is one that your own files import or require, that your `package.json` declares, that a published package declares as a peer dependency, or that `versions` pins. Where an `import` of such a package gets a CDN build, a `require()` of it uses the same build. The plugin puts a small module between them that gives the `require()` the package's own value, so `require("minimist")(args)` works. The bundle then has one copy of the package. To load the published files, set `mode: "published"` for the package. The [README](./README.md#a-require-of-a-shared-package) describes the rule.
 - **Node builds.** With no `mode`, a build with `platform: "node"` now uses published files on every CDN. Version 2 used the CDN build on esm.sh and jsDelivr. Set `mode: "cdn-build"` to get the build.
 - **jsDelivr, other builds.** With `cdn: "jsdelivr"` and no `mode`, a build with `platform: "neutral"` or esbuild `conditions` now uses published files too.
 - **esm.sh, target.** Every esm.sh build URL now has a `target`: `es2022`, or `node` for a Node build with `mode: "cdn-build"`. Version 2 sent no target, and esm.sh selected the build from the `User-Agent` header.

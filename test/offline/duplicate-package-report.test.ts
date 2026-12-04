@@ -460,7 +460,16 @@ describe("the report of two versions of one package", () => {
       bundle: true,
       logLevel: "silent",
       write: false,
-      plugins: [CDNImports({ ...jsdelivr.options, mode: "cdn-build" })],
+      plugins: [
+        CDNImports({
+          ...jsdelivr.options,
+          mode: "cdn-build",
+          // The app imports the package, so its require() would get a view of the build. The
+          // hook sends the require() to published files, which gives the second mode.
+          resolvePackage: ({ kind }) =>
+            kind === "require-call" ? { mode: "published" } : undefined,
+        }),
+      ],
     });
     try {
       for (const build of ["first", "second"]) {
@@ -554,18 +563,39 @@ describe("the report of two versions of one package", () => {
 });
 
 describe("the report of one package as a CDN build and as published files", () => {
-  const twoModesText = (requirer: string) =>
-    `Two modes of one package are in the bundle: pkg@1.2.3 as a CDN build, which <stdin> imports, and as published files, which ${requirer} requires. A require() always loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.`;
+  // A require() of a shared package gets a CommonJS view of the build, so the bundle has one
+  // copy and nothing to report: test/offline/shared-package-commonjs-view.test.ts. The report
+  // is for a package that is not shared. Here the build of "built" names "pkg" and "lib" by
+  // URL. "lib" is loaded as published files, and it requires "pkg" as a regular dependency.
+  const twoModesText =
+    'Two modes of one package are in the bundle: pkg@1.2.3 as a CDN build, which built@1.0.0 imports, and as published files, which lib@1.0.0 requires. A require() of a package that is not shared loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.';
   // The two copies each have their own state, which is the fault that the report is about.
   const source = `
-    import { state } from "pkg";
-    require("pkg").state.count += 42;
+    import { state, lib } from "built@1.0.0";
+    lib.state.count += 42;
     export const actual = state.count;
   `;
 
   describe.each(syntheticCdns)("on $label", (cdn) => {
-    const options: Options = { ...cdn.options, mode: "cdn-build", versions: { pkg: "1.2.3" } };
-    const built = cdnBody(cdn.buildUrl("pkg@1.2.3"), "export const state = { count: 0 };");
+    const options: Options = {
+      ...cdn.options,
+      mode: "cdn-build",
+      packages: { lib: { mode: "published" } },
+    };
+    // A file resolves its imports in source order, and "lib" is loaded after that. So the
+    // require() in "lib" is the second request for "pkg" in every run.
+    const builtBody = (...packageImports: string[]) =>
+      [
+        `export { state } from ${JSON.stringify(cdn.buildImport("pkg@1.2.3"))};`,
+        ...packageImports.map((id) => `import ${JSON.stringify(cdn.buildImport(id))};`),
+        `export { default as lib } from ${JSON.stringify(cdn.buildImport("lib@1.0.0"))};`,
+      ].join("\n");
+    const built = cdnBody(cdn.buildUrl("built@1.0.0"), builtBody());
+    const packageBuild = cdnBody(cdn.buildUrl("pkg@1.2.3"), "export const state = { count: 0 };");
+    const library = (body = 'exports.state = require("pkg").state;') =>
+      syntheticPackage(cdn, "published", "lib@1.0.0", body, {
+        fields: { dependencies: { pkg: "1.2.3" } },
+      });
     const published = syntheticPackage(
       cdn,
       "published",
@@ -574,81 +604,94 @@ describe("the report of one package as a CDN build and as published files", () =
     );
 
     it("is one warning by default, with the importer, the requirer, and the setting to add", async () => {
-      serve([built, ...published]);
+      serve([built, packageBuild, ...library(), ...published]);
       const result = await buildCdnCaseWithWarnings(source, options);
       expect(valueOf(result)).toBe(0);
-      expect(warningsOf(result)).toEqual([twoModesText("<stdin>")]);
+      expect(warningsOf(result)).toEqual([twoModesText]);
     });
 
     it('is a build error with duplicates: "error"', async () => {
-      // The library is loaded after the app's import was resolved, so its require() is the
-      // second request in every run. The build stops there, and the published files of pkg
-      // are not loaded.
-      serve([
-        built,
-        ...syntheticPackage(cdn, "published", "lib@1.0.0", 'module.exports = require("pkg");'),
-      ]);
-      const failure = await buildFailureOf('import "pkg"; require("lib@1.0.0");', {
-        ...options,
-        duplicates: "error",
-      });
-      expect(failure.errors.map(({ text }) => text)).toEqual([twoModesText("lib@1.0.0")]);
+      // The build stops at the require(), and the published files of pkg are not loaded.
+      serve([built, packageBuild, ...library()]);
+      const failure = await buildFailureOf(source, { ...options, duplicates: "error" });
+      expect(failure.errors.map(({ text }) => text)).toEqual([twoModesText]);
       expect(warningsOf(failure)).toEqual([]);
     });
 
     it('is silent with duplicates: "ignore", and the bundle still has both copies', async () => {
-      serve([built, ...published]);
+      serve([built, packageBuild, ...library(), ...published]);
       const result = await buildCdnCase(source, { ...options, duplicates: "ignore" });
       expect(valueOf(result)).toBe(0);
       expect(cdnModuleIds(result)).toEqual(
-        [cdn.buildUrl("pkg@1.2.3"), cdn.fileUrl("pkg@1.2.3/index.js")].sort(),
+        [
+          cdn.buildUrl("built@1.0.0"),
+          cdn.buildUrl("pkg@1.2.3"),
+          cdn.fileUrl("lib@1.0.0/index.js"),
+          cdn.fileUrl("pkg@1.2.3/index.js"),
+        ].sort(),
       );
     });
 
     it("goes away with the setting that the report names, which gives one copy", async () => {
-      serve(published);
+      serve([built, ...library(), ...published]);
       const result = await buildCdnCase(source, {
         ...options,
-        packages: { pkg: { mode: "published" } },
+        packages: { ...options.packages, pkg: { mode: "published" } },
       });
       expect(valueOf(result)).toBe(42);
-      expect(cdnModuleIds(result)).toEqual([cdn.fileUrl("pkg@1.2.3/index.js")]);
+      expect(cdnModuleIds(result)).toEqual(
+        [
+          cdn.buildUrl("built@1.0.0"),
+          cdn.fileUrl("lib@1.0.0/index.js"),
+          cdn.fileUrl("pkg@1.2.3/index.js"),
+        ].sort(),
+      );
     });
 
-    it("names the package whose published file requires the package", async () => {
-      serve([
-        built,
-        ...published,
-        // A require() of the library loads its published files, and they require pkg.
-        ...syntheticPackage(cdn, "published", "lib@1.0.0", 'module.exports = require("pkg");', {
-          fields: { dependencies: { pkg: "^1.0.0" } },
-        }),
-      ]);
+    it("goes away with a pin, which makes the package shared: the require() gets a view of the build", async () => {
+      serve([built, packageBuild, ...library()]);
+      const result = await buildCdnCase(source, { ...options, versions: { pkg: "1.2.3" } });
+      expect(valueOf(result)).toBe(42);
+      expect(cdnModuleIds(result)).toEqual(
+        [
+          cdn.buildUrl("built@1.0.0"),
+          cdn.buildUrl("pkg@1.2.3"),
+          cdn.fileUrl("lib@1.0.0/index.js"),
+        ].sort(),
+      );
+    });
+
+    it("names the file of the user whose require() the resolvePackage hook sends to published files", async () => {
+      // The app imports the package, so it is shared. Only the hook gives its require()
+      // published files, and the report does not call the package "not shared".
+      serve([packageBuild, ...published]);
       const result = await buildCdnCaseWithWarnings(
-        `import { state } from "pkg";
-         require("lib@1.0.0").state.count += 42;
+        `import { state } from "pkg@1.2.3";
+         require("pkg@1.2.3").state.count += 42;
          export const actual = state.count;`,
-        options,
+        {
+          ...options,
+          resolvePackage: ({ kind }) =>
+            kind === "require-call" ? { mode: "published" } : undefined,
+        },
       );
       expect(valueOf(result)).toBe(0);
-      expect(warningsOf(result)).toEqual([twoModesText("lib@1.0.0")]);
+      expect(warningsOf(result)).toEqual([
+        'Two modes of one package are in the bundle: pkg@1.2.3 as a CDN build, which <stdin> imports, and as published files, which <stdin> requires. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.',
+      ]);
     });
 
     it("reports the package once for several imports and several require() calls", async () => {
       serve([
-        built,
+        cdnBody(cdn.buildUrl("built@1.0.0"), builtBody("pkg@1.2.3/feature")),
+        packageBuild,
         cdnBody(cdn.buildUrl("pkg@1.2.3/feature"), "export const feature = 1;"),
+        ...library('exports.state = require("pkg").state; require("pkg/other.js");'),
         ...published,
         cdnBody(cdn.fileUrl("pkg@1.2.3/other.js"), "exports.other = 1;"),
       ]);
-      const result = await buildCdnCaseWithWarnings(
-        `import "pkg";
-         import "pkg/feature";
-         require("pkg");
-         require("pkg/other.js");`,
-        options,
-      );
-      expect(warningsOf(result)).toEqual([twoModesText("<stdin>")]);
+      const result = await buildCdnCaseWithWarnings(source, options);
+      expect(warningsOf(result)).toEqual([twoModesText]);
     });
   });
 
@@ -665,7 +708,13 @@ describe("the report of one package as a CDN build and as published files", () =
     const result = await buildCdnCase(
       `import data from "pkg/data.json";
        export const actual = data.count + require("pkg").count;`,
-      { ...esmSh.options, versions: { pkg: "1.2.3" } },
+      {
+        ...esmSh.options,
+        versions: { pkg: "1.2.3" },
+        // The pin makes the package shared, so its require() would get a view of the build.
+        // The hook gives it published files, beside the JSON file from a build URL.
+        resolvePackage: ({ kind }) => (kind === "require-call" ? { mode: "published" } : undefined),
+      },
     );
     expect(valueOf(result)).toBe(42);
   });

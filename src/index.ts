@@ -7,6 +7,11 @@ import { URL_RE } from "./import-specifier";
 import type { Options } from "./plugin-options";
 import { resolveCdnImportsOptions } from "./plugin-options";
 import { DISABLED_MODULE_CONTENTS, DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
+import {
+  loadSharedPackageCommonJsView,
+  resolveCdnBuildOfCommonJsView,
+  SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE,
+} from "./shared-package-commonjs-view";
 import { resolveSourceImport } from "./source-import-resolver";
 
 export type {
@@ -36,6 +41,12 @@ export function CDNImports(options?: Options): Plugin {
       // The lockfile gets the versions that this build got for tags and ranges.
       build.onEnd((result) => context.endBuild(result));
 
+      // A CommonJS view imports one module: the CDN build that it is a view of. This hook is
+      // the first, so that the build gets the data of the view and not that of a plain URL.
+      build.onResolve({ filter: /.*/, namespace: SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE }, (args) =>
+        resolveCdnBuildOfCommonJsView(args),
+      );
+
       // intercept import paths starting with "http:" and "https:" so esbuild doesn't attempt to map them to a file system location
       build.onResolve({ filter: URL_RE }, (args) =>
         args.namespace === "cdn-imports"
@@ -61,6 +72,11 @@ export function CDNImports(options?: Options): Plugin {
         contents: DISABLED_MODULE_CONTENTS,
         loader: "js",
       }));
+
+      // A require() of a shared package gets a generated module that hands it the CDN build.
+      build.onLoad({ filter: /.*/, namespace: SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE }, (args) =>
+        loadSharedPackageCommonJsView(args),
+      );
 
       build.onLoad(
         {

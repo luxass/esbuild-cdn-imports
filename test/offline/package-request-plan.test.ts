@@ -2,6 +2,7 @@ import type { BuildOptions, BuildResult } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 import type { CdnName, Options, PackageMode } from "../../src/index";
+import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "../../src/shared-package-commonjs-view";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -19,6 +20,15 @@ function cdnInputs(result: BuildResult): string[] {
   return Object.keys(result.metafile?.inputs ?? {})
     .filter((input) => input.startsWith("cdn-imports:"))
     .map((input) => input.slice("cdn-imports:".length))
+    .sort();
+}
+
+/** The CDN builds that the bundle holds a CommonJS view of, for a require() of a shared package. */
+function commonJsViewInputs(result: BuildResult): string[] {
+  const prefix = `${SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE}:`;
+  return Object.keys(result.metafile?.inputs ?? {})
+    .filter((input) => input.startsWith(prefix))
+    .map((input) => input.slice(prefix.length))
     .sort();
 }
 
@@ -61,13 +71,16 @@ describe("the mode table", () => {
     },
   };
 
-  /** The two rules that hold for every CDN and every mode come first, then the table. */
+  /** The rule that holds for every CDN comes first, then the table. */
   function expectedOutcome(testCase: TableCase): Outcome {
-    // A build is an ES module, so a require() of it would not give the CommonJS value.
-    if (testCase.kind === "require") return "files";
     // A CDN build is made for browsers, so auto mode never selects one for a Node build.
     if (testCase.mode === "auto" && testCase.platform === "node") return "files";
-    return MODE_TABLE[testCase.cdn][testCase.mode](testCase);
+    // A build is an ES module, so a require() of it would not give the CommonJS value. The pin
+    // makes the package shared, so its require() follows the cell of an import: a CommonJS
+    // view of the build, or published files. A require() of a package that is not shared gets
+    // published files in every cell: test/offline/shared-package-commonjs-view.test.ts.
+    const kind = testCase.kind === "require" ? "import" : testCase.kind;
+    return MODE_TABLE[testCase.cdn][testCase.mode]({ ...testCase, kind });
   }
 
   const cdns: CdnName[] = ["esm", "jsdelivr", "unpkg"];
@@ -155,6 +168,10 @@ describe("the mode table", () => {
         esbuildOptions,
       );
       expect(cdnInputs(result)).toEqual([url]);
+      // Only a require() of a build goes through a view, and the view is of that build.
+      expect(commonJsViewInputs(result)).toEqual(
+        kind === "require" && outcome === "build" ? [url] : [],
+      );
       if (kind === "css-import") {
         const css = result.outputFiles?.find((file) => file.path.endsWith(".css"))?.text;
         expect(css).toMatch(/\.fixture\s*\{/u);

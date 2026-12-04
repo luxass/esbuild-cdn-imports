@@ -408,9 +408,15 @@ function reportTwoPackageModes(
   const published = uses.published;
   if (!built || !published || packagesWithModeReport.has(name)) return {};
   packagesWithModeReport.add(name);
+  // A require() of a shared package gets a CommonJS view of the build. So the usual cause of
+  // this report is a require() of a package that is not shared.
+  const cause =
+    published.commonJs && !isSharedPackage(context, name)
+      ? "A require() of a package that is not shared loads published files"
+      : "The CDN build and the published files are two modules";
   return writeDuplicateReport(
     context,
-    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. A require() always loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`,
+    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. ${cause}, so the bundle contains the package twice. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`,
   );
 }
 
@@ -418,8 +424,9 @@ function reportTwoPackageModes(
  * Records the mode of a JavaScript request for `name@version`, and reports once per package and
  * build when the build has that version both as a CDN build and as published files.
  * `buildModuleId` is the module ID of the CDN build that the request resolves to, and
- * `undefined` for a request for published files. A build that failed, and whose module holds
- * published files in its place, counts as published files.
+ * `undefined` for a request for published files. A `require()` that gets a CommonJS view of a
+ * build is a request for that build. A build that failed, and whose module holds published
+ * files in its place, counts as published files.
  */
 export function recordJavaScriptPackageMode(
   context: CdnImportsContext,
@@ -453,8 +460,9 @@ export function recordPublishedFilesInPlaceOfBuild(
   const key = `${request.name}@${request.version}`;
   const uses = readPackageModeUses(context, key);
   context.duplicatePackageReports.buildModulesWithPublishedFiles.add(buildModuleId);
+  // The first request for the build is now the first request for these published files. It is
+  // a require() when a CommonJS view asked for the build.
+  uses.published ??= uses.builds.get(buildModuleId) ?? { importer, commonJs: false };
   uses.builds.delete(buildModuleId);
-  // A build is never requested for a require(), so the request is an import.
-  uses.published ??= { importer, commonJs: false };
   return reportTwoPackageModes(context, request.name, key, uses);
 }

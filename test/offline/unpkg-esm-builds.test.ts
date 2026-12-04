@@ -134,9 +134,30 @@ describe("one module for a package that the app and an esm.unpkg.com build both 
 });
 
 describe("require() while the mode asks for an esm.unpkg.com build", () => {
-  it("loads the published files from unpkg.com, so the value is the function itself", async () => {
-    // A build is an ES module: require() of it gives a namespace, not the function.
+  it("gets a CommonJS view of the build for a shared package, so the value is the function itself", async () => {
+    // A build is an ES module: require() of it gives a namespace, not the function. The app's
+    // file requires the package, so it is shared, and the view hands on the build's default.
+    serve([cdnBody(`${esm}/pkg@1.0.0`, "export default function answer() { return 42; }")]);
+    const result = await buildCdnCase(
+      `const pkg = require("pkg");
+       export const actual = [typeof pkg, pkg()];`,
+      unpkgEsm(true, { pkg: "1.0.0" }),
+    );
+    expect(valueOf(result)).toEqual(["function", 42]);
+    expect(cdnInputs(result)).toEqual([`${esm}/pkg@1.0.0`]);
+  });
+
+  it("loads the published files from unpkg.com for a package that is not shared", async () => {
+    // The published file of "lib" requires "pkg". No file of the app imports "pkg", and it has
+    // no pin and no peer declaration, so a second copy of it would do no harm.
     serve([
+      cdnManifest(`${unpkg}/lib@1.0.0/package.json`, {
+        name: "lib",
+        version: "1.0.0",
+        main: "./index.js",
+        dependencies: { pkg: "1.0.0" },
+      }),
+      cdnBody(`${unpkg}/lib@1.0.0/index.js`, 'module.exports = require("pkg");'),
       cdnManifest(`${unpkg}/pkg@1.0.0/package.json`, {
         name: "pkg",
         version: "1.0.0",
@@ -145,23 +166,21 @@ describe("require() while the mode asks for an esm.unpkg.com build", () => {
       cdnBody(`${unpkg}/pkg@1.0.0/index.js`, "module.exports = function answer() { return 42; };"),
     ]);
     const result = await buildCdnCase(
-      `const pkg = require("pkg");
+      `const pkg = require("lib");
        export const actual = [typeof pkg, pkg()];`,
-      unpkgEsm(true, { pkg: "1.0.0" }),
+      { ...unpkgEsm(true, { lib: "1.0.0" }), packages: { lib: { mode: "published" } } },
     );
     expect(valueOf(result)).toEqual(["function", 42]);
-    expect(cdnInputs(result)).toEqual([`${unpkg}/pkg@1.0.0/index.js`]);
+    expect(cdnInputs(result)).toEqual([
+      `${unpkg}/lib@1.0.0/index.js`,
+      `${unpkg}/pkg@1.0.0/index.js`,
+    ]);
   });
 
   it("still requests the build for an import in the same bundle", async () => {
     serve([
       cdnBody(`${esm}/dep@2.0.0`, "export const actual = 42;"),
-      cdnManifest(`${unpkg}/pkg@1.0.0/package.json`, {
-        name: "pkg",
-        version: "1.0.0",
-        main: "./index.js",
-      }),
-      cdnBody(`${unpkg}/pkg@1.0.0/index.js`, "module.exports = (value) => value;"),
+      cdnBody(`${esm}/pkg@1.0.0`, "var identity = (value) => value; export default identity;"),
     ]);
     const result = await buildCdnCase(
       `import { actual as value } from "dep";
@@ -169,7 +188,7 @@ describe("require() while the mode asks for an esm.unpkg.com build", () => {
       unpkgEsm(true, { pkg: "1.0.0", dep: "2.0.0" }),
     );
     expect(valueOf(result)).toBe(42);
-    expect(cdnInputs(result)).toEqual([`${esm}/dep@2.0.0`, `${unpkg}/pkg@1.0.0/index.js`]);
+    expect(cdnInputs(result)).toEqual([`${esm}/dep@2.0.0`, `${esm}/pkg@1.0.0`]);
   });
 });
 

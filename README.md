@@ -86,10 +86,44 @@ The plugin checks the options when you call `CDNImports()`. It throws an error f
 
 A Node build is a build with esbuild's `platform: "node"`. Two rules apply on every CDN:
 
-- **A `require()` gets published files, in every mode.** A CDN build is an ES module. A `require()` of an ES module returns an object that holds the package's value under `default`, so `require("minimist")(args)` fails with `minimist is not a function`.
+- **A `require()` gets published files, in every mode.** A CDN build is an ES module. A `require()` of an ES module returns an object that holds the package's value under `default`, so `require("minimist")(args)` fails with `minimist is not a function`. One exception exists: a `require()` of a shared package uses the CDN build that an `import` of the package gets. [A `require()` of a shared package](#a-require-of-a-shared-package) describes it.
 - **A Node build gets published files in `auto` mode.** CDNs make their builds for browsers. In a measurement of 42 Node libraries on esm.sh, each loaded with `import` and with `require()`, published files worked in 84 of 84 cases, and builds for Node in 63 of 84. `mode: "cdn-build"` still requests the build for Node.
 
 jsDelivr also uses published files for the `neutral` platform and for esbuild `conditions`, because `/+esm` is a browser build that accepts no settings. UNPKG uses published files in `auto` mode because esm.unpkg.com keeps one build for each path and ignores the settings of later requests.
+
+#### A `require()` of a shared package
+
+A shared package is a package that your code and a library must use as one instance, as React is. [`duplicates`](#duplicates) lists the four cases in which the plugin treats a package as shared.
+
+If an `import` of a shared package gets a CDN build, and a `require()` of it loads published files, the bundle contains the package twice. Here is an example. You build for the browser on jsDelivr, and `react-dom` has `mode: "published"`. Your `import "react"` gets jsDelivr's build. The published files of `react-dom` call `require("react")`. With published files for that call, the bundle has two copies of React, and a hook fails with `Cannot read properties of null (reading 'useState')`.
+
+So a `require()` of a package gets a CommonJS view of the CDN build when both of these conditions apply:
+
+1. An `import` of the same package and the same subpath gets a CDN build. The table above shows when that is. The `packages` entry of the package applies, and so does the [`resolvePackage`](#resolvepackage) hook.
+2. The package is a shared package.
+
+In any other case, a `require()` gets published files. With `mode: "published"` for the package, every request gets published files.
+
+A CommonJS view is a small module that the plugin writes into the bundle, one for each CDN build. It loads the build and gives the `require()` the value that CommonJS code expects. The value depends on what the build exports:
+
+| The CDN build exports                                                                                                                                                           | The `require()` gets                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A default object or function that has each other export as a property. This is the build of a CommonJS package, such as `react` or `minimist`. Its default is `module.exports`. | The default itself. It is the same object that `import React from "react"` gets.                                                                                                            |
+| A default object or function, and names that the default does not have. This is the build of an ES module package, such as `clsx` or `preact/compat`.                           | The default, with each other export of the build readable on it. A property of the default wins over an export with the same name. `default` reads the default, and `__esModule` is `true`. |
+| No default, as the build of `uuid`. Or a default that is not an object or a function.                                                                                           | The namespace of the build: an object with each export. `__esModule` is `true` on it.                                                                                                       |
+
+Babel and TypeScript compile `import` statements to `require()` calls with helpers such as `_interopRequireDefault`, `__importDefault`, and `__importStar`. The helpers read `__esModule` to find the default. Code with these helpers works with each of the three values.
+
+These rules apply:
+
+- **A package that your own file requires is shared.** So `require("minimist")` in your own file gets the view of the build, in a browser build on esm.sh and on jsDelivr. To load the published files, set `mode: "published"` for the package.
+- **The view and the build are one module for each build.** Each `require()` of the package gets the same view, and the view imports the build that your `import` gets. In esbuild's metafile, the view has the namespace `cdn-imports-commonjs-view` and the URL of the build as its path.
+- **The version rule is the same.** A `require()` gets its exact version like any request, so it shares the version that your own import got. [Versions](#versions-1) describes the rule.
+- **Only JavaScript has a view.** A `require()` of a path such as `pkg/data.json` loads the published file.
+- **A package that is not shared keeps published files.** Two copies of a package without state do no harm, and published files are the exact code that a `require()` expects. If a CDN build in the bundle imports the same package, the plugin reports the two modes, as [`duplicates`](#duplicates) describes. A `versions` pin makes the package shared.
+- **The order of requests can decide in one case.** The plugin decides when it resolves the `require()`. At that time it knows each pin, your `package.json`, and each peer dependency of the package that calls `require()`. A package can also become shared later in the build: a file of yours that esbuild reads later imports it, or the `package.json` of another published package declares it as a peer dependency. A `require()` that the plugin resolved before that time loaded published files, and the plugin reports the two modes. A `versions` pin for the package gives the same result in each order.
+- **A build that fails still gets its replacement.** If the CDN cannot make the build, the plugin loads the published files in its place, as the next section describes. The view then gives the value of those files.
+- **A build with a top-level `await` cannot have a view.** esbuild cannot give such a module to a `require()`, and it fails the build with an error. Set `mode: "published"` for the package.
 
 #### When a CDN build fails
 
@@ -122,8 +156,8 @@ These rules apply:
 - **`mode: "cdn-build"` turns the replacement off.** This applies to the global option, to an entry in `packages`, and to a `mode` that the [`resolvePackage`](#resolvepackage) hook returns. A failed build then fails the build with a load error. jsDelivr's module that throws stays in the bundle, and the build reports a warning that names jsDelivr's reason.
 - **UNPKG has no replacement.** Its `auto` mode never requests a build. A build from esm.unpkg.com is always your own choice, so its failure stays.
 - **Only a package request gets a replacement.** A build URL that you import in your own files does not, and a `url` that the hook returns does not. A file that a CDN build names by path, such as `/react@19.1.0/es2022/react.mjs`, does not either.
-- **The plugin selects the published entry as for an `import`.** A `require()` never gets a CDN build, so it never gets a replacement. It loads published files in every mode.
-- **The entry file can be in the bundle two times.** The replacement has the ID of the build. If a `require()` of the package, or a file of the package itself, reaches the same entry file by its own URL, esbuild loads that file a second time. The other files of the package are in the bundle one time. `mode: "published"` for the package prevents this.
+- **The plugin selects the published entry as for an `import`.** A `require()` of a shared package reads the build through a CommonJS view. If the build fails, the view gives the value of the published entry that replaced it.
+- **The entry file can be in the bundle two times.** The replacement has the ID of the build. If a relative import in a file of the package reaches the same entry file by its own URL, esbuild loads that file a second time. The same occurs for a `require()` of a package that is not shared. The other files of the package are in the bundle one time. `mode: "published"` for the package prevents this.
 - **A build that fails when it runs is not a failed build.** A CDN can answer status 200 with a build that does not work, as for a package with a native addon. The plugin cannot see that. Set `mode: "published"` for such a package.
 - **If the published files fail too, the build fails.** One error names both failures:
 
@@ -312,7 +346,7 @@ CDNImports({
 
 One entry applies to a package. An exact name wins over a pattern. If more than one pattern matches, the longest pattern wins. If two patterns have the same length, the first one wins.
 
-The settings of a package apply to every import of it: in your own files, in published files, and in URLs that a CDN build names. The file that imports a package does not change how the plugin requests it. One exception exists: a `require()` always loads published files. [How imports resolve](#how-imports-resolve) describes it. To request a package in a way that depends on the importer, use [`resolvePackage`](#resolvepackage).
+The settings of a package apply to every import of it: in your own files, in published files, and in URLs that a CDN build names. The file that imports a package does not change how the plugin requests it. The kind of the import can change it: a `require()` loads published files, unless the package is a shared package. [A `require()` of a shared package](#a-require-of-a-shared-package) describes it. To request a package in a way that depends on the importer, use [`resolvePackage`](#resolvepackage).
 
 #### Different settings for one package
 
@@ -338,13 +372,25 @@ CDNImports({
 });
 ```
 
-The same applies to `mode` and to the version. The plugin reports each of the three cases, and the report names the entry to add. [`duplicates`](#duplicates) describes the reports.
+The same applies to the version. A different `mode` needs no second entry for a shared package. Here is the example on jsDelivr, where the published files of `react-dom` must be in the bundle:
 
-| What differs | Report       | An entry that the report names                         |
-| ------------ | ------------ | ------------------------------------------------------ |
-| `build`      | Two builds   | `packages: { "react": { build: { target: "node" } } }` |
-| `mode`       | Two modes    | `packages: { "react": { mode: "published" } }`         |
-| The version  | Two versions | `versions: { "react": "19.0.0" }`                      |
+```js
+// One entry. The bundle gets one React: jsDelivr's build.
+CDNImports({
+  cdn: "jsdelivr",
+  packages: { "react-dom": { mode: "published" } },
+});
+```
+
+The published files of `react-dom` call `require("react")`. React is a shared package, so that call uses the build that your own `import "react"` gets. [A `require()` of a shared package](#a-require-of-a-shared-package) describes this rule. To load React as published files too, add `react: { mode: "published" }`.
+
+The plugin reports each case in which the bundle still has a package twice, and the report names the entry to add. [`duplicates`](#duplicates) describes the reports.
+
+| What differs                             | Report       | An entry that the report names                         |
+| ---------------------------------------- | ------------ | ------------------------------------------------------ |
+| `build`                                  | Two builds   | `packages: { "react": { build: { target: "node" } } }` |
+| `mode`, for a package that is not shared | Two modes    | `packages: { "ms": { mode: "published" } }`            |
+| The version                              | Two versions | `versions: { "react": "19.0.0" }`                      |
 
 This is the report for the first example:
 
@@ -406,7 +452,7 @@ The hook returns an object with these fields. Each field is optional:
 | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `version`  | `string`                               | The version to request: an exact version, a range, or a tag. The plugin then selects the exact version as for any request. It applies no `versions` pin to it, and it uses an exact version as written.                                 |
 | `cdn`      | `"esm" \| "jsdelivr" \| "unpkg"`       | The CDN for this request.                                                                                                                                                                                                               |
-| `mode`     | `"auto" \| "cdn-build" \| "published"` | The mode for this request. A `require()` still gets published files.                                                                                                                                                                    |
+| `mode`     | `"auto" \| "cdn-build" \| "published"` | The mode for this request. A `require()` gets no CDN build itself: it gets published files, or the view of the build for a shared package.                                                                                              |
 | `build`    | object                                 | [Build settings](#build) for this request. The plugin merges them with `settings.build`, one setting at a time.                                                                                                                         |
 | `url`      | `string`                               | The module is this URL, as written. It must be an absolute `http:` or `https:` URL, and it can name any host. The plugin selects no version, makes no plan, and reads no other field.                                                   |
 | `external` | `boolean`                              | `true` leaves the import in the bundle as an external import, with the specifier as written. For a URL in a CDN build, the specifier is the package name and the subpath, such as `react/jsx-runtime`. The plugin reads no other field. |
@@ -428,7 +474,7 @@ CDNImports({
 });
 ```
 
-The hook has a cost. With `packages`, one package has one plan for every importer. The hook sees the importer, so it can request one package in two ways. The hook above gives the bundle two versions of React when your code imports React 19. The plugin does not prevent this. It reports two versions of a shared package, one version that is in the bundle as a CDN build and as published files, and one version from two builds, as [`duplicates`](#duplicates) describes. It does not report one package that comes from two CDNs.
+The hook has a cost. With `packages`, one package has one plan for every importer. The hook sees the importer, so it can request one package in two ways. The hook above gives the bundle two versions of React when your code imports React 19. The plugin does not prevent this. It reports two versions of a shared package, one version that is in the bundle as a CDN build and as published files, and one version from two builds, as [`duplicates`](#duplicates) describes. A hook that returns `mode: "published"` for one importer only causes the second of these reports. It does not report one package that comes from two CDNs.
 
 The plugin checks what the hook returns with the rules of the options. These values are errors: a value that is not an object, an unknown `cdn` or `mode`, `build` for a request on jsDelivr, an unknown `build.target` or `build.bundle`, a `url` that is not an absolute `http:` or `https:` URL, and `url` together with `external: true`. Such a value is a build error on the import. An error that the hook throws is a build error on the import too:
 
@@ -442,7 +488,7 @@ The "resolvePackage" hook threw an error for react@latest: the registry did not 
 
 These rules apply:
 
-- **A `require()` gets published files.** This applies also when the hook returns `mode: "cdn-build"`.
+- **The hook decides for a `require()` too.** If the hook returns `mode: "published"` for a `require()`, that call loads published files, also for a shared package. If it returns `mode: "cdn-build"`, a `require()` of a shared package gets the [CommonJS view](#a-require-of-a-shared-package) of that build, with the `cdn` and the `build` settings that the hook returned. A `require()` of a package that is not shared gets published files in each mode.
 - **The hook sees package requests only.** An import of a full URL in your own files is not a package request. A CDN build can also name a file of another package, and not the package. esm.sh's build of `react-dom` names React as `/react@19.1.0/es2022/react.mjs`. The plugin uses such a URL as written and does not call the hook for it. It records the version of that file for the [`duplicates`](#duplicates) report.
 - **The pin rules run before the hook.** For a URL in a CDN build, a `versions` pin can cause a request in step 2: for the exact version of a pin that is a tag or a range, or for the `package.json` of the importing package. [How imports resolve](#how-imports-resolve) describes when. The plugin makes that request also when the hook then returns a `url`.
 - **The request object is a copy.** A change that the hook makes to it has no effect. Only the returned object counts.
@@ -454,19 +500,26 @@ These rules apply:
 The plugin has three reports:
 
 - **Two versions.** The build has two versions of a shared package. The report names the package, both versions, and who imports each version: a file of yours, or the importing package as `name@version`. It also names the pin that requests one version, such as `versions: { "react": "19.3.1" }`.
-- **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. This occurs when one file has an `import` of the package and another file calls `require()` for it. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "react": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count. A build that failed, and that published files replaced, counts as published files.
+- **Two modes.** The build requests JavaScript of one version of a package as a CDN build and also as published files. The report names the package, who imports it, and who requires it. It also names the setting that gives one copy, such as `packages: { "ms": { mode: "published" } }`. A stylesheet or another file of the package that is not JavaScript does not count. A build that failed, and that published files replaced, counts as published files. The list below shows when this report still appears.
 - **Two builds.** The bundle has one file of one version of a shared package from two CDN builds, such as React built for `es2022` and built for `node`. This occurs when a package has other `build` settings than the package that imports it. [Different settings for one package](#different-settings-for-one-package) has an example. The report names the package, both builds, who imports each build, and the `packages` entry that requests one build. The plugin reads the build from the path of a build file on esm.sh, and from the query of a module URL on esm.unpkg.com. jsDelivr has one build for each file, so it has no such report.
+
+A `require()` of a shared package uses the CDN build that an `import` gets, so it causes no report. [A `require()` of a shared package](#a-require-of-a-shared-package) describes that rule. The report of two modes still appears in these cases:
+
+- **A package that is not shared.** A CDN build in the bundle imports the package, and a published file calls `require()` for it. For example, jsDelivr's build of `debug` imports `ms`, and the published files of `humanize-ms` call `require("ms")`. The report then says `A require() of a package that is not shared loads published files`. Add the entry that the report names, or pin the package in `versions`. A pin makes the package shared, so the `require()` uses the build.
+- **A package that became shared after its `require()` was resolved.** [A `require()` of a shared package](#a-require-of-a-shared-package) describes when the order of requests decides.
+- **A [`resolvePackage`](#resolvepackage) hook that returns `mode: "published"` for one importer only.**
+- **A build that failed beside a build that works.** Published files replace the build of one path of a package, and the build of another path of the same package is in the bundle.
 
 A version also counts when no request asked for it. A CDN build can name a file of another package by path: esm.sh's build of `react-dom@19.1.0` imports `/react@19.1.0/es2022/react.mjs`. The plugin uses such a path as written, and it records the version of that file. If your code gets another version of React, the build reports the two versions. The pin in the report is the version in the path, because the plugin cannot change the path.
 
 A shared package is a package that your code and a library must use as one instance, as React is. The plugin treats a package as shared in four cases:
 
-- A file of yours imports the package, or a file of it.
+- A file of yours imports the package, or a file of it. A `require()` in a file of yours counts as an import.
 - The `package.json` of your project declares it. [`packageJson`](#packagejson) describes which file that is and which entries count.
 - A package in the build declares it in `peerDependencies`. The plugin reads this from the `package.json` of a package that it requests as published files.
 - `versions` has a pin for the package.
 
-The plugin does not report two versions or two builds of any other package. A dependency tree often contains two major versions of a small package, such as `ansi-styles` 4 beside 6. npm installs both in the same way, and each importer gets the version that it asked for. The report does not depend on the order of requests: if a package becomes shared after the build got two versions of it, the plugin reports it at that time.
+The plugin uses the same four cases to decide what a `require()` gets. The plugin does not report two versions or two builds of any other package. A dependency tree often contains two major versions of a small package, such as `ansi-styles` 4 beside 6. npm installs both in the same way, and each importer gets the version that it asked for. The report does not depend on the order of requests: if a package becomes shared after the build got two versions of it, the plugin reports it at that time.
 
 This is the report of two versions:
 
@@ -589,13 +642,13 @@ esm.unpkg.com keeps one build for each path and ignores the settings of later re
 
 If a CDN cannot make a build, the plugin loads the published files in `auto` mode, as [When a CDN build fails](#when-a-cdn-build-fails) describes. With `mode: "cdn-build"`, the failure stays. jsDelivr then answers with a module that throws an error when the bundle runs, and the build reports a warning that names the module and jsDelivr's reason. Set `mode: "published"` for that package in `packages`.
 
-A `require()` always loads published files, on every CDN. If your code imports a package from a build, and your code or a published CommonJS file calls `require()` for the same package, the bundle contains two copies. The plugin reports this, as [`duplicates`](#duplicates) describes. For example, `packages: { "react-dom": { mode: "published" } }` on jsDelivr gives two copies of React, because the published files of `react-dom` call `require("react")`. Set `mode: "published"` for the shared package too.
+A `require()` gets no CDN build itself, on every CDN. A `require()` of a shared package gets a CommonJS view of the build that an `import` of the package gets, so the bundle contains one copy. For example, `packages: { "react-dom": { mode: "published" } }` on jsDelivr gives one React: the published files of `react-dom` call `require("react")`, and that call uses jsDelivr's build of React. A `require()` of a package that is not shared loads published files. If a CDN build in the bundle imports the same package, the bundle contains two copies, and the plugin reports this. [A `require()` of a shared package](#a-require-of-a-shared-package) and [`duplicates`](#duplicates) describe both cases.
 
 With `mode: "cdn-build"`, a Node build on esm.sh requests `?target=node`. Some of those builds do not work. The build of `vue@3.5.13` for Node has no named exports, so `import { ref } from "vue"` fails with `No matching export`. Use `auto` mode, or set `mode: "published"` for that package in `packages`.
 
 esm.sh has no build for a package whose entry is a JSON file, such as `spdx-license-ids`. The request answers 404 for every target. In `auto` mode, the plugin loads the published file in place of the build. With `mode: "cdn-build"`, the `import` fails. Set `mode: "published"` for that package in `packages`, so that no build makes the failed request.
 
-**Published files.** This is the default on UNPKG, for every `require()`, and for a Node build. On jsDelivr it also applies to builds with custom conditions. The plugin resolves the package like npm and a bundler do:
+**Published files.** This is the default on UNPKG, for a `require()` of a package that is not shared, and for a Node build. On jsDelivr it also applies to builds with custom conditions. The plugin resolves the package like npm and a bundler do:
 
 1. It picks the version: a `versions` pin, then the version in the import, then the range that the importing package declares, then `latest`. For an import in your own files, the range comes from the `package.json` of your project, as [`packageJson`](#packagejson) describes. A pin always applies to your own imports and to peer dependencies. For a package's regular dependency it applies when the declared range allows the pin's major version (its minor version below 1.0.0), as `^19.2.0` allows a pin of `19.1.0`. A package that needs another major version, as `^4.0.0` beside a pin of `6.2.1`, gets that version as well, with a warning. The plugin then selects the exact version, as [Versions](#versions-1) describes, and uses it in every file URL. A range shares a version that the build already has, so two ranges that allow one version share one module. The `package.json` that answers a tag or range is also the `package.json` of the exact version, so the plugin requests it one time.
 2. It selects the entry from `exports`, or from the legacy fields, using esbuild's `platform`, `conditions`, and `mainFields`. Like esbuild, it reads `browser`, `module`, then `main` for a browser build, and `main` before `module` otherwise. A package with no entry field loads `index.js`.
@@ -653,6 +706,7 @@ The resolver is split by the question each module answers:
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`, `src/package-resolve-messages.ts`                              |
 | How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/cdn-module-load-result.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`            |
 | What replaces a CDN build that the CDN cannot make?                | `src/cdn-build-fallback.ts`, `src/cdn-build-failure-reason.ts`                                                               |
+| What does a `require()` of a shared package get?                   | `src/shared-package-commonjs-view.ts`, with the rule in `src/npm-package-resolver.ts`                                        |
 
 Everything that is specific to one CDN lives in that CDN's folder, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
 

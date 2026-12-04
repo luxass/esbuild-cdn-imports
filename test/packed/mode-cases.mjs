@@ -206,13 +206,17 @@ const esmAutoCases = [
 ];
 
 // A build is an ES module, so require() of it gives a namespace object with the CommonJS value
-// under `default`, and `minimist(…)` fails with "minimist is not a function". A require() must
-// load published files in a browser build too, on every CDN.
+// under `default`, and `minimist(…)` fails with "minimist is not a function". The app's own file
+// requires the package, which makes it a shared package. So the require() gets a CommonJS view
+// of the build that an import gets, and the view hands on the function. No published file is
+// requested. shared-require-cases.mjs has a require() of a package that is not shared, which
+// loads published files.
 const requireMinimistSource = `
   const minimist = require("minimist");
   globalThis.smokeResult = [typeof minimist, minimist(["--port", "80", "-v"])];
 `;
 const requireMinimistResult = ["function", { _: [], port: 80, v: true }];
+const publishedMinimistRequest = /\/minimist@[^/]+\/(?:package\.json|index\.js)/u;
 
 const requireCases = [
   {
@@ -221,8 +225,8 @@ const requireCases = [
     source: requireMinimistSource,
     versions: { minimist: "1.2.8" },
     expected: requireMinimistResult,
-    inputs: [/\/minimist@1\.2\.8\/index\.js\?raw=true$/u],
-    forbiddenRequests: [esmShBuildRequest],
+    uniqueInputs: [/\/minimist@1\.2\.8\/es2022\/minimist\.mjs$/u],
+    forbiddenRequests: [publishedMinimistRequest],
   },
   {
     id: "jsdelivr-auto-require-minimist-browser",
@@ -230,18 +234,39 @@ const requireCases = [
     source: requireMinimistSource,
     versions: { minimist: "1.2.8" },
     expected: requireMinimistResult,
-    inputs: [/\/minimist@1\.2\.8\/index\.js$/u],
-    forbiddenRequests: [jsdelivrBuildRequest],
+    uniqueInputs: [/\/minimist@1\.2\.8\/\+esm$/u, /\/minimist@/u],
+    forbiddenRequests: [publishedMinimistRequest],
   },
-  // A requested build does not change this: no CDN has a build for require().
+  // A requested build gives the same module.
   {
     id: "esm-build-require-minimist-browser",
     provider: "esm-build",
     source: requireMinimistSource,
     versions: { minimist: "1.2.8" },
     expected: requireMinimistResult,
+    uniqueInputs: [/\/minimist@1\.2\.8\/es2022\/minimist\.mjs$/u],
+    forbiddenRequests: [publishedMinimistRequest],
+  },
+  // `mode: "published"` for the package is unchanged: every request gets published files.
+  {
+    id: "esm-require-minimist-browser-published",
+    provider: "esm",
+    pluginOptions: { packages: { minimist: { mode: "published" } } },
+    source: requireMinimistSource,
+    versions: { minimist: "1.2.8" },
+    expected: requireMinimistResult,
     inputs: [/\/minimist@1\.2\.8\/index\.js\?raw=true$/u],
     forbiddenRequests: [esmShBuildRequest],
+  },
+  {
+    id: "jsdelivr-auto-require-minimist-browser-published",
+    provider: "jsdelivr-auto",
+    pluginOptions: { packages: { minimist: { mode: "published" } } },
+    source: requireMinimistSource,
+    versions: { minimist: "1.2.8" },
+    expected: requireMinimistResult,
+    inputs: [/\/minimist@1\.2\.8\/index\.js$/u],
+    forbiddenRequests: [jsdelivrBuildRequest],
   },
 ];
 
@@ -391,10 +416,11 @@ const packageOverrideCases = [
     forbiddenRequests: [/\/react@[^/]+\/\+esm$/u],
     forbiddenWarnings: [twoModesReport],
   },
-  // The override the other way round gives two copies of React. The renderer's published files
-  // are CommonJS and call require("react"). jsDelivr builds no module for require(), so that
-  // call loads React's published files, while the app's `import` loads jsDelivr's build. The
-  // plugin reports the two modes, and names the setting that the next case uses for React.
+  // The override the other way round. The renderer's published files are CommonJS and call
+  // require("react"). jsDelivr builds no module for require(). The renderer declares React as a
+  // peer dependency, so React is a shared package, and the require() gets a CommonJS view of the
+  // build that the app's `import` gets. Before the view, this case recorded two copies of React
+  // and a hook that failed.
   {
     id: "jsdelivr-auto-override-react-dom-published",
     provider: "jsdelivr-auto",
@@ -404,12 +430,11 @@ const packageOverrideCases = [
     expected: reactHooksResult,
     inputs: [/\/react-dom@19\.1\.0\/server\.browser\.js$/u],
     excludedInputs: [/\/react-dom@[^/]+\/(?:.*\/)?\+esm$/u],
-    requiredWarnings: [
-      /^Two modes of one package are in the bundle: react@19\.1\.0 as a CDN build, which fixture\.js imports, and as published files, which react-dom@19\.1\.0 requires\..* add packages: \{ "react": \{ mode: "published" \} \} to the plugin options\.$/u,
-    ],
-    pluginLimitation: /Cannot read properties of null \(reading 'useState'\)/u,
+    uniqueInputs: [/\/react@19\.1\.0\/\+esm$/u, reactEntry],
+    forbiddenRequests: [/\/react@[^/]+\/(?:package\.json|index\.js|cjs\/)/u],
+    forbiddenWarnings: [twoModesReport],
   },
-  // With the same mode for both packages the bundle has one React again.
+  // With the same mode for both packages the bundle has one React too, as published files.
   {
     id: "jsdelivr-auto-override-react-and-react-dom-published",
     provider: "jsdelivr-auto",

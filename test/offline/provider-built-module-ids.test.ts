@@ -420,38 +420,41 @@ describe("esm.sh provider-built imports", () => {
   ];
 
   // A build is an ES module. require() of it gives a namespace object with the CommonJS value
-  // under `default`, so `require("minimist")(…)` fails with "minimist is not a function".
+  // under `default`, so `require("minimist")(…)` fails with "minimist is not a function". The
+  // pin makes the package shared, so its require() gets a CommonJS view of the build, which
+  // hands on that default. The stub and the build file have the shape that esm.sh serves.
   it.each(["auto", "cdn-build"] as const)(
-    "loads published files with ?raw for require() in mode %s, so the value is the function itself",
+    "gives require() of a shared package a view of the build in mode %s, so the value is the function itself",
     async (mode) => {
-      serve(publishedPkg("module.exports = function answer() { return 42; };"));
+      const built = `${esm}/pkg@1.2.3${es2022}`;
+      const buildFile = "/pkg@1.2.3/es2022/pkg.mjs";
+      serve([
+        cdnBody(built, `export * from "${buildFile}"; export { default } from "${buildFile}";`),
+        cdnBody(esm + buildFile, "function answer() { return 42; } export { answer as default };"),
+      ]);
       const result = await buildCdnCase(
         `const pkg = require("pkg");
          export const actual = [typeof pkg, pkg()];`,
         { cdn: "esm", mode, versions: { pkg: "1.2.3" } },
       );
       expect(readBundleValue(result)).toEqual(["function", 42]);
-      expectCdnInputs(result, [`${esm}/pkg@1.2.3/index.js?raw=true`]);
+      expectCdnInputs(result, [built, esm + buildFile]);
     },
   );
 
-  it("loads the build for import and published files for require() of one package", async () => {
-    // Version 3 no longer gives both statements one module on esm.sh: the two are different
-    // files. `mode: "published"`, in the next test, gives one module again.
+  it("gives import and require() of one shared package one module, the build", async () => {
+    // The app imports the package, so it is shared: the require() reads the build through a
+    // CommonJS view, and both statements see one state. Published files would be a second copy.
     const built = `${esm}/pkg@1.2.3${es2022}`;
-    serve([
-      cdnBody(built, "export const state = { count: 0 };"),
-      ...publishedPkg("exports.state = { count: 0 };"),
-    ]);
-    // The plugin reports the two modes; test/offline/duplicate-package-report.test.ts has the text.
+    serve([cdnBody(built, "export const state = { count: 0 };")]);
     const result = await buildCdnCase(
       `import { state } from "pkg";
        require("pkg").state.count += 42;
        export const actual = state.count;`,
-      { versions: { pkg: "1.2.3" }, duplicates: "ignore" },
+      { versions: { pkg: "1.2.3" } },
     );
-    expect(readBundleValue(result)).toBe(0);
-    expectCdnInputs(result, [built, `${esm}/pkg@1.2.3/index.js?raw=true`]);
+    expect(readBundleValue(result)).toBe(42);
+    expectCdnInputs(result, [built]);
   });
 
   it('gives import and require() of one package the same module with mode: "published"', async () => {

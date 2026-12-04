@@ -725,31 +725,83 @@ describe("a failed build whose published files fail too", () => {
 
 describe("the report of two modes after published files replaced a build", () => {
   const twoModes =
-    'Two modes of one package are in the bundle: pkg@1.0.0 as a CDN build, which <stdin> imports, and as published files, which <stdin> imports. A require() always loads published files, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.';
+    'Two modes of one package are in the bundle: pkg@1.0.0 as a CDN build, which <stdin> imports, and as published files, which <stdin> imports. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.';
 
   describe.each(autoBuildCdns)("on $label", (cdn) => {
     const buildUrl = cdn.buildUrl("pkg@1.0.0");
     const failed = () => failedBuild(buildUrl, 404, "could not resolve build entry");
 
-    it("is not written for a require() of the package: the module counts as published files", async () => {
+    it("is not written for a require() of the package: its view hands on the published files in the module of the build", async () => {
+      // The app imports the package, so it is shared, and its require() reads the module of
+      // the build through a CommonJS view. That module holds the published file now. The
+      // ledger proves that the file is requested one time.
+      serve([
+        ...failed(),
+        ...syntheticPackage(cdn, "published", "pkg@1.0.0", 'exports.value = "published";'),
+      ]);
+      const result = await buildCdnCaseWithWarnings(
+        `import { value } from "pkg";
+         export const actual = [value, require("pkg").value];`,
+        { ...cdn.options, versions: { pkg: "1.0.0" } },
+      );
+      expect(valueOf(result)).toEqual(["published", "published"]);
+      expect(warningsOf(result)).toEqual([
+        expect.stringContaining("Published files replaced a CDN build that failed."),
+      ]);
+      expect(cdnModuleIds(result)).toEqual([buildUrl]);
+    });
+
+    it("is not written for a require() of a package that is not shared: the module counts as published files", async () => {
+      // The build of "lib" fails, and its published file requires "pkg", which is not shared.
+      // The published file of "pkg" requires a file of its own by name.
+      const libraryBuildUrl = cdn.buildUrl("lib@1.0.0");
+      serve([
+        ...failedBuild(libraryBuildUrl, 404, "could not resolve build entry"),
+        ...syntheticPackage(cdn, "published", "lib@1.0.0", 'module.exports = require("pkg");', {
+          fields: { dependencies: { pkg: "1.0.0" } },
+        }),
+        ...syntheticPackage(
+          cdn,
+          "published",
+          "pkg@1.0.0",
+          'exports.value = require("pkg/other.js").other;',
+        ),
+        cdnBody(cdn.fileUrl("pkg@1.0.0/other.js"), 'exports.other = "published";'),
+      ]);
+      const result = await buildCdnCaseWithWarnings(
+        'export { value as actual } from "lib@1.0.0";',
+        {
+          ...cdn.options,
+        },
+      );
+      expect(valueOf(result)).toBe("published");
+      expect(warningsOf(result)).toEqual([
+        expect.stringContaining("Published files replaced a CDN build that failed."),
+      ]);
+    });
+
+    it("is written when the replacement requires another file of the shared package by name, which has a build", async () => {
+      // A require() of a shared package follows the import of the same path, whoever asks. So
+      // the published entry and the build of the other file are in the bundle, as they are
+      // when the app imports both.
       serve([
         ...failed(),
         ...syntheticPackage(
           cdn,
           "published",
           "pkg@1.0.0",
-          // The package requires a file of its own by name, after the build was replaced.
           'exports.value = require("pkg/other.js").other;',
         ),
-        cdnBody(cdn.fileUrl("pkg@1.0.0/other.js"), 'exports.other = "published";'),
+        cdnBody(cdn.buildUrl("pkg@1.0.0/other.js"), 'export const other = "built";'),
       ]);
       const result = await buildCdnCaseWithWarnings('export { value as actual } from "pkg";', {
         ...cdn.options,
         versions: { pkg: "1.0.0" },
       });
-      expect(valueOf(result)).toBe("published");
-      expect(warningsOf(result)).toEqual([
+      expect(valueOf(result)).toBe("built");
+      expect(warningsOf(result).sort()).toEqual([
         expect.stringContaining("Published files replaced a CDN build that failed."),
+        'Two modes of one package are in the bundle: pkg@1.0.0 as a CDN build, which pkg@1.0.0 requires, and as published files, which <stdin> imports. The CDN build and the published files are two modules, so the bundle contains the package twice. To load the published files everywhere, add packages: { "pkg": { mode: "published" } } to the plugin options.',
       ]);
     });
 

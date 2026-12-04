@@ -8,8 +8,10 @@
 // and names the `packages` entry that gives React the same settings. The case beside it uses
 // that entry.
 //
-// The same happens with `mode`: the published files of `react-dom` call require("react"), which
-// loads React's published files beside the app's CDN build. The plugin reports the two modes.
+// A different `mode` does not split React. The published files of `react-dom` call
+// require("react"). React is a shared package, so that require() gets a CommonJS view of the CDN
+// build that the app's `import` gets, and the bundle has one React. Before the view, this case
+// recorded two copies of React and the report of two modes.
 
 // A hook reads the dispatcher that the renderer sets on its own React copy, so the render fails
 // with two copies of React. Only React's Node renderer has renderToPipeableStream.
@@ -76,8 +78,9 @@ const esmShTargetCases = [
 // Matches React's entry in either form: jsDelivr's build or the published file.
 const reactEntry = /\/react@[^/]+\/(?:\+esm|index\.js)$/u;
 
-// The same pair with `mode` on jsDelivr. A browser build selects the browser renderer from the
-// published files, which has no renderToPipeableStream, so these bundles run in the browser VM.
+// The same question with `mode` on jsDelivr. A browser build selects the browser renderer from
+// the published files, which has no renderToPipeableStream, so these bundles run in the browser
+// VM. One entry is enough: only the renderer has the mode, and React stays a CDN build.
 const jsdelivrModeCases = [
   {
     id: "build-settings-react-dom-published-jsdelivr-auto",
@@ -86,13 +89,14 @@ const jsdelivrModeCases = [
     source,
     versions,
     expected: { html: "<b>42</b>", pipeable: "undefined" },
-    requiredWarnings: [
-      /^Two modes of one package are in the bundle: react@19\.1\.0 as a CDN build, which fixture\.js imports, and as published files, which react-dom@19\.1\.0 requires\..* add packages: \{ "react": \{ mode: "published" \} \} to the plugin options\.$/u,
-    ],
-    pluginLimitation: twoReacts,
+    inputs: [/\/react-dom@19\.1\.0\/server\.browser\.js$/u],
+    uniqueInputs: [/\/react@19\.1\.0\/\+esm$/u, reactEntry],
+    forbiddenRequests: [/\/react@[^/]+\/(?:package\.json|index\.js|cjs\/)/u],
+    forbiddenWarnings: duplicateReports,
   },
+  // Both packages as published files give one React too, with no CDN build of it.
   {
-    id: "build-settings-react-dom-published-jsdelivr-auto-entry-from-report-control",
+    id: "build-settings-react-and-react-dom-published-jsdelivr-auto",
     provider: "jsdelivr-auto",
     pluginOptions: {
       packages: { "react-dom": { mode: "published" }, react: { mode: "published" } },
@@ -106,5 +110,5 @@ const jsdelivrModeCases = [
   },
 ];
 
-/** Proves the reports for a package whose settings differ from the settings of the package that imports it, and the `packages` entry that each report names. */
+/** Proves the report of two builds for a package whose `build` settings differ from those of the package that imports it, with the `packages` entry that the report names, and that a different `mode` gives one React with no report. */
 export const buildSettingsCases = [...esmShTargetCases, ...jsdelivrModeCases];

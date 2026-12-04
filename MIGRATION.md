@@ -199,6 +199,56 @@ CDNImports({ packageJson: false });
 
 The [README](./README.md#packagejson) describes the option.
 
+### Requests: protocols, timeouts, and limits
+
+Read this if your code imports an `http:` URL, runs many builds in one process, or builds a very large graph. The [README](./README.md#network) describes the two options.
+
+- **`http:` URLs.** The plugin now requests `https:` URLs only. An import of an `http:` URL, and a redirect to an `http:` URL, is a build error. Version 2 requested both. To get that back, set the protocols:
+
+```js
+CDNImports({ network: { protocols: ["https:", "http:"] } });
+```
+
+- **URLs with a user name or a password.** Such a URL is now refused with an error that says so. In version 2 the request failed after three attempts with `Failed to fetch CDN module`.
+- **Redirects.** The plugin now follows redirects itself, at most 10 for one request. Version 2 let Node follow up to 20. Set `limits.maxRedirects` to change the number. `0` follows no redirect.
+- **A timeout for each request.** One attempt of a request now ends after 30 seconds, for its redirects, its headers, and its body together. The plugin then tries one more time. If that attempt takes too long too, the build fails with an error that names `limits.requestTimeout`. Version 2 had no timeout of its own.
+- **Limits for one build.** A build now fails after 10,000 requests, for a response body above 100 MiB, and for a URL above 8,192 characters. Version 2 had no such limit. The `limits` option changes each value:
+
+```js
+CDNImports({ limits: { maxRequests: 50_000, maxResponseBytes: 500 * 1024 * 1024 } });
+```
+
+- **Request slots.** Each build now makes up to 24 requests at the same time. In version 2, all builds of one process shared 24 slots. A process that runs many builds at once now opens more connections. Set `limits.concurrentRequests` to a lower number for each build if the CDN answers 429 or 503.
+- **Request errors.** An error for a request that fails, for a refused URL, and for a reached limit is now a build error on the import, with no stack of the plugin. The text of `Failed to fetch CDN module …` and `failed to load …` is the same as before. The error object, with its cause, is the `detail` of the esbuild message.
+
+### Imports that the plugin now refuses
+
+Read this if an import of a package in your code has a query, or if you use a package whose `package.json` names a file outside the package. The [README](./README.md#checks-that-are-always-on) describes the checks.
+
+- **A query or a fragment in a package import.** An import such as `react@19.1.0?dev` or `pkg/file.css?inline` is now a build error. Version 2 put the text after `?` into the URL of the request. Import the full URL, or use the `build` option:
+
+```js
+// Before
+import React from "react@19.1.0?dev";
+```
+
+```js
+// After: the URL with its query
+import React from "https://esm.sh/react@19.1.0?dev";
+```
+
+```js
+// After: the build option
+CDNImports({ cdn: "esm", build: { dev: true } });
+```
+
+- **An import in a package that esbuild's `alias` option replaces.** The part of such an import behind the alias key is checked in the same way. `react/../../file.txt` in a module from a CDN is a build error, whatever the alias of `react` is.
+- **`..`, a backslash, or an encoded dot or slash in a package import.** An import such as `pkg/../other/file.js`, `pkg/..\file.js`, or `pkg/%2e%2e/file.js` is now a build error. Such an import requested a file outside the package. Import the other package by its name.
+- **A file outside the package in a `package.json`.** A target in `exports`, `imports`, `main`, `module`, `browser`, or a nested `package.json` that leaves the package root, or that names another host, is now a build error. Version 2 requested the URL. A nested `package.json` can still name a file above its own directory, as `rxjs/operators` does.
+- **A `package.json` that is not a JSON object.** If a CDN answers a `package.json` request with status 200 and a body that is not a JSON object, the import now fails with an error that names the package and the URL. Version 2 reported a warning and requested the package URL as written, or failed with a `TypeError`. A request that gets no `package.json`, such as a 404, keeps the warning and the fallback.
+- **Control characters in messages.** A warning or an error now shows a control character from a package or from a CDN as `\u{…}`.
+- **The lockfile.** A lockfile with a key that holds a control character is now not valid, and the build fails when it starts. Delete the entry that the error names.
+
 ## New in version 3
 
 - `mode`: one option for all CDNs. Published files now work on esm.sh too.
@@ -207,6 +257,8 @@ The [README](./README.md#packagejson) describes the option.
 - `packageJson`: `true` (the default) reads the versions of your own imports from the nearest `package.json`. A path names the file to read. `false` reads no file.
 - `lockfile`: off by default. `true` keeps the exact version of each tag and range in the file `cdn-imports-lock.json`. Later builds use that version and do not ask the CDN again. `{ frozen: true }` is for CI: a tag or range that the file does not have fails the build. The [README](./README.md#lockfile) describes the option.
 - `resolvePackage`: a function that the plugin calls for each package request, before it selects the version, the CDN, and the mode. It sees the importer. It can return a version, a CDN, a mode, build settings, a URL for the module, or `external: true` for that request. The [README](./README.md#resolvepackage) describes the option.
+- `network`: the hosts and protocols that the plugin can request. `hosts: "cdn"` allows only the hosts of the three CDNs. The plugin checks each request and each step of a redirect. The [README](./README.md#network) describes the option.
+- `limits`: a timeout for each request and for a build, and limits for the requests, the bytes, the URL length, the redirects, and the concurrent requests of one build. The [README](./README.md#limits) describes the option, and [Use in a service that bundles code from its users](./README.md#use-in-a-service-that-bundles-code-from-its-users) shows both options in a service.
 
 ```js
 CDNImports({

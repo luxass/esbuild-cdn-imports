@@ -20,6 +20,7 @@ import {
   recordLockedPackageVersion,
 } from "./package-version-lock";
 import { isExactNpmVersion, readResolvableDependencyRequest } from "./package-versions";
+import { rethrowCdnImportsError, rethrowCdnRequestError } from "./plugin-error";
 
 /** The versions that one build has resolved; cleared when a build starts, like the manifest cache. */
 export interface BuildPackageVersions {
@@ -121,6 +122,9 @@ async function askCdnForPackageVersion(
     // jsDelivr answers a tag or range with the manifest; esm.sh and unpkg.com redirect to it.
     manifest = await context.packageManifestStores[provider.name].get(packageName, requested);
   } catch (error) {
+    // A `package.json` that is not a JSON object, and a request that the `network` or `limits`
+    // option stopped, fail the import. A request that got no file keeps the tag or range.
+    rethrowCdnImportsError(error);
     context.debugLog("Could not load package metadata:", error);
     versionLock.hasFailedVersionLookup = true;
     return { version: requested, unresolved: "manifest-unreadable" };
@@ -158,6 +162,8 @@ export async function findVersionInImporterDeclaredRange(
       importing.version,
     );
   } catch (error) {
+    // This `package.json` is read for a range only, so one that cannot be used declares none.
+    rethrowCdnRequestError(error);
     context.debugLog("Could not load the package metadata of an importing CDN build:", error);
     return undefined;
   }

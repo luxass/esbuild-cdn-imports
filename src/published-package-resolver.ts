@@ -1,7 +1,6 @@
 import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
-import { fetchFromCdn } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnProvider } from "./cdn-provider";
@@ -16,7 +15,11 @@ import {
   readExactManifestVersion,
   selectPackageEntry,
 } from "./package-entries";
+import type { PackageFileOwner } from "./package-file-url";
+import { resolvePackageFileUrl } from "./package-file-url";
+import { readPackageManifestResponse } from "./package-manifest-response";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./package-resolve-messages";
+import { rethrowCdnImportsError, rethrowCdnRequestError } from "./plugin-error";
 import { isTypeScriptModuleUrl } from "./published-file-probe";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
@@ -64,15 +67,29 @@ function readPublishedFileSideEffects(
   return declaresNoSideEffects(manifest, packageFile) ? { sideEffects: false } : {};
 }
 
-/** Reads the entry of a subdirectory with its own `package.json`, as `rxjs/operators` has. */
+/**
+ * Reads the entry of a subdirectory with its own `package.json`, as `rxjs/operators` has. The
+ * entry can be a file above that directory, as in rxjs, but not a file outside the package.
+ */
 async function readDirectoryPackageEntry(
-  build: PluginBuild,
+  context: CdnImportsContext,
   directory: URL,
   kind: OnResolveArgs["kind"],
+  owner: PackageFileOwner,
 ): Promise<URL | undefined> {
-  const response = await fetchFromCdn(new URL("package.json", directory));
+  const { build, cdnFetcher, resolvedOptions } = context;
+  const response = await cdnFetcher.fetch(new URL("package.json", directory), {
+    errorBody: false,
+  });
   if (!response.ok) return undefined;
-  const nested = (await response.json()) as Partial<CdnPackageManifest>;
+  let nested: Partial<CdnPackageManifest>;
+  try {
+    nested = readPackageManifestResponse(response, owner.name);
+  } catch (error) {
+    // The directory is then like one without a `package.json`: its index file is the entry.
+    rethrowCdnRequestError(error);
+    return undefined;
+  }
   // Such a file only points at an entry; exports belong to the package's root manifest.
   const entry = selectPackageEntry(
     { ...nested, name: nested.name ?? "", exports: undefined },
@@ -80,8 +97,11 @@ async function readDirectoryPackageEntry(
     kind,
     build.initialOptions,
   );
+  if (!entry) return undefined;
   // The directory URL may carry a published-file mark, which a relative URL drops.
-  return entry ? toPublishedFileUrl(new URL(entry.slice(1), directory)) : undefined;
+  return toPublishedFileUrl(
+    resolvePackageFileUrl(entry.slice(1), owner, resolvedOptions.limits, directory.href),
+  );
 }
 
 /** Resolves a bare import to a published file on the provider's CDN: entry, `browser` map, then a file probe. The caller has resolved `parsed.version` to an exact version where the CDN gave one. */
@@ -101,6 +121,9 @@ export async function resolvePublishedPackage(
   try {
     manifest = await packageManifestStore.get(parsed.name, parsed.version);
   } catch (error) {
+    // A `package.json` that is not a JSON object, and a request that the `network` or `limits`
+    // option stopped, fail the import. Only a request that got no file has the fallback below.
+    rethrowCdnImportsError(error);
     debugLog("Could not load package metadata:", error);
     const path = toPublishedFileUrl(
       new URL(buildCdnPackageUrl(cdn, `${parsed.name}@${parsed.version}${subpath ?? ""}`)),
@@ -132,6 +155,7 @@ async function resolvePublishedPackageFile(
   manifest: CdnPackageManifest,
 ): Promise<OnResolveResult> {
   const { build, publishedFileProbe } = context;
+  const { limits } = context.resolvedOptions;
   const cdn = provider.name;
   const subpath = parsed.path === "/" ? undefined : parsed.path;
 
@@ -141,6 +165,8 @@ async function resolvePublishedPackageFile(
   const packageRootUrl = `${buildCdnPackageUrl(cdn, `${parsed.name}@${version}`)}/`;
   // Without an exact version a CDN may redirect out of this root, so files cannot be matched to it.
   const owner: CdnModuleData = { manifest, packageRootUrl: exactVersion && packageRootUrl };
+  // A file that the `package.json` names must be a file of this package.
+  const fileOwner: PackageFileOwner = { name: parsed.name, packageRootUrl };
 
   let entry: string;
   try {
@@ -154,7 +180,7 @@ async function resolvePublishedPackageFile(
   // rules: the browser map applies, and the extension or directory index may be omitted.
   const selectedByExports = manifest.exports != null;
   if (selectedByExports) {
-    const path = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl)).href;
+    const path = toPublishedFileUrl(resolvePackageFileUrl(entry.slice(1), fileOwner, limits)).href;
     return {
       path,
       namespace: "cdn-imports",
@@ -176,12 +202,12 @@ async function resolvePublishedPackageFile(
   }
 
   // The probe keeps the query of this URL on every candidate that it requests.
-  const url = toPublishedFileUrl(new URL(entry.slice(1), packageRootUrl));
+  const url = toPublishedFileUrl(resolvePackageFileUrl(entry.slice(1), fileOwner, limits));
   const path = await publishedFileProbe.findPublishedFile(url, {
     commonJs: isCommonJsImport(kind),
     // Only a subpath import can name a directory that has its own package.json.
     readDirectoryEntry: subpath
-      ? (directory) => readDirectoryPackageEntry(build, directory, kind)
+      ? (directory) => readDirectoryPackageEntry(context, directory, kind, fileOwner)
       : undefined,
   });
   return {
@@ -219,7 +245,13 @@ export async function resolvePublishedModuleUrl(
         const importerUrl = parent.responseUrl ?? target.href;
         return context.resolveBareImport(replacement.module, kind, parent, importerUrl);
       }
-      if (replacement) target = new URL(replacement.file, packageRootUrl);
+      if (replacement) {
+        target = resolvePackageFileUrl(
+          replacement.file,
+          { name: manifest.name, packageRootUrl },
+          context.resolvedOptions.limits,
+        );
+      }
     }
     // The file stays in its package, so its own imports use the same manifest.
     pluginData = { manifest, packageRootUrl };

@@ -9,6 +9,8 @@ import type {
   PluginBuild,
 } from "esbuild";
 
+import type { CdnFetcher } from "./cdn-fetch";
+import { createCdnFetcher } from "./cdn-fetch";
 import type { DuplicatePackageReports } from "./duplicate-package-report";
 import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
@@ -77,6 +79,8 @@ export interface CdnImportsContext {
   externals: string[];
   /** Writes to `console.debug` only when the `debug` option is set. */
   debugLog: (...args: any[]) => void;
+  /** Makes each request of the plugin, within the `network` and `limits` options; its limits belong to one build. */
+  cdnFetcher: CdnFetcher;
   /** One `package.json` cache per CDN, because the `packages` option can send a package to another CDN than the global one. */
   packageManifestStores: Record<CdnName, PackageManifestStore>;
   publishedFileProbe: PublishedFileProbe;
@@ -131,14 +135,16 @@ export function createCdnImportsContext(
     ...builtinModules.map((it) => `node:${it}`),
   ];
 
+  const cdnFetcher = createCdnFetcher(resolvedOptions.network, resolvedOptions.limits);
   const packageManifestStores: Record<CdnName, PackageManifestStore> = {
-    esm: createPackageManifestStore("esm"),
-    jsdelivr: createPackageManifestStore("jsdelivr"),
-    unpkg: createPackageManifestStore("unpkg"),
+    esm: createPackageManifestStore("esm", cdnFetcher),
+    jsdelivr: createPackageManifestStore("jsdelivr", cdnFetcher),
+    unpkg: createPackageManifestStore("unpkg", cdnFetcher),
   };
   // A file type the user gave a loader is a real extension, not a dotted module name.
   const publishedFileProbe = createPublishedFileProbe(
     Object.keys(build.initialOptions.loader ?? {}),
+    cdnFetcher,
   );
 
   const reportedWarnings = new Set<string>();
@@ -147,6 +153,7 @@ export function createCdnImportsContext(
     build,
     externals,
     debugLog,
+    cdnFetcher,
     packageManifestStores,
     publishedFileProbe,
     projectFileQuestions: new Set(),
@@ -160,6 +167,8 @@ export function createCdnImportsContext(
       return [{ text }];
     },
     async startBuild() {
+      // Each build has its own request limits and its own `buildTimeout` clock.
+      cdnFetcher.startBuild();
       for (const store of Object.values(packageManifestStores)) store.clear();
       publishedFileProbe.clear();
       reportedWarnings.clear();
@@ -181,6 +190,7 @@ export function createCdnImportsContext(
       return errors.length ? { errors } : {};
     },
     async endBuild(result) {
+      cdnFetcher.endBuild();
       const error = await context.packageVersionLockfile.endBuild(
         context.buildPackageVersions.versionLock,
         result.errors.length > 0,

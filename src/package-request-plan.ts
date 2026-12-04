@@ -26,9 +26,24 @@ export interface PackageRequestPlan {
   build: CdnBuildOptions;
 }
 
+// A package name comes from the source, so the match must take linear time. A pattern with two
+// `*` as a regular expression, `^.*a.*b$`, takes quadratic time on a name that almost matches.
 function matchesPackagePattern(pattern: string, packageName: string): boolean {
-  const literals = pattern.split("*").map((part) => part.replace(/[\\^$.+?()[\]{}|]/gu, "\\$&"));
-  return new RegExp(`^${literals.join(".*")}$`, "u").test(packageName);
+  const literals = pattern.split("*");
+  const first = literals[0] ?? "";
+  const last = literals.at(-1) ?? "";
+  if (literals.length === 1) return pattern === packageName;
+  if (packageName.length < first.length + last.length) return false;
+  if (!packageName.startsWith(first) || !packageName.endsWith(last)) return false;
+  // Each literal between two `*` matches at its first position after the one before it.
+  const end = packageName.length - last.length;
+  let position = first.length;
+  for (const literal of literals.slice(1, -1)) {
+    const found = packageName.indexOf(literal, position);
+    if (found === -1 || found + literal.length > end) return false;
+    position = found + literal.length;
+  }
+  return true;
 }
 
 /** Finds the one `packages` entry for a package: its exact name, or else the longest pattern that matches; the first of equal length. */

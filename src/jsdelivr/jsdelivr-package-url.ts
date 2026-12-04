@@ -2,6 +2,7 @@ import { buildJSDelivrUrl } from "cdn-resolve";
 
 import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 import { ANY_PACKAGE_VERSION } from "../package-versions";
+import { CdnImportsError } from "../plugin-error";
 
 const JSDELIVR_NPM_PREFIX = /^\/npm\//u;
 // A build names a package that its importer does not declare with no version, such as
@@ -18,7 +19,7 @@ export function stripJsdelivrNpmPrefix(pathname: string): string {
 /** Writes the URL of jsDelivr's ES module build, such as `https://cdn.jsdelivr.net/npm/react@19.0.0/+esm`; it takes no settings. */
 export function buildJsdelivrEsmPackageUrl(specifier: string): URL {
   const url = buildJSDelivrUrl(specifier, { esm: true });
-  if (!url) throw new Error(`Could not build a jsDelivr URL for ${specifier}`);
+  if (!url) throw new CdnImportsError(`Could not build a jsDelivr URL for ${specifier}`);
   return url;
 }
 

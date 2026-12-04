@@ -16,6 +16,16 @@ const PACKAGE_VERSION_LOCKFILE_VERSION = 1;
 // A key is a package name, with or without a scope, then `@` and a tag or range.
 const PACKAGE_VERSION_LOCKFILE_KEY = /^(?:@[^/@]+\/)?[^/@]+@.+$/u;
 
+// A tag or range is text from a `package.json` or from an import. The URL parser removes a tab
+// and a line feed, so such text can get an answer from a CDN. No tag or range of npm holds a
+// control character, so the lockfile neither stores nor reads a key that has one.
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+/** Reports whether the lockfile can hold this key: a package name with a tag or range, and no control character. */
+function isPackageVersionLockfileKey(key: string): boolean {
+  return PACKAGE_VERSION_LOCKFILE_KEY.test(key) && !CONTROL_CHARACTER.test(key);
+}
+
 // How often a write starts again because another process changed the lockfile in between.
 const LOCKFILE_WRITE_ATTEMPTS = 3;
 
@@ -89,6 +99,12 @@ function parsePackageVersionLockfile(text: string): ParsedPackageVersionLockfile
   }
   const entries = new Map<string, string>();
   for (const [key, version] of Object.entries(packages)) {
+    if (CONTROL_CHARACTER.test(key)) {
+      return {
+        valid: false,
+        reason: `The key ${JSON.stringify(key)} in "packages" contains a control character. Delete the entry.`,
+      };
+    }
     if (!PACKAGE_VERSION_LOCKFILE_KEY.test(key)) {
       return {
         valid: false,
@@ -146,6 +162,8 @@ async function addEntriesToPackageVersionLockfile(
     const { entries } = onDisk;
     let changed = false;
     for (const [key, version] of addedVersions) {
+      // Never written: the next build could not read the file.
+      if (!isPackageVersionLockfileKey(key)) continue;
       if (entries.get(key) === version) continue;
       entries.set(key, version);
       changed = true;

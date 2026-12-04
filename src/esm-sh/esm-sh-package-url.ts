@@ -3,6 +3,7 @@ import { buildESMUrl } from "cdn-resolve";
 
 import type { BuiltPackageUrl, ModuleUrlPackage } from "../cdn-provider";
 import { ANY_PACKAGE_VERSION } from "../package-versions";
+import { CdnImportsError } from "../plugin-error";
 import type { CdnBuildOptions } from "../plugin-options";
 
 // A leading "*" marks a build that leaves every dependency external.
@@ -47,7 +48,7 @@ export function buildEsmShPackageUrl(specifier: string, build: CdnBuildOptions):
       conditions: build.conditions,
     },
   });
-  if (!url) throw new Error(`Could not build an esm.sh URL for ${specifier}`);
+  if (!url) throw new CdnImportsError(`Could not build an esm.sh URL for ${specifier}`);
   return url;
 }
 

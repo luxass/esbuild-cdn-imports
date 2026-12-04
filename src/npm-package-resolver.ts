@@ -19,6 +19,7 @@ import { isExternalImport } from "./import-specifier";
 import { getDeclaredDependency } from "./package-entries";
 import type { PackageImporter, PackageRequestImporter } from "./package-importer";
 import { describeCdnModuleImporter } from "./package-importer";
+import { describeUnsafePackageRequest } from "./package-request-check";
 import {
   planCdnBuildThatImportGets,
   planPackageRequest,
@@ -81,6 +82,10 @@ export async function resolveNpmPackage(
   const subpath = parsed.path === "/" ? "" : (parsed.path ?? "");
   const request = { name: parsed.name, subpath, kind };
 
+  // In front of the hook: the name that the hook is told is then the package that is requested.
+  const unsafe = describeUnsafePackageRequest({ ...parsed, subpath }, written.specifier);
+  if (unsafe !== undefined) return { errors: [{ text: unsafe }] };
+
   // The hook decides first, also for a request that the state of this build would answer: it
   // may send this importer to another version, CDN, or mode than the last one.
   let hookOverride: PackageResolveOverride | undefined;
@@ -114,6 +119,12 @@ export async function resolveNpmPackage(
   }
 
   const requested = hookOverride?.version ?? parsed.version;
+  // A version from the hook goes into the same URLs.
+  const unsafeOverride = describeUnsafePackageRequest(
+    { name: parsed.name, version: requested, subpath },
+    written.specifier,
+  );
+  if (unsafeOverride !== undefined) return { errors: [{ text: unsafeOverride }] };
   // The warning describes the version that the pin rules left. A version from the hook
   // replaces that one, so the warning would describe a request that is not made.
   const pinConflict =

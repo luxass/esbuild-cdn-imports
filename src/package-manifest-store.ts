@@ -1,14 +1,17 @@
-import { fetchFromCdn } from "./cdn-fetch";
+import type { CdnFetcher } from "./cdn-fetch";
 import { buildCdnPackageUrl } from "./cdn-package-url";
 import type { CdnPackageManifest } from "./package-entries";
 import { readExactManifestVersion } from "./package-entries";
+import { readPackageManifestResponse } from "./package-manifest-response";
 import { isExactNpmVersion } from "./package-versions";
 import type { CdnName } from "./plugin-options";
 
 /** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
 export interface PackageManifestStore {
   /**
-   * Rejects when the CDN does not answer with a successful `package.json` response. The answer
+   * Rejects when the CDN does not answer with a successful `package.json` response, with a
+   * `CdnImportsError` when the answer is not a JSON object, and with a `CdnRequestError` when
+   * the `network` or `limits` option stops the request. The answer
    * to a tag or range is also kept under the exact version that it names, so that a later
    * request for that version costs nothing.
    */
@@ -18,18 +21,22 @@ export interface PackageManifestStore {
 }
 
 /** Creates an empty `package.json` cache; concurrent imports of one package share a request. */
-export function createPackageManifestStore(cdn: CdnName): PackageManifestStore {
+export function createPackageManifestStore(
+  cdn: CdnName,
+  fetcher: CdnFetcher,
+): PackageManifestStore {
   const manifestRequests = new Map<string, Promise<CdnPackageManifest>>();
 
   async function fetchPackageJson(packageName: string, version: string) {
     const url = buildCdnPackageUrl(cdn, `${packageName}@${version}/package.json`);
 
-    const res = await fetchFromCdn(url);
+    // The body of a failed request is not read: only its status is reported.
+    const res = await fetcher.fetch(url, { errorBody: false });
     if (!res.ok) {
       throw new Error(`Failed to fetch package.json for ${packageName}@${version}: ${res.status}`);
     }
 
-    return (await res.json()) as CdnPackageManifest;
+    return readPackageManifestResponse(res, `${packageName}@${version}`);
   }
 
   async function fetchAndKeepUnderExactVersion(packageName: string, version: string) {

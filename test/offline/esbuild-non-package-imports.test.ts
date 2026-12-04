@@ -209,11 +209,19 @@ describe("a URL as the specifier", () => {
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
   });
 
-  it("loads an http:// URL as written", async () => {
+  // README, `network`: the plugin requests https: URLs only, unless `network.protocols` allows
+  // http: too. No route serves the URL in the first build: the plugin sends no request.
+  it("refuses an http:// URL by default, and loads it as written when network.protocols allows http:", async () => {
+    const source = 'export { actual } from "http://example.test/x.js";';
+    const errors = await buildErrors(buildFeature(source, unpkg.options, runnable));
+    expect(errors).toEqual([
+      'Refused to request http://example.test/x.js: the "network.protocols" option does not allow http: URLs. To allow them, set network: { protocols: ["https:", "http:"] } in the plugin options.',
+    ]);
+
     serve([cdnBody("http://example.test/x.js", "export const actual = 42;")]);
     const result = await buildFeature(
-      'export { actual } from "http://example.test/x.js";',
-      unpkg.options,
+      source,
+      { ...unpkg.options, network: { protocols: ["https:", "http:"] } },
       runnable,
     );
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(42);
@@ -312,28 +320,55 @@ describe("a package name with a query or a fragment", () => {
     },
   );
 
-  // Known failure, left for another layer: with a version in front of it, the query becomes a
-  // part of the version. The plugin requests "https://unpkg.com/dep@1.0.0?worker/package.json",
-  // in which the query has swallowed the path. A separate security layer makes a "?" or "#"
-  // in a bare specifier a build error, and that layer decides what this test must assert.
-  it.fails.each(["dep@1.0.0?worker", "dep@1.0.0#fragment"])(
-    "leaves %s to esbuild as well, and requests nothing",
-    async (specifier) => {
+  // README, "Checks that are always on": with a version in front of it, the plugin reads the
+  // specifier as the package "dep", and the query or the fragment as a part of the version. In
+  // a URL that text would start the query, as in "https://unpkg.com/dep@1.0.0?worker/package.json".
+  // So the import is a build error, and the plugin requests nothing. The error says what to
+  // write for a URL with a query and for build settings.
+  const advice =
+    'An import of a package names that package, a version, and a file of it, and nothing else. To request a URL with a query, import the full URL, such as "https://esm.sh/react@19.1.0?dev". To send build settings to the CDN, use the "build" option.';
+
+  it.each([
+    { specifier: "dep@1.0.0?worker", part: 'the version "1.0.0?worker" has a "?"' },
+    { specifier: "dep@1.0.0#fragment", part: 'the version "1.0.0#fragment" has a "#"' },
+    { specifier: "dep@1.0.0/file.js?worker", part: 'the path "/file.js?worker" has a "?"' },
+    { specifier: "dep/file.js#fragment", part: 'the path "/file.js#fragment" has a "#"' },
+  ])(
+    "reports an error for $specifier in a file of the user, and requests nothing",
+    async ({ specifier, part }) => {
       const errors = await buildErrors(
         buildFeature(`import ${JSON.stringify(specifier)};`, unpkg.options, runnable),
       );
-      expect(errors).toEqual([`Could not resolve "${specifier}"`]);
+      expect(errors).toEqual([`Cannot import ${JSON.stringify(specifier)}: ${part}. ${advice}`]);
     },
   );
 
-  // Known failure, left for the same security layer: the same inside a CDN module.
-  it.fails("reports an error for dep@1.0.0?worker inside a CDN module, and requests nothing for it", async () => {
+  it("reports the same error for dep@1.0.0?worker inside a CDN module, and requests nothing for it", async () => {
     serve(publishedPackage(unpkg, "lib@1.0.0", { "index.js": 'import "dep@1.0.0?worker";' }));
     const errors = await buildErrors(buildFeature('import "lib@1.0.0";', unpkg.options, runnable));
     expect(errors).toEqual([
-      "Cannot resolve dep@1.0.0?worker: a package name has no query and no fragment.",
+      `Cannot import "dep@1.0.0?worker": the version "1.0.0?worker" has a "?". ${advice}`,
     ]);
   });
+
+  // Inside a CDN module no plugin and no file on disk can give the name a meaning, so the
+  // import is an error of the plugin there too. The specifier parser does not accept the name.
+  it.each(["dep?worker", "dep#fragment"])(
+    "reports an error for %s inside a CDN module, and requests nothing for it",
+    async (specifier) => {
+      serve(
+        publishedPackage(unpkg, "lib@1.0.0", {
+          "index.js": `import ${JSON.stringify(specifier)};`,
+        }),
+      );
+      const errors = await buildErrors(
+        buildFeature('import "lib@1.0.0";', unpkg.options, runnable),
+      );
+      expect(errors).toEqual([
+        `Cannot resolve ${specifier}: Error: Invalid package name: ${specifier}`,
+      ]);
+    },
+  );
 });
 
 describe('a package name with a trailing slash: import "dep/"', () => {

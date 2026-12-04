@@ -8,6 +8,7 @@ import { fetchCdnModule } from "./cdn-fetch";
 import type { CdnImportsContext, CdnModuleData } from "./cdn-imports-context";
 import { createCdnModuleLoadResult } from "./cdn-module-load-result";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
+import { CdnImportsError } from "./plugin-error";
 
 /**
  * Downloads a `cdn-imports` module; relative imports in it resolve against the final response
@@ -33,7 +34,7 @@ export async function loadCdnModule(
   if (probed) return createCdnModuleLoadResult(context, probed, moduleData, args.with);
 
   // The body is read whatever the status: a CDN writes the reason of a failed build there.
-  const response = await fetchCdnModule(requestUrl);
+  const response = await fetchCdnModule(context.cdnFetcher, requestUrl);
   const responseUrl = new URL(response.responseUrl);
   const provider = findCdnProviderByUrl(responseUrl);
   const failure = provider?.readBuildFailure({
@@ -52,7 +53,7 @@ export async function loadCdnModule(
   }
 
   if (!response.ok) {
-    throw new Error(`failed to load ${response.responseUrl}: ${response.status}`);
+    throw new CdnImportsError(`failed to load ${response.responseUrl}: ${response.status}`);
   }
 
   const result = createCdnModuleLoadResult(context, response, moduleData, args.with);

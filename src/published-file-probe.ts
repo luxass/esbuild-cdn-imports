@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 
-import { fetchFromCdn } from "./cdn-fetch";
+import type { CdnFetcher } from "./cdn-fetch";
+import { rethrowCdnImportsError } from "./plugin-error";
 
 const SCRIPT_FILE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"];
 // ".map" is absent on purpose: core-js publishes modules such as "es.array.map".
@@ -96,7 +97,8 @@ export function isPublishedAssetPath(pathname: string): boolean {
 
 /** Creates the per-build probe that finds files whose import omits the extension or names a directory. */
 export function createPublishedFileProbe(
-  configuredExtensions: Iterable<string> = [],
+  configuredExtensions: Iterable<string>,
+  fetcher: CdnFetcher,
 ): PublishedFileProbe {
   // Files with these extensions are requested as written. Anything else may be an extensionless
   // import (`./utils`), a directory (`./source`), or a dotted module name (`./util.inspect`).
@@ -113,19 +115,18 @@ export function createPublishedFileProbe(
 
   async function requestCandidate(candidate: URL): Promise<string | undefined> {
     try {
-      // fetchFromCdn retries an overloaded CDN, which must not look like a missing file.
-      const response = await fetchFromCdn(candidate);
-      if (!response.ok) {
-        await response.body?.cancel();
-        return undefined;
-      }
+      // The fetcher retries an overloaded CDN, which must not look like a missing file.
+      const response = await fetcher.fetch(candidate, { errorBody: false });
+      if (!response.ok) return undefined;
       fetchedFiles.set(candidate.href, {
-        responseUrl: response.url || candidate.href,
-        contentType: response.headers.get("content-type"),
-        contents: new Uint8Array(await response.arrayBuffer()),
+        responseUrl: response.url,
+        contentType: response.contentType,
+        contents: response.contents,
       });
       return candidate.href;
-    } catch {
+    } catch (error) {
+      // A request that the `network` or `limits` option stopped is not a missing file.
+      rethrowCdnImportsError(error);
       // A missed probe does not prevent trying another candidate.
       return undefined;
     }
@@ -159,7 +160,10 @@ export function createPublishedFileProbe(
     if (readDirectoryEntry) {
       const directory = new URL(url);
       directory.pathname = `${base}/`;
-      const entry = await readDirectoryEntry(directory).catch(() => undefined);
+      const entry = await readDirectoryEntry(directory).catch((error: unknown) => {
+        rethrowCdnImportsError(error);
+        return undefined;
+      });
       if (entry) return findPublishedFile(entry, { commonJs, typeScriptImporter });
     }
     for (const extension of extensions) {

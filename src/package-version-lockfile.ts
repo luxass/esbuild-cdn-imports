@@ -5,7 +5,6 @@ import { dirname, resolve } from "node:path";
 import type { PackageVersionLock } from "./package-version-lock";
 import { createPackageVersionLock } from "./package-version-lock";
 import { isExactNpmVersion } from "./package-versions";
-import type { Options } from "./plugin-options";
 
 /** The file name that `lockfile: true` uses, in esbuild's `absWorkingDir` or the current directory. */
 export const DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME = "cdn-imports-lock.json";
@@ -29,6 +28,25 @@ function isPackageVersionLockfileKey(key: string): boolean {
 // How often a write starts again because another process changed the lockfile in between.
 const LOCKFILE_WRITE_ATTEMPTS = 3;
 
+/** The object form of the `lockfile` option, which also has `frozen`. */
+export interface LockfileOptions {
+  /**
+   * The path of the lockfile. A relative path starts at esbuild's `absWorkingDir`, or at the
+   * current directory.
+   * @default "cdn-imports-lock.json"
+   */
+  path?: string;
+
+  /**
+   * For CI: a tag or range that has no entry in the lockfile is a build error, and the plugin
+   * never writes the file.
+   * @default false
+   */
+  frozen?: boolean;
+}
+
+const LOCKFILE_OPTION_KEYS = ["path", "frozen"];
+
 /** The `lockfile` option with its defaults applied. */
 export interface PackageVersionLockfileSettings {
   /** As the user wrote it. A relative path starts at esbuild's `absWorkingDir`, or at the current directory. */
@@ -37,17 +55,41 @@ export interface PackageVersionLockfileSettings {
   frozen: boolean;
 }
 
-/** Applies the defaults of the `lockfile` option; `undefined` means that the build uses no lockfile. */
+/**
+ * Checks the `lockfile` option and applies its defaults; `undefined` means that the build uses
+ * no lockfile. Throws an error that names the setting when a value is not valid: a misspelled
+ * key, such as "freeze", would otherwise leave a CI build free to ask the CDNs, and an empty
+ * path would name the working directory.
+ */
 export function resolvePackageVersionLockfileSettings(
-  lockfile: Options["lockfile"],
+  lockfile: unknown,
 ): PackageVersionLockfileSettings | undefined {
   if (lockfile === undefined || lockfile === false) return undefined;
   if (lockfile === true) return { path: DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME, frozen: false };
-  if (typeof lockfile === "string") return { path: lockfile, frozen: false };
-  return {
-    path: lockfile.path ?? DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME,
-    frozen: lockfile.frozen ?? false,
-  };
+  if (typeof lockfile === "string" && lockfile !== "") return { path: lockfile, frozen: false };
+  if (typeof lockfile !== "object" || lockfile === null || Array.isArray(lockfile)) {
+    throw new Error(
+      `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
+    );
+  }
+  const unknownKey = Object.keys(lockfile).find((key) => !LOCKFILE_OPTION_KEYS.includes(key));
+  if (unknownKey !== undefined) {
+    throw new Error(
+      `Unknown key in the "lockfile" option: ${JSON.stringify(unknownKey)}. Use "path", "frozen".`,
+    );
+  }
+  const { path, frozen } = lockfile as { path?: unknown; frozen?: unknown };
+  if (path !== undefined && (typeof path !== "string" || path === "")) {
+    throw new Error(
+      `Unknown path in the "lockfile.path" option: ${JSON.stringify(path)}. Use the path of the lockfile, such as "cdn-imports-lock.json".`,
+    );
+  }
+  if (frozen !== undefined && typeof frozen !== "boolean") {
+    throw new Error(
+      `Unknown frozen setting in the "lockfile.frozen" option: ${JSON.stringify(frozen)}. Use true or false.`,
+    );
+  }
+  return { path: path ?? DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME, frozen: frozen ?? false };
 }
 
 /** Reads the lockfile when a build starts and adds the build's answers to it when the build ends, for one plugin `setup` call. */

@@ -59,6 +59,7 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `build`                  | object                                 | `{}`     | Settings for CDN builds.                                       |
 | `versions`               | `Record<string, string>`               | `{}`     | The version of a package: exact, a range, or a tag.            |
 | `packageJson`            | `boolean \| string`                    | `true`   | The versions of your own imports, from your `package.json`.    |
+| `lockfile`               | `boolean \| string \| object`          | `false`  | A file that keeps the exact version of each tag and range.     |
 | `packages`               | `Record<string, PackageSettings>`      | `{}`     | `cdn`, `mode`, and `build` for single packages.                |
 | `duplicates`             | `"warn" \| "error" \| "ignore"`        | `"warn"` | What the plugin does when the bundle contains a package twice. |
 | `exclude`                | `string[]`                             | `[]`     | Packages that the plugin leaves to esbuild.                    |
@@ -66,7 +67,7 @@ A CDN can serve a package in two ways. The options use these two terms:
 | `relativeImportsHandler` | function                               | not set  | A callback for relative imports in your own files.             |
 | `debug`                  | `boolean`                              | `false`  | Logs each resolve and load step with `console.debug`.          |
 
-The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, or `build.target`, for `build` on jsDelivr, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
+The plugin checks the options when you call `CDNImports()`. It throws an error for an unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, or `build.target`, for `build` on jsDelivr, and for the removed options `useJsdelivrEsm` and `cdnOptions`.
 
 ### `cdn`
 
@@ -134,7 +135,7 @@ These options look alike but do different things:
 
 A value is an exact version, a range, or a tag: `{ react: "19.1.0", preact: "^10.26.0", zod: "next" }`. A package without an entry uses the version in the import, then the range that the importer declares, then `latest`. For an import in a package, the importer is that package. For an import in your own files, the importer is your project, and [`packageJson`](#packagejson) sets where the plugin reads its ranges.
 
-You do not need a pin to get one copy of a package. [Versions](#versions-1) describes how the plugin selects one exact version for each package. Use a pin when a build must get the same version each time.
+You do not need a pin to get one copy of a package. [Versions](#versions-1) describes how the plugin selects one exact version for each package. Use a pin when a build must get the same version each time, or set [`lockfile`](#lockfile) to keep the versions that a build got.
 
 ### `packageJson`
 
@@ -169,7 +170,7 @@ These rules apply:
 - **The range is not a pin.** It is the request of the imports in your own files only. A library gets the same version if the range of the library allows it, as [Versions](#versions-1) describes. A library whose range excludes that version gets a version of its own, and the plugin reports the two versions. Use [`versions`](#versions) to request one version for every importer.
 - **A declared package is a shared package.** The plugin reports two versions of it, as [`duplicates`](#duplicates) describes.
 - **A declared package can have the name of a Node builtin.** If the file declares `events` or `buffer`, an import of that name in a browser build means the npm package. [How imports resolve](#how-imports-resolve) describes this.
-- **The plugin does not read `overrides` or `resolutions`.** It also does not read your lockfile or the `node_modules` directory. The CDN selects the newest version that the range allows. That version can be newer than the version that you installed. To get one fixed version, pin an exact version in `versions`.
+- **The plugin does not read `overrides` or `resolutions`.** It also does not read the lockfile of your package manager or the `node_modules` directory. The CDN selects the newest version that the range allows. That version can be newer than the version that you installed. To get one fixed version, pin an exact version in `versions`, or set [`lockfile`](#lockfile).
 
 If the plugin finds no `package.json`, or cannot use the file that it finds, nothing is declared and each import means `latest`. This applies to `true` only. A file that the plugin cannot use is one that it cannot read, or one that does not contain a JSON object. Source from esbuild's `stdin` option has no directory unless you set `resolveDir`, so `true` reads no file for it. esbuild itself reads the `package.json` files above your files on disk, and it fails the build if one of them has a JSON syntax error.
 
@@ -182,6 +183,75 @@ Cannot read the package.json that the "packageJson" option names: /projects/app/
 The plugin reads each `package.json` one time in a build. In watch and serve mode, each rebuild reads the files again. With `debug: true`, the plugin logs the file and the range for each import that gets its version from a `package.json`.
 
 A CDN build of a library can name an exact version of a package on another major version than your range. For example, jsDelivr's build of `zustand@5.0.3` names `react@19.0.0`, and your `package.json` declares `"react": "^18.2.0"`. The plugin then reads the `package.json` of zustand. It declares the range `react@>=18.0.0`, and React 18 satisfies it. So zustand gets your React 18, and the bundle contains one React. [The version already in the build wins](#the-version-already-in-the-build-wins) describes this rule.
+
+### `lockfile`
+
+A lockfile is a file that keeps the exact version that each tag and range got. With `lockfile`, a later build uses that version and does not ask the CDN what the tag or range means. So a new release of a package does not change your bundle. The option is off by default.
+
+```js
+CDNImports({ lockfile: true });
+```
+
+| Value             | Effect                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `false` (default) | The plugin reads and writes no lockfile.                                                                                              |
+| `true`            | The plugin uses `cdn-imports-lock.json` in esbuild's `absWorkingDir`, or in the current directory.                                    |
+| a path            | The plugin uses this file. A relative path starts at esbuild's `absWorkingDir`, or at the current directory.                          |
+| an object         | `{ path, frozen }`. The default of `path` is `cdn-imports-lock.json`. `frozen: true` is for CI, and [`frozen`](#frozen) describes it. |
+
+This is the format of the file:
+
+```json
+{
+  "lockfileVersion": 1,
+  "packages": {
+    "react@^19.1.0": "19.3.1",
+    "zustand@latest": "5.1.0"
+  }
+}
+```
+
+A key is the name of a package, then `@`, then the tag or range that a request asked for. The value is the exact version that the request got. A key names no CDN, because the version that npm gives a tag or range is the same on each CDN. Commit the file to your repository.
+
+These rules apply:
+
+- **A tag or range gets an entry.** This applies to each request: an import in your own files, an import in a package, and a URL in a CDN build. A range that shares a version that the build already has gets an entry with that version. A request for an exact version gets no entry, because the plugin asks no CDN about it. A tag or range gets no entry if the CDN does not give its exact version.
+- **An entry replaces the request to the CDN, and nothing else.** A `versions` pin, an exact version in an import, and a version that the build already has win over an entry. [Versions](#versions-1) lists the order. A pin that is a tag or range is a request for that tag or range, so it has an entry of its own.
+- **The plugin reads the file when a build starts.** In watch and serve mode, it reads the file again for each rebuild.
+- **The plugin writes the file when a build ends, and only if the build added an entry.** A build that adds nothing does not touch the file. A build that fails still writes its entries. The exception is a build that fails after a CDN gave no exact version for a tag or range: that build writes nothing.
+- **The plugin adds entries and never removes one.** A build does not change an entry that it read when it started. To write, the plugin reads the file again, adds the entries of the build, and sorts the keys. An entry that another build wrote in the meantime stays in the file. If both builds added the same key, the entry of the build that writes last stays. The plugin writes a temporary file in the same directory and renames it, so no build reads half a file.
+- **The file has no integrity hashes.** It holds versions only. The plugin does not detect a file that changed on the CDN after the lockfile was written.
+- **Published files still need one `package.json`.** With an entry, the plugin requests the `package.json` of the exact version, because the entry fields are in it. For a CDN build, it requests no `package.json`.
+
+Two builds in one process that share a lockfile write one after the other. Two processes that end at the same moment can overwrite each other. The next build then asks the CDN again for an entry that was lost.
+
+To update one package, delete each entry whose key starts with the name of the package and `@`, such as `react@`. Then build again. To update all packages, delete the file. To select a version by hand, edit the value of an entry. The value must be an exact version.
+
+This lockfile is not the lockfile of your package manager. The plugin does not read `package-lock.json`, `pnpm-lock.yaml`, or `yarn.lock`.
+
+If the file exists but is not valid, the build fails when it starts. The file is not valid if it is not JSON, if `lockfileVersion` is not `1`, if `packages` is not an object, if a key is not a package name with a tag or range, or if a value is not an exact version. The error names the path and the reason:
+
+```text
+Cannot read the lockfile that the "lockfile" option names: /projects/app/cdn-imports-lock.json. "lockfileVersion" is 2, and this version of the plugin reads only 1.
+```
+
+A file that does not exist is not an error. It is a lockfile with no entries.
+
+#### `frozen`
+
+Use `frozen: true` in CI. The plugin then does not write the file, and it does not ask a CDN what a tag or range means. A tag or range without an entry is a build error on the import that requests it.
+
+```js
+CDNImports({ lockfile: { frozen: Boolean(process.env.CI) } });
+```
+
+```text
+Missing entry in the frozen lockfile: "react@^19.1.0" is not in /projects/app/cdn-imports-lock.json. With "frozen" the plugin does not ask a CDN for the version of a tag or range. To add the entry, run the build once without "frozen".
+```
+
+To add the entry, run the build one time without `frozen`, and commit the file. If the file does not exist, each tag and range is a missing entry.
+
+A request needs no entry if a `versions` pin, an exact version, or a version that the build already has answers it.
 
 ### `packages`
 
@@ -268,7 +338,8 @@ What an import requests can be a tag or a range. The plugin then selects the exa
 1. The [`versions`](#versions) pin of the package, where the pin applies. [How imports resolve](#how-imports-resolve) describes where it applies.
 2. An exact version that you or a package author wrote, such as `import "react@19.0.0"` or `"dependencies": { "dep": "1.2.3" }`. The plugin uses it as written.
 3. A version of the package that the build already has, if the request can share it. The next section describes this step.
-4. The answer of the CDN. The plugin requests `package.json` for the tag or range, such as `https://esm.sh/react@latest/package.json`, and reads its `version`.
+4. The entry of the lockfile for the tag or range, if you set the [`lockfile`](#lockfile) option. The plugin then makes no request for the tag or range.
+5. The answer of the CDN. The plugin requests `package.json` for the tag or range, such as `https://esm.sh/react@latest/package.json`, and reads its `version`. With a lockfile, the answer becomes a new entry.
 
 If the CDN gives no `package.json` for a tag or range, or one without an exact version, the plugin keeps the tag or range in the URL and reports a warning.
 
@@ -304,9 +375,16 @@ A request does not share a version that its importer does not allow. If your cod
 
 The version that a package gets can depend on which request comes first. Here is an example. Two libraries import `dep`, and your code does not. One library asks for the range `dep@^1.2.0`. The CDN build of the other library names `dep@1.3.0`. If the range comes first, the CDN answers with the newest version, for example `1.9.0`, and both libraries get `1.9.0`. If the exact version comes first, both libraries get `1.3.0`.
 
-Both orders give one copy of `dep`, but not the same version. esbuild reads the two libraries at the same time, so the order can change between builds. To get the same version in each build, pin the package: `versions: { dep: "1.9.0" }`. A lockfile, which is a file that records the selected versions, will make the result stable without a pin. The plugin does not have a lockfile yet.
+Both orders give one copy of `dep`, but not the same version. esbuild reads the two libraries at the same time, so the order can change between builds. To get the same version in each build, pin the package: `versions: { dep: "1.9.0" }`.
 
-The plugin starts each build with no versions. In watch and serve mode, each rebuild selects the versions again, and reads your `package.json` again.
+A [lockfile](#lockfile) removes two causes of change without a pin:
+
+- **A new release.** The lockfile keeps the answer of the CDN for each tag and range. After `dep@^1.2.0` got `1.9.0`, the plugin does not ask again. A new release such as `1.10.0` does not enter the build.
+- **A range that comes first in one build and later in the next.** The lockfile also keeps the version that a range shared. Here is an example. One library asks for `dep@^1.2.0` and gets `1.9.0`. A second library asks for `dep@^1.0.0` and shares `1.9.0`. Both ranges get an entry. If the range of the second library comes first in a later build, it gets `1.9.0` from its entry. Without that entry, it gets the newest version at that time.
+
+A lockfile does not remove the order from the example above. A version that the build already has wins over an entry, and an exact version in a URL of a CDN build has no entry. If `dep@1.3.0` comes first, both libraries get `1.3.0`, also when the lockfile has the entry `"dep@^1.2.0": "1.9.0"`. Only a pin gives the same version in both orders.
+
+Without a lockfile, the plugin starts each build with no versions. With a lockfile, it starts each build with the entries of the file. In watch and serve mode, each rebuild selects the versions again, and reads your `package.json` and the lockfile again.
 
 ## How imports resolve
 
@@ -371,7 +449,7 @@ The plugin chooses the esbuild loader for each downloaded module from the final 
 3. For any other URL, the plugin's `defaultLoader` option if you set it.
 4. Otherwise the response content type: JSON and CSS use their loaders, and everything else is JavaScript.
 
-In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to.
+In watch and serve mode, each rebuild asks the CDN again what a tag such as `latest` resolves to. With a [lockfile](#lockfile), a rebuild asks only for a tag or range that has no entry.
 
 A request that fails with status 429, 500, 502, 503, or 504, or with a connection error, is tried up to three times. esm.sh sometimes answers 500 (`Storage error, please try again`) for a build file that it serves a second later.
 
@@ -388,6 +466,7 @@ The resolver is split by the question each module answers:
 | Which URL does a package request become?                           | `src/npm-package-resolver.ts`                                                                                                |
 | How is a published package resolved to a file?                     | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/package-browser-map.ts`, `src/published-file-probe.ts`   |
 | Which exact version does a package request get?                    | `src/package-version-resolver.ts`, `src/package-versions.ts`, `src/package-manifest-store.ts`, `src/package-version-lock.ts` |
+| How is the lockfile read, checked, and written?                    | `src/package-version-lockfile.ts`                                                                                            |
 | Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                                |
 | When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`, `src/package-resolve-messages.ts`                              |
 | How is a module fetched and which loader does it get?              | `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`, `src/cdn-fetch.ts`                                             |

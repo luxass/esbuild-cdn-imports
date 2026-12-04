@@ -159,7 +159,7 @@ import { createElement } from "react";
 - The plugin uses the nearest `package.json` at or above the file that contains the import.
 - It reads `dependencies`, `devDependencies`, `optionalDependencies`, and `peerDependencies`, in this order.
 - It ignores a range that a CDN cannot resolve, such as `workspace:*` or `catalog:`. The import then means `latest`, as before.
-- It does not read `overrides`, `resolutions`, or your lockfile.
+- It does not read `overrides`, `resolutions`, or the lockfile of your package manager.
 - A `versions` pin and a version in the import win over the range, as before.
 - A package that your `package.json` declares is a shared package for the report of duplicates.
 - If your `package.json` declares a package with the name of a Node builtin, such as `events` or `buffer`, an import of that name in a browser build now loads the npm package from the CDN. Version 2 left the import external unless `versions` pinned the package.
@@ -178,6 +178,7 @@ The [README](./README.md#packagejson) describes the option.
 - `packages`: `cdn`, `mode`, and `build` for single packages, by name or by a pattern such as `@scope/*`.
 - `duplicates`: `"warn"` (the default), `"error"`, or `"ignore"` for a package that the bundle contains twice.
 - `packageJson`: `true` (the default) reads the versions of your own imports from the nearest `package.json`. A path names the file to read. `false` reads no file.
+- `lockfile`: off by default. `true` keeps the exact version of each tag and range in the file `cdn-imports-lock.json`. Later builds use that version and do not ask the CDN again. `{ frozen: true }` is for CI: a tag or range that the file does not have fails the build. The [README](./README.md#lockfile) describes the option.
 
 ```js
 CDNImports({

@@ -20,6 +20,7 @@ export async function resolveSourceImport(
   args: OnResolveArgs,
 ): Promise<OnResolveResult | null | undefined> {
   const { resolvedOptions, build, externals, debugLog, projectPackageJsonReader } = context;
+  const { packageVersionLockfile } = context;
 
   if (args.kind === "entry-point") {
     return null;
@@ -71,9 +72,12 @@ export async function resolveSourceImport(
     };
   }
 
-  // The `packageJson` option names a file that cannot be read. The build has failed with that
-  // error at its start, so nothing is requested for it.
-  if (projectPackageJsonReader.failedAtBuildStart()) {
+  // The `packageJson` option names a file that cannot be read, or the lockfile is not valid.
+  // The build has failed with that error at its start, so nothing is requested for it.
+  if (
+    projectPackageJsonReader.failedAtBuildStart() ||
+    packageVersionLockfile.failedAtBuildStart()
+  ) {
     return { external: true, path: args.path };
   }
 

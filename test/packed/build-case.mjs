@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { subscribe } from "node:diagnostics_channel";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { join } from "node:path";
 
@@ -66,16 +66,20 @@ async function runCase() {
   const platform = fixture.buildOptions?.platform ?? fixture.platform ?? "browser";
   // Use the CJS entry of the installed plugin for CJS consumer builds.
   const plugin = format === "cjs" ? commonjs.CDNImports : CDNImports;
-  const resolveDir = fixture.projectDependencies
-    ? await writeCaseProject(fixture.id, fixture.projectDependencies)
-    : process.cwd();
-  let bundle;
-  try {
-    bundle = await build({
+  const { lockfile } = fixture;
+  const resolveDir =
+    fixture.projectDependencies || lockfile
+      ? await writeCaseProject(fixture.id, fixture.projectDependencies, lockfile?.packages)
+      : process.cwd();
+  const buildFixture = (pluginOptions) =>
+    build({
       stdin: { contents: fixture.source, sourcefile: "fixture.js", resolveDir },
       format,
       platform,
       target: "es2022",
+      // A case with `lockfile` has a working directory of its own, so that `lockfile: true`
+      // names a file that no other case shares.
+      ...(lockfile ? { absWorkingDir: resolveDir } : {}),
       ...fixture.buildOptions,
       define: { "process.env.NODE_ENV": '"production"', ...fixture.buildOptions?.define },
       outfile: "entry.js",
@@ -88,10 +92,28 @@ async function runCase() {
           ...providers[fixture.provider],
           versions: fixture.versions,
           ...fixture.pluginOptions,
+          ...pluginOptions,
         }),
       ],
     });
+  // With `lockfile.buildTwice` the case builds the project two times. The first build writes
+  // the lockfile. Every assertion of the case is about the second build and its requests.
+  let firstBuild;
+  if (lockfile?.buildTwice) {
+    try {
+      await buildFixture();
+    } catch (error) {
+      const text = `The first build failed: ${error.errors?.map(({ text }) => text).join("; ") ?? error.message}`;
+      return { status: "build-failure", errors: [{ text }], warnings: [] };
+    }
+    firstBuild = { firstBuildRequests: requests.splice(0) };
+  }
+  const lockfileBefore = lockfile ? await readCaseLockfile(resolveDir) : undefined;
+  let bundle;
+  try {
+    bundle = await buildFixture(lockfile?.secondBuildPluginOptions);
   } catch (error) {
+    const lockfileReport = lockfile ? await checkCaseLockfile(resolveDir, lockfileBefore) : {};
     const errors = error.errors?.map(({ text, location }) => ({ text, file: location?.file })) ?? [
       { text: String(error.message) },
     ];
@@ -99,18 +121,35 @@ async function runCase() {
     if (knownLimitation && errors.some(({ text }) => knownLimitation.test(text))) {
       return { status: "known-limitation", errors, warnings };
     }
+    // A lockfile case that expects a denial also asserts what the failed build left on disk and
+    // which requests it did not make.
+    const lockfileErrors = lockfile
+      ? [
+          ...lockfileReport.lockfileErrors,
+          ...(fixture.forbiddenRequests ?? [])
+            .filter((pattern) => requests.some(({ url }) => pattern.test(url)))
+            .map((pattern) => `Unexpected CDN request: ${pattern}`),
+        ]
+      : [];
     if (
       fixture.deny &&
       proxyErrors().length === 0 &&
+      lockfileErrors.length === 0 &&
       errors.some(({ text }) => fixture.deny.test(text)) &&
       (fixture.requiredWarnings ?? []).every((pattern) =>
         warnings.some((text) => pattern.test(text)),
       )
     ) {
-      return { status: "expected-denial", errors, warnings };
+      return { status: "expected-denial", errors, warnings, ...lockfileReport };
     }
-    return { status: "build-failure", errors, warnings };
+    return {
+      status: "build-failure",
+      errors: [...errors, ...lockfileErrors.map((text) => ({ text }))],
+      warnings,
+      ...lockfileReport,
+    };
   }
+  const lockfileReport = lockfile ? await checkCaseLockfile(resolveDir, lockfileBefore) : {};
   const moduleUrls = new Set();
   const externalImports = new Set();
   for (const output of Object.values(bundle.metafile.outputs)) {
@@ -124,7 +163,7 @@ async function runCase() {
   }
   const inputs = [...new Set([...moduleUrls].map(finalUrl))];
   const routeErrors = proxyErrors();
-  const graphErrors = [...routeErrors];
+  const graphErrors = [...routeErrors, ...(lockfileReport.lockfileErrors ?? [])];
   if (fixture.deny)
     graphErrors.push(`Build accepted a path that should have been rejected: ${fixture.deny}`);
   if (!inputs.length) graphErrors.push("No CDN module contributed to the output");
@@ -186,6 +225,8 @@ async function runCase() {
   }
 
   const graph = {
+    ...firstBuild,
+    ...lockfileReport,
     inputs,
     moduleUrls: [...moduleUrls],
     externalImports: [...externalImports],
@@ -227,14 +268,54 @@ async function runCase() {
 // A case with `projectDependencies` builds from a directory of its own. The `package.json`
 // there is the nearest one to the entry, so it is the project that the plugin reads, and the
 // consumer's own `package.json` above it is not read.
-async function writeCaseProject(id, dependencies) {
+// A case with `lockfile` builds from such a directory too. `lockfile.packages` holds the entries
+// of the lockfile that is there before the build; without it the case starts with no lockfile.
+async function writeCaseProject(id, dependencies, lockfilePackages) {
   const directory = join(process.cwd(), "case-projects", id);
   await mkdir(directory, { recursive: true });
-  await writeFile(
-    join(directory, "package.json"),
-    JSON.stringify({ name: "packed-case-project", private: true, dependencies }, null, 2),
-  );
+  if (dependencies) {
+    await writeFile(
+      join(directory, "package.json"),
+      JSON.stringify({ name: "packed-case-project", private: true, dependencies }, null, 2),
+    );
+  }
+  if (lockfilePackages) {
+    await writeFile(
+      join(directory, "cdn-imports-lock.json"),
+      `${JSON.stringify({ lockfileVersion: 1, packages: lockfilePackages }, null, 2)}\n`,
+    );
+  }
   return directory;
+}
+
+// The text of the lockfile of a case, or `undefined` when the file does not exist.
+async function readCaseLockfile(directory) {
+  try {
+    return await readFile(join(directory, "cdn-imports-lock.json"), "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+// Checks the lockfile after the last build of a case. `lockfile.expectedPackages` maps a key
+// such as "react@latest" to a pattern that its exact version must match. `lockfile.unchanged`
+// requires that the last build left the file as it was: the prepared file, the file that the
+// first build wrote, or no file at all.
+async function checkCaseLockfile(directory, before) {
+  const after = await readCaseLockfile(directory);
+  const lockfileErrors = [];
+  if (fixture.lockfile.unchanged && after !== before) {
+    lockfileErrors.push("The build changed the lockfile");
+  }
+  const packages = after === undefined ? {} : JSON.parse(after).packages;
+  for (const [key, pattern] of Object.entries(fixture.lockfile.expectedPackages ?? {})) {
+    if (!Object.hasOwn(packages, key)) lockfileErrors.push(`Missing lockfile entry: ${key}`);
+    else if (!pattern.test(packages[key])) {
+      lockfileErrors.push(`Lockfile entry ${key} is ${packages[key]}; expected ${pattern}`);
+    }
+  }
+  return { lockfile: { before, after }, lockfileErrors };
 }
 
 function proxyErrors() {

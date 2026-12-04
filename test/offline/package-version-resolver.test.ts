@@ -663,7 +663,7 @@ describe.each(syntheticCdns)("an exact version that a published file on $label n
 });
 
 // These cases call the resolver directly, because esbuild decides the order of two requests in
-// a real build, and a lockfile does not exist yet.
+// a real build. `package-version-lockfile.test.ts` covers the version lock with a lockfile.
 describe.each(syntheticCdns)("the version resolver on $label, called directly", (cdn) => {
   const cdnName = cdn.options.cdn ?? "esm";
   const provider = cdnProviders[cdnName];
@@ -699,7 +699,7 @@ describe.each(syntheticCdns)("the version resolver on $label, called directly", 
     // No route is served, so a request to the CDN would fail the test.
     const buildContext = createContext();
     const { versionLock } = buildContext.buildPackageVersions;
-    recordLockedPackageVersion(versionLock, cdnName, "dep", "latest", "1.4.0");
+    recordLockedPackageVersion(versionLock, "dep", "latest", "1.4.0");
     const resolution = await resolvePackageVersion(buildContext, provider, {
       name: "dep",
       requested: "latest",
@@ -708,7 +708,7 @@ describe.each(syntheticCdns)("the version resolver on $label, called directly", 
     expect(resolution).toEqual({ version: "1.4.0" });
   });
 
-  it("records the CDN's answer for a range in the version lock, by CDN, name, and range", async () => {
+  it("records the CDN's answer for a range in the version lock, by name and range", async () => {
     serve([syntheticManifest(cdn, "dep", "^1.0.0", "1.4.0")]);
     const buildContext = createContext();
     const { versionLock } = buildContext.buildPackageVersions;
@@ -717,9 +717,9 @@ describe.each(syntheticCdns)("the version resolver on $label, called directly", 
       requested: "^1.0.0",
       importer: app,
     });
-    expect(lookUpLockedPackageVersion(versionLock, cdnName, "dep", "^1.0.0")).toBe("1.4.0");
-    expect(lookUpLockedPackageVersion(versionLock, cdnName, "dep", "latest")).toBeUndefined();
-    expect(lookUpLockedPackageVersion(versionLock, cdnName, "other", "^1.0.0")).toBeUndefined();
+    expect(lookUpLockedPackageVersion(versionLock, "dep", "^1.0.0")).toBe("1.4.0");
+    expect(lookUpLockedPackageVersion(versionLock, "dep", "latest")).toBeUndefined();
+    expect(lookUpLockedPackageVersion(versionLock, "other", "^1.0.0")).toBeUndefined();
   });
 
   it("records nothing in the version lock when the CDN gives no exact version", async () => {
@@ -731,6 +731,6 @@ describe.each(syntheticCdns)("the version resolver on $label, called directly", 
       importer: app,
     });
     expect(resolution).toEqual({ version: "next", unresolved: "manifest-without-version" });
-    expect(buildContext.buildPackageVersions.versionLock.size).toBe(0);
+    expect(buildContext.buildPackageVersions.versionLock.lockedVersions.size).toBe(0);
   });
 });

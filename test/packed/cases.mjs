@@ -4,6 +4,7 @@ import { browserCases } from "./browser-cases.mjs";
 import { browserLibraryCases } from "./browser-library-cases.mjs";
 import { exportCases } from "./export-cases.mjs";
 import { identityCases } from "./identity-cases.mjs";
+import { lockfileCases } from "./lockfile-cases.mjs";
 import { modeCases } from "./mode-cases.mjs";
 import { nodeCases } from "./node-cases.mjs";
 import { nodeLibraryCases } from "./node-library-cases.mjs";
@@ -35,4 +36,5 @@ export const cases = [
   ...modeCases,
   ...unpinnedCases,
   ...projectVersionCases,
+  ...lockfileCases,
 ];

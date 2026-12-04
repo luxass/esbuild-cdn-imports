@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 import { describe, expect, it } from "vitest";
 
-import { jsdelivrProvider } from "../../src/jsdelivr/jsdelivr-provider";
+import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 

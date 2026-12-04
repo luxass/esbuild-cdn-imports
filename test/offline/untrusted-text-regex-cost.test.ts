@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { parsePackage } from "cdn-resolve";
 import { describe, expect, it } from "vitest";
 
-import { readPlainTextBuildFailureReason } from "../../src/cdn-build-failure-reason";
 import { buildCdnPackageUrl } from "../../src/cdn-package-url";
 import type { CdnProvider } from "../../src/cdn-provider";
-import { esmShProvider } from "../../src/esm-sh/esm-sh-provider";
+import { readPlainTextBuildFailureReason } from "../../src/cdn-provider";
+import { esmShProvider } from "../../src/esm-sh-provider";
 import { isRuntimeSchemeImport } from "../../src/import-specifier";
-import { jsdelivrProvider } from "../../src/jsdelivr/jsdelivr-provider";
+import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import { isCdnUrlPath, resolveCdnUrlPath } from "../../src/module-url";
 import { findBrowserFileReplacement } from "../../src/package-browser-map";
 import {
@@ -26,7 +26,7 @@ import {
   pinSatisfiesRequest,
   readResolvableDependencyRequest,
 } from "../../src/package-versions";
-import { unpkgProvider } from "../../src/unpkg/unpkg-provider";
+import { unpkgProvider } from "../../src/unpkg-provider";
 
 // The cost of each regular expression in `src/` that runs on text from a specifier, a URL, a
 // `package.json`, or a CDN response, and of the libraries that read such text.

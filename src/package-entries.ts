@@ -97,9 +97,7 @@ export function selectPackageEntry(
     } catch (error) {
       throw new PackageExportError(
         `Cannot resolve ${manifest.name}${subpath ?? ""}: ${String(error)}`,
-        {
-          cause: error,
-        },
+        { cause: error },
       );
     }
   }

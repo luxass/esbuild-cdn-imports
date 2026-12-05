@@ -114,12 +114,7 @@ export async function resolveSourceImport(
   // npm package.
   const external = isExternalImport(args.path, externals);
   const mayNameBrowserPackage = isBrowserBuild(build) && !args.path.startsWith("node:");
-  if (external && !mayNameBrowserPackage) {
-    return {
-      external: true,
-      path: args.path,
-    };
-  }
+  if (external && !mayNameBrowserPackage) return { external: true, path: args.path };
 
   // A file of the project wins over a package of the same name: tsconfig `paths` and `baseUrl`
   // map such a name to a file, and in a stylesheet "theme.css" is the file beside it.
@@ -142,12 +137,7 @@ export async function resolveSourceImport(
   const namesBrowserPackage =
     resolvedOptions.versions[parsed.name] !== undefined ||
     project?.dependencies.has(parsed.name) === true;
-  if (external && !namesBrowserPackage) {
-    return {
-      external: true,
-      path: args.path,
-    };
-  }
+  if (external && !namesBrowserPackage) return { external: true, path: args.path };
 
   // A package that the project declares is shared: the app and a library must use one instance.
   const sharedMessages = project ? markProjectDependenciesShared(context, project) : [];

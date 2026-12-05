@@ -51,9 +51,6 @@ const TYPESCRIPT_SOURCE_OF_OUTPUT: Record<string, string[]> = {
   ".cjs": [".cts"],
 };
 
-/** Reads the entry file that a directory's own `package.json` names, if it has one. */
-export type DirectoryEntryReader = (directory: URL) => Promise<URL | undefined>;
-
 /** What the probe must know about an import to select the candidates for its file. */
 export interface PublishedFileImport {
   /** Whether the import is a `require()`, which has its own extensions. */
@@ -71,8 +68,8 @@ export interface PublishedFileImport {
    * An import in a JavaScript module has neither rule, so it costs no request more.
    */
   typeScriptImporter?: boolean;
-  /** Reads the entry of a directory with its own `package.json`; only for a subpath import. */
-  readDirectoryEntry?: DirectoryEntryReader;
+  /** Reads the entry file that a directory's own `package.json` names, if it has one; only for a subpath import. */
+  readDirectoryEntry?: (directory: URL) => Promise<URL | undefined>;
 }
 
 export interface PublishedFileProbe {
@@ -124,15 +121,13 @@ export function createPublishedFileProbe(
     }
   }
 
-  /** Looks for a path whose extension is no script extension: the file as written, then the same name with an extension added. */
-  async function probeDottedName(url: URL, commonJs: boolean): Promise<string> {
-    const extensions = commonJs ? REQUIRE_PROBE_EXTENSIONS : IMPORT_PROBE_EXTENSIONS;
-    for (const extension of ["", ...extensions]) {
-      const found = await findCandidate(url, url.pathname + extension);
+  /** Returns the first of the paths whose file exists, in order; `undefined` when none does. */
+  async function findFirstCandidate(url: URL, pathnames: string[]): Promise<string | undefined> {
+    for (const pathname of pathnames) {
+      const found = await findCandidate(url, pathname);
       if (found) return found;
     }
-    // The loader reports the missing file by the name that the import has.
-    return url.href;
+    return undefined;
   }
 
   async function probeCandidates(url: URL, fileImport: PublishedFileImport): Promise<string> {
@@ -144,10 +139,11 @@ export function createPublishedFileProbe(
     const base = url.pathname.replace(/\/$/u, "");
     // Node's order: the file, then the directory's package.json, then the directory's index.
     if (!url.pathname.endsWith("/")) {
-      for (const extension of extensions) {
-        const found = await findCandidate(url, base + extension);
-        if (found) return found;
-      }
+      const found = await findFirstCandidate(
+        url,
+        extensions.map((extension) => base + extension),
+      );
+      if (found) return found;
     }
     if (readDirectoryEntry) {
       const directory = new URL(url);
@@ -158,27 +154,11 @@ export function createPublishedFileProbe(
       });
       if (entry) return findPublishedFile(entry, { commonJs, typeScriptImporter });
     }
-    for (const extension of extensions) {
-      const found = await findCandidate(url, `${base}/index${extension}`);
-      if (found) return found;
-    }
-    return url.href;
+    const index = extensions.map((extension) => `${base}/index${extension}`);
+    return (await findFirstCandidate(url, index)) ?? url.href;
   }
 
-  /** Finds the TypeScript file behind an import of its output name, such as `impl.ts` for `./impl.js`. */
-  async function probeTypeScriptSource(url: URL, sourceExtensions: string[]): Promise<string> {
-    // The file as written wins when it exists.
-    if (await findCandidate(url, url.pathname)) return url.href;
-    const stem = url.pathname.slice(0, -posix.extname(url.pathname).length);
-    for (const extension of sourceExtensions) {
-      const found = await findCandidate(url, stem + extension);
-      if (found) return found;
-    }
-    // The loader reports the missing file by the name that the import has.
-    return url.href;
-  }
-
-  function findPublishedFile(url: URL, fileImport: PublishedFileImport): Promise<string> {
+  async function findPublishedFile(url: URL, fileImport: PublishedFileImport): Promise<string> {
     const extension = posix.extname(url.pathname);
     const sourceExtensions = fileImport.typeScriptImporter
       ? TYPESCRIPT_SOURCE_OF_OUTPUT[extension]
@@ -187,12 +167,22 @@ export function createPublishedFileProbe(
       fileImport.scriptImport === true &&
       DOTTED_NAME_EXTENSIONS.has(extension) &&
       sourceExtensions === undefined;
-    if (requestedAsWritten.has(extension) && !sourceExtensions && !dottedName) {
-      return Promise.resolve(url.href);
-    }
+    if (requestedAsWritten.has(extension) && !sourceExtensions && !dottedName) return url.href;
     // A second search for the same import makes no request: the fetcher has each answer.
-    if (sourceExtensions) return probeTypeScriptSource(url, sourceExtensions);
-    if (dottedName) return probeDottedName(url, fileImport.commonJs);
+    if (sourceExtensions) {
+      // The TypeScript file behind an import of its output name, such as `impl.ts` for
+      // `./impl.js`. The file as written wins when it exists.
+      const stem = url.pathname.slice(0, -extension.length);
+      const sources = sourceExtensions.map((sourceExtension) => stem + sourceExtension);
+      // The loader reports a missing file by the name that the import has.
+      return (await findFirstCandidate(url, [url.pathname, ...sources])) ?? url.href;
+    }
+    if (dottedName) {
+      // The file as written, then the same name with a script extension added.
+      const extensions = fileImport.commonJs ? REQUIRE_PROBE_EXTENSIONS : IMPORT_PROBE_EXTENSIONS;
+      const names = ["", ...extensions].map((added) => url.pathname + added);
+      return (await findFirstCandidate(url, names)) ?? url.href;
+    }
     return probeCandidates(url, fileImport);
   }
 

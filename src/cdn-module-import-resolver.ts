@@ -30,7 +30,6 @@ import {
 import { describeCdnModuleImporter } from "./package-importer";
 import { recordPackageVersionOfBuildFile } from "./package-version-resolver";
 import { isExactNpmVersion } from "./package-versions";
-import type { PackageResolveMessages } from "./plugin-messages";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
 import {
   isBrowserBuild,
@@ -40,26 +39,29 @@ import {
 import { resolveSourceImport } from "./source-import-resolver";
 
 /**
- * Records a file that a CDN build names by path, for the reports of a package that is in the
- * bundle twice. The path is used as written and is no package request, so no other step knows
- * the file. Two things can make it a second copy:
+ * Uses a file URL of a CDN build as written, and records the file for the reports of a package
+ * that is in the bundle twice. The path is no package request, so no other step knows the file.
+ * Two things can make it a second copy:
  * - It has another version of another package, as when esm.sh's build of `react-dom@19.0.0`
  *   names `/react@19.0.0/es2022/react.mjs` and the app has React 19.1.0.
  * - It comes from another build, as when the Node build of `react-dom` names
  *   `/react@19.1.0/node/react.mjs` and the app has `/react@19.1.0/es2022/react.mjs`.
  * `importer.moduleId` is the ID of the importing module, by which its own requester is known.
  */
-function recordFileThatCdnBuildNames(
+function resolveBuildFileAsWritten(
   context: CdnImportsContext,
   url: URL,
   kind: OnResolveArgs["kind"],
   importer: { responseUrl: string; moduleId: string },
-): PackageResolveMessages[] {
-  const filePackage = findCdnProviderByUrl(url)?.readModulePackage(url);
-  if (!filePackage) return [];
+): OnResolveResult {
+  const result = { path: url.href, namespace: "cdn-imports" };
+  const fileProvider = findCdnProviderByUrl(url);
+  const filePackage = fileProvider?.readModulePackage(url);
+  if (!filePackage) return result;
   const importerUrl = new URL(importer.responseUrl);
   const importerPackage = findCdnProviderByUrl(importerUrl)?.readModulePackage(importerUrl);
   const namedByOtherPackage = importerPackage?.name !== filePackage.name;
+  const exactFileOfOtherPackage = namedByOtherPackage && isExactNpmVersion(filePackage.version);
   const importingModule = describeCdnModuleImporter(
     { responseUrl: importer.responseUrl },
     "cdn-build-url",
@@ -68,15 +70,14 @@ function recordFileThatCdnBuildNames(
 
   // A file of the importing package itself came with the request for that package: it has the
   // version of that request, and the one who asked for the importing module asked for it too.
-  const versionMessages =
-    namedByOtherPackage && isExactNpmVersion(filePackage.version)
-      ? recordPackageVersionOfBuildFile(
-          context,
-          filePackage.name,
-          filePackage.version,
-          importingModule,
-        )
-      : {};
+  const versionMessages = exactFileOfOtherPackage
+    ? recordPackageVersionOfBuildFile(
+        context,
+        filePackage.name,
+        filePackage.version,
+        importingModule,
+      )
+    : {};
   const requester = namedByOtherPackage
     ? importingModule
     : (findCdnBuildModuleRequester(context, importer.moduleId) ?? importingModule);
@@ -85,9 +86,8 @@ function recordFileThatCdnBuildNames(
   // published files of the same version are in the bundle too, it holds the package twice.
   const modeRequest = { name: filePackage.name, subpath: url.pathname, kind };
   const modeMessages =
-    namedByOtherPackage &&
-    isExactNpmVersion(filePackage.version) &&
-    findCdnProviderByUrl(url)?.isBuiltModuleUrl(url) === true &&
+    exactFileOfOtherPackage &&
+    fileProvider?.isBuiltModuleUrl(url) === true &&
     isJavaScriptPackageRequest(modeRequest)
       ? recordJavaScriptPackageMode(
           context,
@@ -96,20 +96,10 @@ function recordFileThatCdnBuildNames(
           importerPackage?.name,
         )
       : {};
-  return [versionMessages, buildMessages, modeMessages];
-}
-
-/** Uses a file URL of a CDN build as written, with the reports that the file brings. */
-function resolveBuildFileAsWritten(
-  context: CdnImportsContext,
-  url: URL,
-  kind: OnResolveArgs["kind"],
-  importer: { responseUrl: string; moduleId: string },
-): OnResolveResult {
-  const messages = recordFileThatCdnBuildNames(context, url, kind, importer);
+  const messages = [versionMessages, buildMessages, modeMessages];
   // With duplicates: "error" a report fails the build, so the second copy is not requested.
   if (hasPackageResolveErrors(...messages)) return addPackageResolveMessages({}, ...messages);
-  return addPackageResolveMessages({ path: url.href, namespace: "cdn-imports" }, ...messages);
+  return addPackageResolveMessages(result, ...messages);
 }
 
 /**
@@ -217,10 +207,10 @@ export async function resolveCdnModuleImport(
   }
 
   const parent = args.pluginData as CdnModuleData | undefined;
+  const importerUrl = parent?.responseUrl ?? args.importer;
   // esm.unpkg.com builds import absolute URLs; esm.sh and jsDelivr builds import root-relative paths.
   const absolute = URL_RE.test(args.path);
   if (absolute || isCdnUrlPath(args.path)) {
-    const importerUrl = parent?.responseUrl ?? args.importer;
     const url = absolute ? new URL(args.path) : resolveCdnUrlPath(args.path, importerUrl);
     // A provider's build names final URLs. Only published source omits extensions.
     const importer = new URL(importerUrl);
@@ -243,15 +233,20 @@ export async function resolveCdnModuleImport(
   if (stylesheetFile) return stylesheetFile;
 
   let specifier = args.path;
-  const owner = parent?.manifest && parent.packageRootUrl ? parent : undefined;
+  const manifest = parent?.manifest;
+  // The package of the importer when its root URL is known. A file that its `imports` field or
+  // its browser map names must be a file of that package.
+  const fileOwner =
+    manifest && parent?.packageRootUrl
+      ? { name: manifest.name, packageRootUrl: parent.packageRootUrl }
+      : undefined;
 
   // "#name" is private to the importing package and resolves through its imports field.
   if (specifier.startsWith("#")) {
-    if (!owner?.manifest || !owner.packageRootUrl) {
+    if (!manifest || !fileOwner) {
       // The importer was imported by URL, or its package has no exact version: a CDN gave no
       // `package.json`, or one without a version, for the tag or range of the request. The
       // error names the file, because the user cannot tell the package from the specifier.
-      const importerUrl = parent?.responseUrl ?? args.importer;
       return {
         errors: [
           {
@@ -260,31 +255,25 @@ export async function resolveCdnModuleImport(
         ],
       };
     }
-    // A target of the `imports` field must be a file of the importing package.
-    const fileOwner = { name: owner.manifest.name, packageRootUrl: owner.packageRootUrl };
     try {
-      specifier = selectPackageImport(owner.manifest, specifier, args.kind, build.initialOptions);
+      specifier = selectPackageImport(manifest, specifier, args.kind, build.initialOptions);
     } catch (error) {
       if (!(error instanceof PackageExportError)) throw error;
       return { errors: [{ text: error.message }] };
     }
     if (specifier.startsWith("./")) {
       const url = resolvePackageFileUrl(specifier.slice(2), fileOwner, resolvedOptions.limits);
-      return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
+      return resolvePublishedModuleUrl(context, url, args.kind, parent, false);
     }
   }
 
   // A package's browser map can replace or remove a bare import, including a Node builtin.
-  if (owner?.manifest && owner.packageRootUrl && isBrowserBuild(build)) {
-    const replacement = findBrowserModuleReplacement(owner.manifest, specifier);
+  if (manifest && fileOwner && isBrowserBuild(build)) {
+    const replacement = findBrowserModuleReplacement(manifest, specifier);
     if (replacement === false) return resolveDisabledModule(specifier);
     if (replacement && "file" in replacement) {
-      const url = resolvePackageFileUrl(
-        replacement.file,
-        { name: owner.manifest.name, packageRootUrl: owner.packageRootUrl },
-        resolvedOptions.limits,
-      );
-      return resolvePublishedModuleUrl(context, url, args.kind, owner, false);
+      const url = resolvePackageFileUrl(replacement.file, fileOwner, resolvedOptions.limits);
+      return resolvePublishedModuleUrl(context, url, args.kind, parent, false);
     }
     if (replacement) specifier = replacement.module;
   }
@@ -296,8 +285,7 @@ export async function resolveCdnModuleImport(
     const packageName = specifier.split("/", 1)[0] ?? specifier;
     const namesPackage =
       resolvedOptions.versions[packageName] !== undefined ||
-      (parent?.manifest !== undefined &&
-        getDeclaredDependency(parent.manifest, packageName) !== undefined);
+      (manifest !== undefined && getDeclaredDependency(manifest, packageName) !== undefined);
     if (!specifier.endsWith("/") && !(isBrowserBuild(build) && namesPackage)) {
       return { external: true, path: specifier };
     }
@@ -318,12 +306,7 @@ export async function resolveCdnModuleImport(
     return { external: true, path: specifier };
   }
 
-  return context.resolveBareImport(
-    specifier,
-    args.kind,
-    parent,
-    parent?.responseUrl ?? args.importer,
-  );
+  return context.resolveBareImport(specifier, args.kind, parent, importerUrl);
 }
 
 /**

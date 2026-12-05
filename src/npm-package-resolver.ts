@@ -6,7 +6,8 @@ import type {
   CdnModuleData,
   PublishedFallbackRequest,
 } from "./cdn-imports-context";
-import type { BuiltPackageUrl, CdnProvider } from "./cdn-provider";
+import type { BuiltPackageUrl } from "./cdn-provider";
+import { cdnProviders } from "./cdn-provider-registry";
 import {
   isJavaScriptPackageRequest,
   isSharedPackage,
@@ -34,7 +35,7 @@ import {
 } from "./package-version-resolver";
 import { isExactNpmVersion, pinSatisfiesRequest, readDependencyRequest } from "./package-versions";
 import { addPackageResolveMessages, hasPackageResolveErrors } from "./plugin-messages";
-import type { CdnBuildOptions, PackageResolveOverride } from "./plugin-options";
+import type { PackageResolveOverride } from "./plugin-options";
 import { resolvePublishedPackage } from "./published-package-resolver";
 import { resolveSharedPackageCommonJsView } from "./shared-package-commonjs-view";
 
@@ -268,16 +269,17 @@ export async function resolveNpmPackage(
 
 /**
  * Finds the exact version that a `versions` pin means: the version that the app's own import of
- * the package gets. A pin that is a tag or a range has the major version of that exact version,
- * so it is compared with a range by that version. An exact pin costs no request.
+ * the package gets, from the CDN that the options give the package. A pin that is a tag or a
+ * range has the major version of that exact version, so it is compared with a range by that
+ * version. An exact pin costs no request.
  */
 async function findPinnedPackageVersion(
   context: CdnImportsContext,
-  provider: CdnProvider,
   packageName: string,
   pin: string,
 ): Promise<string> {
-  const pinned = await findExactPackageVersion(context, provider, packageName, pin, {
+  const { cdn } = readConfiguredPackageSettings(context.resolvedOptions, packageName);
+  const pinned = await findExactPackageVersion(context, cdnProviders[cdn], packageName, pin, {
     origin: "user-file",
   });
   // A pin whose exact version the CDN does not give stays as written: nothing to compare.
@@ -320,16 +322,7 @@ export async function resolveBareCdnImport(
   // A pin must not replace a declared range of another major version, as `^2.0.0` for `^1.0.0`.
   const pinnedVersion =
     pin && request && !declared.peer
-      ? await findPinnedPackageVersion(
-          context,
-          planPackageRequest(context.resolvedOptions, context.build.initialOptions, {
-            name: request.name,
-            subpath: "",
-            kind,
-          }).provider,
-          request.name,
-          pin,
-        )
+      ? await findPinnedPackageVersion(context, request.name, pin)
       : undefined;
   let pinConflict: string | undefined;
   if (
@@ -346,15 +339,6 @@ export async function resolveBareCdnImport(
   }
   const importer = describeCdnModuleImporter(parent, "cdn-module", importerUrl);
   return resolveNpmPackage(context, parsed, kind, importer, { specifier, pinConflict });
-}
-
-function readBuildDependencyVersion(build: CdnBuildOptions, packageName: string) {
-  const dependency = build.deps?.find((entry) => entry.startsWith(`${packageName}@`));
-  return dependency?.slice(packageName.length + 1);
-}
-
-function buildLeavesPackageExternal(build: CdnBuildOptions, packageName: string): boolean {
-  return build.external === true || (build.external?.includes(packageName) ?? false);
 }
 
 /**
@@ -374,24 +358,22 @@ export async function resolveBuiltPackageUrlImport(
   kind: OnResolveArgs["kind"],
   importerUrl: string,
 ): Promise<OnResolveResult> {
-  const { resolvedOptions, build: esbuild } = context;
-  const { provider, build } = planPackageRequest(resolvedOptions, esbuild.initialOptions, {
-    name: named.name,
-    subpath: named.subpath,
-    kind,
-  });
+  const { resolvedOptions } = context;
+  const { build } = readConfiguredPackageSettings(resolvedOptions, named.name);
 
   // A build may import a package by URL although `build.external` lists it: esm.unpkg.com
   // answers with a build that it cached for a request without that option.
   const bareSpecifier = named.name + named.subpath;
+  const buildLeavesExternal = build.external === true || build.external?.includes(named.name);
   if (
-    buildLeavesPackageExternal(build, named.name) &&
-    isExternalImport(bareSpecifier, esbuild.initialOptions.external ?? [])
+    buildLeavesExternal &&
+    isExternalImport(bareSpecifier, context.build.initialOptions.external ?? [])
   ) {
     return { external: true, path: bareSpecifier };
   }
 
-  let version = readBuildDependencyVersion(build, named.name) ?? named.requested;
+  const dependency = build.deps?.find((entry) => entry.startsWith(`${named.name}@`));
+  let version = dependency?.slice(named.name.length + 1) ?? named.requested;
   let pinConflict: string | undefined;
   let versionIsPin = false;
   const importer = describeCdnModuleImporter(
@@ -406,7 +388,7 @@ export async function resolveBuiltPackageUrlImport(
     // A provider resolves a library's peer range on its own (react@>=18 becomes the latest
     // React). The user's pin must win there too, or the bundle gets a second copy. A range pin
     // is resolved as it is for the app's own import, so that it compares as an exact version.
-    const pinned = await findPinnedPackageVersion(context, provider, named.name, pin);
+    const pinned = await findPinnedPackageVersion(context, named.name, pin);
     const pinApplies =
       pinned === version ||
       pinSatisfiesRequest(pinned, version) ||

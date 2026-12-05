@@ -39,7 +39,6 @@ export function readPackageManifestResponse(
   return manifest as CdnPackageManifest;
 }
 
-/** Fetches `package.json` files from one CDN and keeps each answer, including a failure, for one build. */
 /**
  * Fetches and reads the `package.json` of `name@version`, where `version` is an exact version, a
  * tag, or a range. Rejects when the CDN does not answer with a successful response, with a

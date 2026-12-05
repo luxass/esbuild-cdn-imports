@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { BuildFailure, BuildResult } from "esbuild";
+import type { BuildResult } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +19,7 @@ import {
   buildCdnCase,
   buildCdnCaseWithWarnings,
   cdnModuleIds,
+  importEsmText,
   readBuildValue,
   readWarningTexts,
 } from "./build-cdn-case";
@@ -997,8 +998,10 @@ describe.each(compiledConsumerCases)(
 );
 
 describe("a build that cannot have a view", () => {
-  it("fails the build with esbuild's error when the build has a top-level await", async () => {
-    // esbuild cannot give a require() a module that is not ready when the call returns. The
+  it("leaves a build with a top-level await to esbuild, whose require() returns before the await ends", async () => {
+    // esbuild cannot give a require() a module that is not ready when the call returns. Up to
+    // 0.27 it failed the build; since 0.28 it builds the module as a lazy async init, and the
+    // require() reads its exports before the await ends. The view adds nothing to either. The
     // setting that avoids the view is mode: "published" for the package.
     serve(
       cdnBuildRoutes(
@@ -1007,14 +1010,13 @@ describe("a build that cannot have a view", () => {
         "const value = await Promise.resolve(42); export { value };",
       ),
     );
-    const failure = await buildCdnCaseWithWarnings(
+    const result = await buildCdnCase(
       'export const actual = require("pkg@1.0.0").value;',
       jsdelivr.options,
       { format: "esm", target: "es2022" },
-    ).catch((error: BuildFailure) => error);
-    expect("errors" in failure ? failure.errors.map(({ text }) => text) : []).toEqual([
-      expect.stringContaining("contains a top-level await"),
-    ]);
+    );
+    const bundle = await importEsmText(result.outputFiles?.[0]?.text ?? "");
+    expect(bundle.actual).toBeUndefined();
   });
 });
 

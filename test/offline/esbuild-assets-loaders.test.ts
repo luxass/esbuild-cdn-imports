@@ -169,7 +169,9 @@ describe("esbuild's loader option for a .txt file of a package", () => {
   });
 
   it("is a Uint8Array with the binary loader", async () => {
-    const actual = await importNotes({ loader: { ".txt": "binary" } });
+    // The bundle runs in this Node. For a newer target esbuild decodes the bytes with
+    // Uint8Array.fromBase64, which Node 24 does not have.
+    const actual = await importNotes({ loader: { ".txt": "binary" }, target: "node22" });
     // The bundle runs in another realm, where `instanceof Uint8Array` would be false.
     expect(types.isUint8Array(actual)).toBe(true);
     expect(Buffer.from(actual as Uint8Array).toString()).toBe(notes);

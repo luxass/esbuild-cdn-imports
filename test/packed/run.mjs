@@ -57,7 +57,7 @@ async function runPackedCases(fixtures) {
       private: true,
       type: "module",
       dependencies: {
-        esbuild: "0.25.5",
+        esbuild: "0.28.2",
         "esbuild-plugin-cdn-imports": `file:../package/${tarball}`,
       },
     }),

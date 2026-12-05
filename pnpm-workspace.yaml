@@ -11,32 +11,37 @@ allowBuilds:
   esbuild: true
   # Node tests do not need MSW's browser service worker.
   msw: false
+  # The agents fixture reaches it through mimetext; its script only prints a funding message.
+  core-js-pure: false
 
 catalogs:
   dev:
-    "@types/node": ^22.0.0
-    "@types/semver": ^7.5.0
-    esbuild: ^0.25.2
+    "@types/node": ^22.19.0
+    "@types/semver": ^7.8.0
+    esbuild: ^0.28.2
     fast-check: 4.11.0
     msw: 2.15.0
     oxfmt: 0.80.0
     oxlint: 1.95.0
     oxlint-tsgolint: 7.0.2009
     tsdown: 0.23.7
-    typescript: ^5.8.3
-    vitest: ^3.1.1
-    vitest-testdirs: ^4.0.0
+    typescript: ^7.0.2
+    vitest: ^5.1.2
+    vitest-testdirs: ^4.5.3
   fixture:
-    "@modelcontextprotocol/sdk": ^1.9.0
-    "@types/react": ^19.1.1
-    "@types/react-dom": ^19.1.2
-    "@vue/reactivity": ^3.5.13
-    agents: ^0.0.95
-    react: ^19.1.0
-    react-dom: ^19.1.0
-    vue: ^3.5.13
-    zod: ^3.21.4
+    "@modelcontextprotocol/sdk": ^1.32.2
+    "@types/react": ^19.3.3
+    "@types/react-dom": ^19.3.0
+    "@vue/reactivity": ^3.5.46
+    agents: ^0.34.1
+    react: ^19.3.1
+    react-dom: ^19.3.1
+    vue: ^3.5.46
+    zod: ^4.6.7
   prod:
     cdn-resolve: ^3.0.0
-    resolve.exports: ^2.0.3
-    semver: ^7.6.0
+    resolve.exports: ^2.0.4
+    semver: ^7.8.6
+permissions:
+  tsdown:
+    skills: false

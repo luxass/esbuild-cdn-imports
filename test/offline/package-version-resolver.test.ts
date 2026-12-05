@@ -569,7 +569,7 @@ describe.each(syntheticCdns)(
     describe("with a versions pin on another major line", () => {
       const pinned: Options = { ...options, versions: { dep: "1.4.0" } };
       const pinCannotApply =
-        '"versions" pins dep to 1.4.0, but a module built by the CDN imports dep@2.1.0. The bundle contains that version as well.';
+        '"versions" pins dep to 1.4.0, but the CDN build of lib@1.0.0 imports dep@2.1.0. The bundle contains that version as well. To get one version, pin dep to a version that lib@1.0.0 accepts.';
 
       it("applies the pin when the library's range accepts it", async () => {
         serve([

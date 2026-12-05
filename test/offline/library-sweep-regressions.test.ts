@@ -228,7 +228,7 @@ describe("a versions pin that an importer's own range excludes", () => {
       });
       expect(readBuildValue(result)).toBe(42);
       expect(readWarningTexts(result)).toEqual([
-        expect.stringContaining('"versions" pins styles to 6.2.1, but a module built by the CDN'),
+        expect.stringContaining('"versions" pins styles to 6.2.1, but the CDN build of lib@1.0.0'),
       ]);
     },
   );

@@ -21,7 +21,7 @@ import { fetchPackageManifest, readPackageManifestResponse } from "#core/package
 import type { CdnProvider } from "#core/providers/cdn";
 import { buildCdnPackageUrl } from "#core/providers/cdn";
 import { findCdnProviderByUrl } from "#core/providers/registry";
-import { isTypeScriptModuleUrl } from "#core/resolve/file-probe";
+import { fetchPublishedFile, isTypeScriptModuleUrl } from "#core/resolve/file-probe";
 import { markPeerDependenciesShared } from "#core/versions/duplicates";
 import type { parsePackage } from "cdn-resolve";
 import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
@@ -82,10 +82,8 @@ async function readDirectoryPackageEntry(
 ): Promise<URL | undefined> {
   const { build, cdnFetcher, resolvedOptions } = context;
   // An `import` and a `require()` of the subpath select their entry from one answer.
-  const response = await cdnFetcher.fetch(new URL("package.json", directory), {
-    errorBody: false,
-  });
-  if (!response.ok) return undefined;
+  const response = await fetchPublishedFile(cdnFetcher, new URL("package.json", directory));
+  if (!response) return undefined;
   let nested: Partial<CdnPackageManifest>;
   try {
     nested = readPackageManifestResponse(response, owner.name);

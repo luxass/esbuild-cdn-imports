@@ -1,5 +1,5 @@
 /** Matches import specifiers that are already absolute `http:` or `https:` URLs. */
-export const URL_RE = /^https?:\/\//;
+export const URL_RE = /^https?:\/\//i;
 
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
 // "C:\\project\\file.js" starts like a URL with the scheme "c:", and is a path of the file system.

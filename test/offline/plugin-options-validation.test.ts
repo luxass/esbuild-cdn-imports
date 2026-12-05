@@ -405,3 +405,57 @@ describe("the resolvePackage option", () => {
     expect(calls).toBe(0);
   });
 });
+
+describe("the shape of each option", () => {
+  // A JavaScript caller can pass any value; the TypeScript types already reject these.
+  it.each([
+    [null, "Unknown options: null. Pass an object, or nothing."],
+    [{ lockFile: true }, 'Unknown option "lockFile".'],
+    [{ versions: { react: 19 } }, 'Unknown setting in the "versions["react"]" option: 19.'],
+    [{ exclude: "react-dom" }, 'Unknown setting in the "exclude" option: "react-dom".'],
+    [
+      { relativeImportsHandler: "x" },
+      'Unknown setting in the "relativeImportsHandler" option: "x".',
+    ],
+    [{ packages: { react: null } }, 'Unknown setting in the "packages["react"]" option: null.'],
+    [
+      { packages: { react: { mod: "published" } } },
+      'Unknown key in the "packages["react"]" option: "mod".',
+    ],
+    [{ build: { targt: "es2020" } }, 'Unknown key in the "build" option: "targt".'],
+    [{ build: { dev: "false" } }, 'Unknown setting in the "build.dev" option: "false".'],
+    [
+      { build: { conditions: "worker" } },
+      'Unknown setting in the "build.conditions" option: "worker".',
+    ],
+    [
+      { build: { alias: "react:preact" } },
+      'Unknown setting in the "build.alias" option: "react:preact".',
+    ],
+    [{ build: { external: "react" } }, 'Unknown setting in the "build.external" option: "react".'],
+  ])("rejects %j", (options, message) => {
+    expect(() => CDNImports(options as unknown as Options)).toThrow(message);
+  });
+
+  it("accepts every setting in its documented shape", () => {
+    expect(() =>
+      CDNImports({
+        cdn: "esm",
+        versions: { react: "19.1.0" },
+        exclude: ["zod"],
+        relativeImportsHandler: () => undefined,
+        build: {
+          dev: true,
+          conditions: ["worker"],
+          deps: ["react@19.1.0"],
+          external: true,
+          alias: { a: "b" },
+        },
+        packages: {
+          react: { cdn: "unpkg", mode: "published" },
+          "react-dom": { build: { external: ["react"] } },
+        },
+      }),
+    ).not.toThrow();
+  });
+});

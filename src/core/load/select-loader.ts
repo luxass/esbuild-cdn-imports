@@ -75,6 +75,9 @@ export function selectModuleLoader(
 ): Loader | undefined {
   // esbuild leaves the meaning of an import attribute to the plugin that loads the module.
   if (settings.importType === "json") return "json";
+  // esbuild loads a file on disk with these attributes as a string and as a Uint8Array.
+  if (settings.importType === "text") return "text";
+  if (settings.importType === "bytes") return "binary";
 
   // The query is not part of the file name, and jsDelivr's "/+esm" suffix has no extension.
   // Like esbuild, the longest extension that has a loader wins: ".module.css" before ".css".

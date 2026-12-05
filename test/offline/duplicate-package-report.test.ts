@@ -530,7 +530,7 @@ describe("the report of two versions of one package", () => {
         // excludes the pinned version.
         syntheticImporterManifest(jsdelivr, "wrap@7.0.0", { dependencies: { styles: "^4.0.0" } }),
       ],
-      text: '"versions" pins styles to 6.2.1, but a module built by the CDN imports styles@4.3.0. The bundle contains that version as well.',
+      text: '"versions" pins styles to 6.2.1, but the CDN build of wrap@7.0.0 imports styles@4.3.0. The bundle contains that version as well. To get one version, pin styles to a version that wrap@7.0.0 accepts.',
     };
 
     describe.each([excludedByRange, builtAgainstAnotherMajor])("$cause", (conflict) => {

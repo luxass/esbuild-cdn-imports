@@ -1,4 +1,10 @@
-import { packageAt, packageNotAt, react18, reactPublishedCore } from "./case-fixtures.mjs";
+import {
+  duplicateReports,
+  packageAt,
+  packageNotAt,
+  react18,
+  reactPublishedCore,
+} from "./case-fixtures.mjs";
 
 // Cases for the `packageJson` option. A case with `projectDependencies` builds from a directory
 // of its own, and `build-case.mjs` writes those dependencies into the `package.json` there. An
@@ -31,11 +37,6 @@ const reactCore = {
   "jsdelivr-raw": reactPublishedCore,
   "unpkg-raw": reactPublishedCore,
 };
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 const react18Project = { react: "^18", "react-dom": "^18" };
 

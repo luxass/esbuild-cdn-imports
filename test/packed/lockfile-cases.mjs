@@ -1,4 +1,5 @@
 import {
+  duplicateReports,
   packageAt,
   packageNotAt,
   react18,
@@ -42,11 +43,6 @@ const reactCore = {
 const cdnsInBothModes = Object.keys(reactCore);
 // Each CDN in the mode that `auto` selects for a browser build.
 const cdnsInAutoMode = ["esm", "jsdelivr-auto", "unpkg-raw"];
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // zustand's hook reads the dispatcher of the React that zustand imports, so the render fails
 // with two copies of React. The app pins nothing. React and the renderer mean `latest`, and the

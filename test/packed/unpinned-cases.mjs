@@ -1,4 +1,4 @@
-import { signalsResult, signalsSource } from "./case-fixtures.mjs";
+import { duplicateReports, signalsResult, signalsSource } from "./case-fixtures.mjs";
 
 // Cases for an app that pins nothing but the library under test. The app's own imports of the
 // shared package (React, Preact, lit-html) mean the tag `latest`. Each CDN names that package in
@@ -31,13 +31,6 @@ const sharedCores = {
     "unpkg-esm": /\/lit-html@[^/?]+(?:\?.*)?$/u,
   },
 };
-
-// The plugin reports a package that the bundle contains twice. A case that must have one copy
-// also asserts that neither report appears.
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // Every module ID names an exact version: no tag and no range of the shared package remains.
 function floatingVersionsOf(packageName) {

@@ -1,4 +1,4 @@
-import { reactPublishedCore, tagOrRangeRequest } from "./case-fixtures.mjs";
+import { duplicateReports, reactPublishedCore, tagOrRangeRequest } from "./case-fixtures.mjs";
 
 // Cases for the `cache` option. Each case builds from a directory of its own, as the lockfile
 // cases do (`lockfile` below only asks `build-case.mjs` for that directory and for two builds).
@@ -19,11 +19,6 @@ const publishedProviders = ["esm-published", "jsdelivr-raw", "unpkg-raw"];
 
 // Any request at all.
 const anyRequest = /./u;
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // A zustand store renders with React's hooks: it fails with two copies of React.
 const zustandApp = {

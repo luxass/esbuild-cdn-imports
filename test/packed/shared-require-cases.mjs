@@ -1,4 +1,4 @@
-import { reactHooksResult, reactHooksSource } from "./case-fixtures.mjs";
+import { duplicateReports, reactHooksResult, reactHooksSource } from "./case-fixtures.mjs";
 
 // Cases for a require() of a shared package. A browser build gets a CDN build for an `import`
 // on jsDelivr and on esm.sh. Published CommonJS files call require(), and a require() loads
@@ -14,12 +14,6 @@ import { reactHooksResult, reactHooksSource } from "./case-fixtures.mjs";
 // copy of React or Preact has. And by `uniqueInputs`: one module holds the package.
 
 const viewProviders = ["jsdelivr-auto", "esm"];
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-  /^Two builds of one package are in the bundle/u,
-];
 
 function escapePattern(text) {
   return text.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");

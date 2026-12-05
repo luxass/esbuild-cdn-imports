@@ -175,3 +175,9 @@ export const nodeEsmCreateRequireBanner = {
 const require = createRequire(import.meta.url);`,
   },
 };
+
+// The three reports of a package that the bundle holds twice: as two versions, in two modes,
+// and from two builds. A case that asserts one copy of a package forbids each of them.
+export const duplicateReports = [
+  /^Two (?:versions|modes|builds) of one package are in the bundle/u,
+];

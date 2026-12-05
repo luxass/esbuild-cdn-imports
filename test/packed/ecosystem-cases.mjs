@@ -1,4 +1,13 @@
-import { abortBanner, escapeRegExp, esmBufferBanner, jsdelivr } from "./case-fixtures.mjs";
+import {
+  abortBanner,
+  duplicateReports,
+  escapeRegExp,
+  esmBufferBanner,
+  jsdelivr,
+} from "./case-fixtures.mjs";
+
+// The reports of a package in the bundle twice, and the warning of a pin that a range excludes.
+const ecosystemWarnings = [...duplicateReports, /^"versions" pins /u];
 
 // Cases for library ecosystems: groups of packages that work only when they share one instance
 // of a core package. Each ecosystem runs on esm.sh, on jsDelivr, and on UNPKG, in two variants:
@@ -72,15 +81,6 @@ const cores = {
   ajvCode: coreModule("ajv", "dist/compile/codegen/code\\.js"),
   vfile: coreModule("vfile", "lib/index\\.js"),
 };
-
-// The plugin reports a package that the bundle contains twice. A case that must have one copy
-// asserts that none of the three reports appears, and that no pin failed to apply.
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-  /^Two builds of one package are in the bundle/u,
-  /^"versions" pins /u,
-];
 
 // Every module ID names an exact version: no tag and no range of the package remains.
 function floatingVersionsOf(name) {
@@ -1173,9 +1173,11 @@ const ecosystems = {
         {
           twoCopies: true,
           requiredWarnings: [twoSolidVersionsReport],
-          forbiddenWarnings: duplicateReports.filter(
-            (report) => !report.test("Two versions of one package are in the bundle"),
-          ),
+          // The report of two versions is required above; the other reports stay forbidden.
+          forbiddenWarnings: [
+            /^Two (?:modes|builds) of one package are in the bundle/u,
+            /^"versions" pins /u,
+          ],
           pluginLimitation: secondSolidCopy,
         },
       ]),
@@ -1901,7 +1903,7 @@ function ecosystemCase(name, ecosystem, node, variant, provider, overrides = {},
     ...fixture,
     source,
     versions,
-    forbiddenWarnings: duplicateReports,
+    forbiddenWarnings: ecosystemWarnings,
     forbiddenRequests: unversionedPackageUrls,
     ...fields,
     uniqueInputs: [

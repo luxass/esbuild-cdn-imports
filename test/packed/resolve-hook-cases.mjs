@@ -1,4 +1,5 @@
 import {
+  duplicateReports,
   packageAt,
   packageNotAt,
   react18,
@@ -26,11 +27,6 @@ function anyOf(name) {
 function tagRequest(name, tag) {
   return new RegExp(`/${name}@${tag}/package\\.json$`, "u");
 }
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 const reactVersions = { react: "19.1.0", "react-dom": "19.1.0" };
 

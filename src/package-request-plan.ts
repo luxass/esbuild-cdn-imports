@@ -174,9 +174,6 @@ export function planCdnBuildThatImportGets(
   return importPlan.mode === "cdn-build" ? importPlan : undefined;
 }
 
-/** The function of the `resolvePackage` option. */
-export type PackageResolveHook = NonNullable<Options["resolvePackage"]>;
-
 /** What the `resolvePackage` hook decided for one request: its override, `undefined` when it returned nothing, or the build error of a hook that failed. */
 export type PackageResolveHookAnswer =
   | { override: PackageResolveOverride | undefined }
@@ -205,7 +202,7 @@ function describeHookFailure(error: unknown): string {
  * changes its request cannot change the plugin's options.
  */
 export async function askPackageResolveHook(
-  hook: PackageResolveHook,
+  hook: NonNullable<Options["resolvePackage"]>,
   request: Omit<PackageResolveRequest, "settings">,
   settings: ConfiguredPackageSettings,
 ): Promise<PackageResolveHookAnswer> {

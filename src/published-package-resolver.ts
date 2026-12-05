@@ -17,14 +17,14 @@ import {
   selectPackageEntry,
   resolvePackageFileUrl,
 } from "./package-entries";
-import { fetchPackageManifest } from "./package-manifest";
-import { readPackageManifestResponse } from "./package-manifest";
+import { fetchPackageManifest, readPackageManifestResponse } from "./package-manifest";
 import {
   addPackageResolveMessages,
   hasPackageResolveErrors,
   rethrowCdnImportsError,
   rethrowCdnRequestError,
 } from "./plugin-messages";
+import type { CdnName } from "./plugin-options";
 import { isTypeScriptModuleUrl } from "./published-file-probe";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
@@ -51,25 +51,24 @@ export function toPublishedFileUrl(url: URL): URL {
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/u;
 
 /**
- * Passes the `sideEffects` field of a package on to esbuild for one published file. esbuild
- * reads the field itself only for a package on disk. With `sideEffects: false` in the result,
- * esbuild removes the module when nothing uses its exports.
+ * Creates the resolve result of a published file, whose own imports get `owner` as their
+ * `pluginData`. It passes the `sideEffects` field of the package on to esbuild, which reads the
+ * field itself only for a package on disk. With `sideEffects: false` in the result, esbuild
+ * removes the module when nothing uses its exports.
  *
  * Only a script gets it. A package with `"sideEffects": false` can publish a stylesheet, and an
  * import of a stylesheet is there for its effect.
  */
-function readPublishedFileSideEffects(
-  owner: Pick<CdnModuleData, "manifest" | "packageRootUrl">,
-  fileUrl: string,
-): Pick<OnResolveResult, "sideEffects"> {
+function createPublishedFileResult(owner: CdnModuleData, fileUrl: string): OnResolveResult {
+  const result = { path: fileUrl, namespace: "cdn-imports", pluginData: owner };
   const { manifest, packageRootUrl } = owner;
-  if (!manifest || !packageRootUrl || !fileUrl.startsWith(packageRootUrl)) return {};
+  if (!manifest || !packageRootUrl || !fileUrl.startsWith(packageRootUrl)) return result;
   // The patterns of the field name files as the package has them, so the path is compared as
   // the URL writes it: a name that needs no encoding in a URL is the same in both.
   const rootPath = new URL(packageRootUrl).pathname;
   const packageFile = new URL(fileUrl).pathname.slice(rootPath.length);
-  if (!SCRIPT_FILE.test(packageFile)) return {};
-  return declaresNoSideEffects(manifest, packageFile) ? { sideEffects: false } : {};
+  if (!SCRIPT_FILE.test(packageFile)) return result;
+  return declaresNoSideEffects(manifest, packageFile) ? { ...result, sideEffects: false } : result;
 }
 
 /**
@@ -147,31 +146,31 @@ export async function resolvePublishedPackage(
   // With duplicates: "error" that report fails the build, so no file is requested.
   if (hasPackageResolveErrors(...peerMessages))
     return addPackageResolveMessages({}, ...peerMessages);
-  const result = await resolvePublishedPackageFile(context, provider, parsed, kind, manifest);
+  const request = { name: parsed.name, version: parsed.version, subpath };
+  const result = await resolvePublishedPackageFile(context, cdn, request, kind, manifest);
   return addPackageResolveMessages(result, ...peerMessages);
 }
 
 /** Selects the file of a published package whose manifest was read: entry, `browser` map, then a file probe. */
 async function resolvePublishedPackageFile(
   context: CdnImportsContext,
-  provider: CdnProvider,
-  parsed: Pick<ReturnType<typeof parsePackage>, "name" | "version" | "path">,
+  cdn: CdnName,
+  request: { name: string; version: string; subpath: string | undefined },
   kind: OnResolveArgs["kind"],
   manifest: CdnPackageManifest,
 ): Promise<OnResolveResult> {
   const { build, publishedFileProbe } = context;
   const { limits } = context.resolvedOptions;
-  const cdn = provider.name;
-  const subpath = parsed.path === "/" ? undefined : parsed.path;
+  const { subpath } = request;
 
   // Every file URL uses the exact version, so two ranges that resolve to it share one module.
   const exactVersion = readExactManifestVersion(manifest);
-  const version = exactVersion ?? parsed.version;
-  const packageRootUrl = `${buildCdnPackageUrl(cdn, `${parsed.name}@${version}`)}/`;
+  const version = exactVersion ?? request.version;
+  const packageRootUrl = `${buildCdnPackageUrl(cdn, `${request.name}@${version}`)}/`;
   // Without an exact version a CDN may redirect out of this root, so files cannot be matched to it.
   const owner: CdnModuleData = { manifest, packageRootUrl: exactVersion && packageRootUrl };
   // A file that the `package.json` names must be a file of this package.
-  const fileOwner: PackageFileOwner = { name: parsed.name, packageRootUrl };
+  const fileOwner: PackageFileOwner = { name: request.name, packageRootUrl };
 
   let entry: string;
   try {
@@ -186,12 +185,7 @@ async function resolvePublishedPackageFile(
   const selectedByExports = manifest.exports != null;
   if (selectedByExports) {
     const path = toPublishedFileUrl(resolvePackageFileUrl(entry.slice(1), fileOwner, limits)).href;
-    return {
-      path,
-      namespace: "cdn-imports",
-      pluginData: owner,
-      ...readPublishedFileSideEffects(owner, path),
-    };
+    return createPublishedFileResult(owner, path);
   }
 
   if (entry === "") entry = "/index";
@@ -216,12 +210,7 @@ async function resolvePublishedPackageFile(
       ? (directory) => readDirectoryPackageEntry(context, directory, kind, fileOwner)
       : undefined,
   });
-  return {
-    path,
-    namespace: "cdn-imports",
-    pluginData: owner,
-    ...readPublishedFileSideEffects(owner, path),
-  };
+  return createPublishedFileResult(owner, path);
 }
 
 /** Resolves a relative or root-relative import of published source: a package file or an explicit URL. */
@@ -273,10 +262,5 @@ export async function resolvePublishedModuleUrl(
     // TypeScript source imports "./impl" and "./impl.js" for the file "impl.ts".
     typeScriptImporter: isTypeScriptModuleUrl(parent?.responseUrl),
   });
-  return {
-    path,
-    namespace: "cdn-imports",
-    pluginData,
-    ...readPublishedFileSideEffects(pluginData, path),
-  };
+  return createPublishedFileResult(pluginData, path);
 }

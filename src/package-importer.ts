@@ -39,16 +39,15 @@ export function describeUserFileImporter(
   args: OnResolveArgs,
 ): PackageRequestImporter {
   const { importer } = args;
-  const resolveRequestImporter = { type: "user-file", path: importer } as const;
-  if (!isAbsolute(importer)) {
-    // esbuild names source from `stdin` "<stdin>", or by its `sourcefile` option.
-    return { origin: "user-file", label: importer || "the entry point", resolveRequestImporter };
-  }
   const workingDirectory = build.initialOptions.absWorkingDir ?? process.cwd();
+  // esbuild names source from `stdin` "<stdin>", or by its `sourcefile` option.
+  const label = isAbsolute(importer)
+    ? relative(workingDirectory, importer).replaceAll("\\", "/")
+    : importer || "the entry point";
   return {
     origin: "user-file",
-    label: relative(workingDirectory, importer).replaceAll("\\", "/"),
-    resolveRequestImporter,
+    label,
+    resolveRequestImporter: { type: "user-file", path: importer },
   };
 }
 

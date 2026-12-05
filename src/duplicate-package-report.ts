@@ -63,8 +63,6 @@ export interface DuplicatePackageReports {
    * not listed here.
    */
   sharedPackages: Set<string>;
-  /** The paths of the project `package.json` files whose dependencies are already in `sharedPackages`. */
-  projectFilesMarkedShared: Set<string>;
   /** The reports of this build, as `kind name`, such as `versions react`: each package gets each kind of report once. */
   reported: Set<`${DuplicateReportKind} ${string}`>;
   /** By package name, then by version and file: each CDN build that the bundle holds that file from, in the order they came. */
@@ -84,7 +82,6 @@ export interface DuplicatePackageReports {
 export function createDuplicatePackageReports(): DuplicatePackageReports {
   return {
     sharedPackages: new Set(),
-    projectFilesMarkedShared: new Set(),
     reported: new Set(),
     buildFileUses: new Map(),
     buildModuleRequesters: new Map(),
@@ -96,10 +93,6 @@ export function createDuplicatePackageReports(): DuplicatePackageReports {
 /** The three ways in which a bundle can hold one package twice. */
 type DuplicateReportKind = "versions" | "modes" | "builds";
 
-function hasDuplicateReport(context: CdnImportsContext, kind: DuplicateReportKind, name: string) {
-  return context.duplicatePackageReports.reported.has(`${kind} ${name}`);
-}
-
 /** Writes a report as the `duplicates` option says, once per kind, package, and build. */
 function writeDuplicateReport(
   context: CdnImportsContext,
@@ -107,8 +100,9 @@ function writeDuplicateReport(
   name: string,
   text: string,
 ): PackageResolveMessages {
-  if (hasDuplicateReport(context, kind, name)) return {};
-  context.duplicatePackageReports.reported.add(`${kind} ${name}`);
+  const { reported } = context.duplicatePackageReports;
+  if (reported.has(`${kind} ${name}`)) return {};
+  reported.add(`${kind} ${name}`);
   const { duplicates } = context.resolvedOptions;
   if (duplicates === "ignore") return {};
   return duplicates === "error" ? { errors: [{ text }] } : { warnings: [{ text }] };
@@ -125,30 +119,6 @@ export function reportPackageVersionConflict(
   text: string,
 ): PackageResolveMessages {
   return writeDuplicateReport(context, "versions", packageName, text);
-}
-
-function describePackageVersionUse(packageName: string, use: PackageVersionUse): string {
-  const asRequested = use.requested === use.version ? "" : ` as ${packageName}@${use.requested}`;
-  return `${packageName}@${use.version}, which ${use.importer.label} imports${asRequested}`;
-}
-
-function reportSecondPackageVersion(
-  context: CdnImportsContext,
-  packageName: string,
-  first: PackageVersionUse,
-  second: PackageVersionUse,
-): PackageResolveMessages {
-  // A pin always applies to an import in the user's own files, but another package may need the
-  // major version that it asked for. So where one importer is a package, its version is the
-  // pin that gives one version. Otherwise the newer version is the best guess.
-  const neededByPackages = [first, second].filter((use) => use.importer.origin !== "user-file");
-  const newer = semverGreaterThan(second.version, first.version, true) ? second : first;
-  const pinned = neededByPackages.length === 1 ? (neededByPackages[0] ?? newer) : newer;
-  return reportPackageVersionConflict(
-    context,
-    packageName,
-    `Two versions of one package are in the bundle: ${describePackageVersionUse(packageName, first)}, and ${describePackageVersionUse(packageName, second)}. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { ${JSON.stringify(packageName)}: ${JSON.stringify(pinned.version)} } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.`,
-  );
 }
 
 /**
@@ -178,7 +148,23 @@ export function reportTwoVersionsOfSharedPackage(
   if (!isSharedPackage(context, packageName)) return {};
   const versions = context.buildPackageVersions.resolvedVersions.get(packageName);
   const [first, second] = versions?.values() ?? [];
-  return first && second ? reportSecondPackageVersion(context, packageName, first, second) : {};
+  if (!first || !second) return {};
+  // A pin always applies to an import in the user's own files, but another package may need the
+  // major version that it asked for. So where one importer is a package, its version is the
+  // pin that gives one version. Otherwise the newer version is the best guess.
+  const neededByPackages = [first, second].filter((use) => use.importer.origin !== "user-file");
+  const newer = semverGreaterThan(second.version, first.version, true) ? second : first;
+  const pinned = neededByPackages.length === 1 ? (neededByPackages[0] ?? newer) : newer;
+  const describeUse = (use: PackageVersionUse) => {
+    const asRequested = use.requested === use.version ? "" : ` as ${packageName}@${use.requested}`;
+    return `${packageName}@${use.version}, which ${use.importer.label} imports${asRequested}`;
+  };
+  return writeDuplicateReport(
+    context,
+    "versions",
+    packageName,
+    `Two versions of one package are in the bundle: ${describeUse(first)}, and ${describeUse(second)}. A package that keeps state, as React does for hooks, fails when it is loaded twice. To request one version everywhere, add versions: { ${JSON.stringify(packageName)}: ${JSON.stringify(pinned.version)} } to the plugin options. If the importers need different versions, set duplicates: "ignore" to turn this report off.`,
+  );
 }
 
 function joinWithAnd(parts: string[]): string {
@@ -266,12 +252,21 @@ function selectBuildToRequestEverywhere(
   return first.variant.key < second.variant.key ? first : second;
 }
 
-function reportSecondPackageBuild(
+/**
+ * Reports the first file of a package that the bundle holds from two CDN builds, with both
+ * builds in words, who imports each, and the `packages` entry that gives one build. It reports
+ * once per package and build, and only for a shared package. Called when the bundle gets a
+ * module of a build and when a package becomes shared, so that the report does not depend on
+ * which of the two comes first.
+ */
+function reportTwoBuildsOfSharedPackage(
   context: CdnImportsContext,
   packageName: string,
-  first: PackageBuildUse,
-  second: PackageBuildUse,
 ): PackageResolveMessages {
+  if (!isSharedPackage(context, packageName)) return {};
+  const files = context.duplicatePackageReports.buildFileUses.get(packageName)?.values() ?? [];
+  const [first, second] = [...files].find((uses) => uses.length > 1) ?? [];
+  if (!first || !second) return {};
   const wanted = selectBuildToRequestEverywhere(first, second);
   const other = wanted === first ? second : first;
   const build = writeBuildSettingsToRequest(wanted.variant.settings, other.variant.settings);
@@ -288,30 +283,6 @@ function reportSecondPackageBuild(
     packageName,
     `Two builds of one package are in the bundle: ${packageName}@${wanted.variant.version} ${describeUse(other)}, and ${describeUse(wanted)}. A package that keeps state, as React does for hooks, fails when it is loaded twice. A CDN build names the files of its dependencies itself, with its own build settings. ${fix} If you need both builds, set duplicates: "ignore" to turn this report off.`,
   );
-}
-
-/**
- * Reports the first file of a package that the bundle holds from two CDN builds, with both
- * builds in words, who imports each, and the `packages` entry that gives one build. It reports
- * once per package and build, and only for a shared package. Called when the bundle gets a
- * module of a build and when a package becomes shared, so that the report does not depend on
- * which of the two comes first.
- */
-function reportTwoBuildsOfSharedPackage(
-  context: CdnImportsContext,
-  packageName: string,
-): PackageResolveMessages {
-  const { buildFileUses } = context.duplicatePackageReports;
-  if (
-    hasDuplicateReport(context, "builds", packageName) ||
-    !isSharedPackage(context, packageName)
-  ) {
-    return {};
-  }
-  for (const [first, second] of buildFileUses.get(packageName)?.values() ?? []) {
-    if (first && second) return reportSecondPackageBuild(context, packageName, first, second);
-  }
-  return {};
 }
 
 /** Finds who asked first for a module of a CDN build, by its module ID. */
@@ -339,11 +310,8 @@ export function recordCdnBuildModule(
 
   const variant = findCdnProviderByUrl(url)?.readBuildFileVariant?.(url);
   if (!variant) return {};
-  let files = buildFileUses.get(variant.name);
-  if (!files) {
-    files = new Map();
-    buildFileUses.set(variant.name, files);
-  }
+  const files = buildFileUses.get(variant.name) ?? new Map<string, PackageBuildUse[]>();
+  buildFileUses.set(variant.name, files);
   const fileKey = `${variant.version} ${variant.file}`;
   const uses = files.get(fileKey) ?? [];
   files.set(fileKey, uses);
@@ -383,14 +351,11 @@ export function markPeerDependenciesShared(
   );
 }
 
-/** Records each package that the project's `package.json` declares as a shared package, once per file and build; see `markSharedPackage`. */
+/** Records each package that the project's `package.json` declares as a shared package; see `markSharedPackage`. */
 export function markProjectDependenciesShared(
   context: CdnImportsContext,
   project: ProjectPackageJson,
 ): PackageResolveMessages[] {
-  const { projectFilesMarkedShared } = context.duplicatePackageReports;
-  if (projectFilesMarkedShared.has(project.path)) return [];
-  projectFilesMarkedShared.add(project.path);
   // An `npm:` alias is listed by the package that is really published.
   return [...project.dependencies.values()].map(({ name }) => markSharedPackage(context, name));
 }
@@ -401,17 +366,10 @@ export function isJavaScriptPackageRequest({ kind, subpath }: PackageRequest): b
   return !isPublishedAssetPath(subpath);
 }
 
-function describePackageModeUse(use: PackageModeUse): string {
-  return `${use.importer.label} ${use.commonJs ? "requires" : "imports"}`;
-}
-
 function readPackageModeUses(context: CdnImportsContext, key: string): PackageModeUses {
   const { javaScriptModeUses } = context.duplicatePackageReports;
-  let uses = javaScriptModeUses.get(key);
-  if (!uses) {
-    uses = { builds: new Map() };
-    javaScriptModeUses.set(key, uses);
-  }
+  const uses = javaScriptModeUses.get(key) ?? { builds: new Map() };
+  javaScriptModeUses.set(key, uses);
   return uses;
 }
 
@@ -423,7 +381,7 @@ function reportTwoPackageModes(
 ): PackageResolveMessages {
   const [built] = uses.builds.values();
   const published = uses.published;
-  if (!built || !published || hasDuplicateReport(context, "modes", name)) return {};
+  if (!built || !published) return {};
   // A require() of a shared package gets a CommonJS view of the build. So the usual cause of
   // this report is a require() of a package that is not shared.
   const cause =
@@ -437,11 +395,13 @@ function reportTwoPackageModes(
     naming === undefined
       ? `To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" } } to the plugin options.`
       : `The CDN build of ${naming} names its file of ${name} by path. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" }, ${JSON.stringify(naming)}: { mode: "published" } } to the plugin options.`;
+  const describeUse = (use: PackageModeUse) =>
+    `${use.importer.label} ${use.commonJs ? "requires" : "imports"}`;
   return writeDuplicateReport(
     context,
     "modes",
     name,
-    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. ${cause}, so the bundle contains the package twice. ${fix}`,
+    `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describeUse(built)}, and as published files, which ${describeUse(published)}. ${cause}, so the bundle contains the package twice. ${fix}`,
   );
 }
 
@@ -463,11 +423,7 @@ export function recordJavaScriptPackageMode(
   const { name, version, buildModuleId } = request;
   const key = `${name}@${version}`;
   const uses = readPackageModeUses(context, key);
-  const use: PackageModeUse = {
-    importer,
-    commonJs: isCommonJsImport(request.kind),
-    ...(namedByBuildOf === undefined ? {} : { namedByBuildOf }),
-  };
+  const use = { importer, commonJs: isCommonJsImport(request.kind), namedByBuildOf };
   if (buildModuleId === undefined || buildModulesWithPublishedFiles.has(buildModuleId)) {
     uses.published ??= use;
   } else if (!uses.builds.has(buildModuleId)) {

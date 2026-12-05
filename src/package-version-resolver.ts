@@ -246,11 +246,8 @@ function recordResolvedPackageVersion(
   version: string,
 ): PackageResolveMessages {
   const { resolvedVersions } = context.buildPackageVersions;
-  let versions = resolvedVersions.get(request.name);
-  if (!versions) {
-    versions = new Map();
-    resolvedVersions.set(request.name, versions);
-  }
+  const versions = resolvedVersions.get(request.name) ?? new Map<string, PackageVersionUse>();
+  resolvedVersions.set(request.name, versions);
   if (versions.has(version)) return {};
   versions.set(version, { version, requested: request.requested, importer: request.importer });
   // Two versions of a package that is not shared are recorded, and reported if it becomes shared.

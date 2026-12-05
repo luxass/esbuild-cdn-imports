@@ -14,9 +14,9 @@ import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "./esbu
 import {
   isAbsoluteUrlToken,
   isExternalImport,
+  keepRuntimeSchemeImportExternal,
   isRuntimeSchemeImport,
   URL_RE,
-  warnRuntimeSchemeImport,
   describeUnsafePackageRequest,
 } from "./import-specifier";
 import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
@@ -309,11 +309,7 @@ export async function resolveCdnModuleImport(
   if (isRuntimeSchemeImport(specifier)) {
     // esbuild resolves data: URLs itself.
     if (specifier.startsWith("data:")) return null;
-    return {
-      external: true,
-      path: specifier,
-      warnings: [{ text: warnRuntimeSchemeImport(specifier) }],
-    };
+    return keepRuntimeSchemeImportExternal(specifier);
   }
 
   // With esbuild's `packages: "external"`, every package import stays in the output, also one

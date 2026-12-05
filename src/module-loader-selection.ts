@@ -37,7 +37,7 @@ const BINARY_MEDIA_TYPE = /^(?:image|font|audio|video)\/|^application\/(?:wasm|o
 // "react@19.1.0" is a version, and that of "normalize.css@8.0.1" is too.
 const FILE_TYPE_EXTENSION = /^\.(?=\d*[a-z])[a-z\d]+$/iu;
 
-export interface ModuleLoaderSettings {
+interface ModuleLoaderSettings {
   /** esbuild's `loader` option; it overrides the defaults for an extension. */
   configuredLoaders?: Record<string, Loader>;
   /** The plugin's `defaultLoader` option, only when the user set it. */

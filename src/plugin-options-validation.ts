@@ -67,15 +67,6 @@ function validateCdnBuildBundle(bundle: unknown, source: string): void {
   validateOneOf(bundle, ESM_SH_BUNDLE_MODES, "bundle setting", source);
 }
 
-// A string, as in `resolvePackage: "published"`, would otherwise fail at the first import, and a
-// config that builds the option from a missing export would run with no hook.
-function validatePackageResolveHookOption(resolvePackage: unknown): void {
-  if (resolvePackage === undefined || typeof resolvePackage === "function") return;
-  throw new Error(
-    `Unknown resolvePackage setting in the "resolvePackage" option: ${JSON.stringify(resolvePackage)}. Use a function that takes a package request and returns an override, or nothing.`,
-  );
-}
-
 const ABSOLUTE_HTTP_URL = /^https?:\/\//iu;
 
 // JSON has no text for a function, a symbol, or a bigint.
@@ -180,7 +171,14 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
     "duplicates setting",
     'the "duplicates" option',
   );
-  validatePackageResolveHookOption(options.resolvePackage);
+  // A string, as in `resolvePackage: "published"`, would otherwise fail at the first import, and a
+  // config that builds the option from a missing export would run with no hook.
+  const resolvePackage: unknown = options.resolvePackage;
+  if (resolvePackage !== undefined && typeof resolvePackage !== "function") {
+    throw new Error(
+      `Unknown resolvePackage setting in the "resolvePackage" option: ${JSON.stringify(resolvePackage)}. Use a function that takes a package request and returns an override, or nothing.`,
+    );
+  }
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;
   validateJsdelivrHasNoBuildOptions(globalCdn, options.build, 'the "build" option');
@@ -194,8 +192,8 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
     const packageCdn = settings.cdn ?? globalCdn;
     // Only where the user wrote `build`: a global `build` beside a jsDelivr package is ignored there.
     validateJsdelivrHasNoBuildOptions(packageCdn, settings.build, `the "${option}.build" option`);
-    // A package on another CDN inherits the global target, which that CDN may not accept.
     validateCdnBuildBundle(settings.build?.bundle, `the "${option}.build.bundle" option`);
+    // A package on another CDN inherits the global target, which that CDN may not accept.
     const packageTarget: unknown = settings.build?.target;
     validateCdnBuildTarget(
       packageCdn,

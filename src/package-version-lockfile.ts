@@ -30,7 +30,7 @@ export interface PackageVersionLock {
 }
 
 /** The frozen lockfile, as the error for a missing entry names it. */
-export interface FrozenPackageVersionLockfile {
+interface FrozenPackageVersionLockfile {
   /** The absolute path of the lockfile. */
   path: string;
   /** Whether the file was there when the build started. A missing file is a lockfile with no entries. */
@@ -107,11 +107,6 @@ const PACKAGE_VERSION_LOCKFILE_KEY = /^(?:@[^/@]+\/)?[^/@]+@.+$/u;
 // control character, so the lockfile neither stores nor reads a key that has one.
 const CONTROL_CHARACTER = /\p{Cc}/u;
 
-/** Reports whether the lockfile can hold this key: a package name with a tag or range, and no control character. */
-function isPackageVersionLockfileKey(key: string): boolean {
-  return PACKAGE_VERSION_LOCKFILE_KEY.test(key) && !CONTROL_CHARACTER.test(key);
-}
-
 // How often a write starts again because another process changed the lockfile in between.
 const LOCKFILE_WRITE_ATTEMPTS = 3;
 
@@ -131,8 +126,6 @@ export interface LockfileOptions {
    */
   frozen?: boolean;
 }
-
-const LOCKFILE_OPTION_KEYS = ["path", "frozen"];
 
 /** The `lockfile` option with its defaults applied. */
 export interface PackageVersionLockfileSettings {
@@ -159,7 +152,7 @@ export function resolvePackageVersionLockfileSettings(
       `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
     );
   }
-  checkOptionKeys("lockfile", lockfile, LOCKFILE_OPTION_KEYS);
+  checkOptionKeys("lockfile", lockfile, ["path", "frozen"]);
   const { path, frozen } = lockfile as { path?: unknown; frozen?: unknown };
   if (path !== undefined && (typeof path !== "string" || path === "")) {
     throw new Error(
@@ -174,76 +167,39 @@ export function resolvePackageVersionLockfileSettings(
   return { path: path ?? DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME, frozen: frozen ?? false };
 }
 
-/** Reads the lockfile when a build starts and adds the build's answers to it when the build ends, for one plugin `setup` call. */
-export interface PackageVersionLockfile {
-  /**
-   * Reads the lockfile, relative to `workingDirectory`, and gives the version table that the
-   * new build starts with. A file that does not exist is a lockfile with no entries. `error` is
-   * the text of a build error for a file that exists but is not valid; it names the path.
-   */
-  startBuild(
-    workingDirectory: string,
-  ): Promise<{ versionLock: PackageVersionLock; error?: string }>;
-  /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
-  failedAtBuildStart(): boolean;
-  /**
-   * Adds the answers that the build recorded to the lockfile, and returns the text of a build
-   * error when the file cannot be written. Writes nothing when the build added no answer, when
-   * the lockfile is frozen, and when the build failed after a CDN gave no version for a tag or
-   * range.
-   */
-  endBuild(versionLock: PackageVersionLock, buildHasErrors: boolean): Promise<string | undefined>;
-}
-
-/** The entries of a lockfile by `name@requested`, or the reason why its text is not a valid lockfile. */
-type ParsedPackageVersionLockfile =
-  | { valid: true; entries: Map<string, string> }
-  | { valid: false; reason: string };
-
-function parsePackageVersionLockfile(text: string): ParsedPackageVersionLockfile {
+/**
+ * Reads the entries of a lockfile by `name@requested`, or gives the reason why its text is not
+ * a valid lockfile. `undefined` is a file that does not exist: a lockfile with no entries.
+ */
+function parsePackageVersionLockfile(text: string | undefined): Map<string, string> | string {
+  const entries = new Map<string, string>();
+  if (text === undefined) return entries;
   let lockfile: unknown;
   try {
     // An editor on Windows may write a byte order mark at the start of the file.
     lockfile = JSON.parse(text.replace(/^\uFEFF/u, ""));
   } catch (error) {
-    return { valid: false, reason: String(error) };
+    return String(error);
   }
-  if (!isJsonObject(lockfile)) {
-    return { valid: false, reason: "The file does not hold a JSON object." };
-  }
+  if (!isJsonObject(lockfile)) return "The file does not hold a JSON object.";
   const { lockfileVersion, packages } = lockfile as Record<string, unknown>;
   if (lockfileVersion !== PACKAGE_VERSION_LOCKFILE_VERSION) {
-    return {
-      valid: false,
-      reason: `"lockfileVersion" is ${JSON.stringify(lockfileVersion)}, and this version of the plugin reads only ${PACKAGE_VERSION_LOCKFILE_VERSION}.`,
-    };
+    return `"lockfileVersion" is ${JSON.stringify(lockfileVersion)}, and this version of the plugin reads only ${PACKAGE_VERSION_LOCKFILE_VERSION}.`;
   }
-  if (!isJsonObject(packages)) {
-    return { valid: false, reason: '"packages" is not an object.' };
-  }
-  const entries = new Map<string, string>();
+  if (!isJsonObject(packages)) return '"packages" is not an object.';
   for (const [key, version] of Object.entries(packages)) {
     if (CONTROL_CHARACTER.test(key)) {
-      return {
-        valid: false,
-        reason: `The key ${JSON.stringify(key)} in "packages" contains a control character. Delete the entry.`,
-      };
+      return `The key ${JSON.stringify(key)} in "packages" contains a control character. Delete the entry.`;
     }
     if (!PACKAGE_VERSION_LOCKFILE_KEY.test(key)) {
-      return {
-        valid: false,
-        reason: `The key ${JSON.stringify(key)} in "packages" is not a package name with a tag or range, such as "react@^19.1.0".`,
-      };
+      return `The key ${JSON.stringify(key)} in "packages" is not a package name with a tag or range, such as "react@^19.1.0".`;
     }
     if (typeof version !== "string" || !isExactNpmVersion(version)) {
-      return {
-        valid: false,
-        reason: `The entry ${JSON.stringify(key)} in "packages" has the value ${JSON.stringify(version)}, which is not an exact version such as "19.1.0".`,
-      };
+      return `The entry ${JSON.stringify(key)} in "packages" has the value ${JSON.stringify(version)}, which is not an exact version such as "19.1.0".`;
     }
     entries.set(key, version);
   }
-  return { valid: true, entries };
+  return entries;
 }
 
 /** Reads the text of the lockfile; `undefined` means that the file does not exist. Any other read failure rejects. */
@@ -277,17 +233,13 @@ async function addEntriesToPackageVersionLockfile(
 ): Promise<string | undefined> {
   for (let attempt = 1; ; attempt += 1) {
     const textOnDisk = await readPackageVersionLockfileText(path);
-    const onDisk: ParsedPackageVersionLockfile =
-      textOnDisk === undefined
-        ? { valid: true, entries: new Map() }
-        : parsePackageVersionLockfile(textOnDisk);
-    if (!onDisk.valid) return onDisk.reason;
+    const entries = parsePackageVersionLockfile(textOnDisk);
+    if (typeof entries === "string") return entries;
 
-    const { entries } = onDisk;
     let changed = false;
     for (const [key, version] of addedVersions) {
       // Never written: the next build could not read the file.
-      if (!isPackageVersionLockfileKey(key)) continue;
+      if (!PACKAGE_VERSION_LOCKFILE_KEY.test(key) || CONTROL_CHARACTER.test(key)) continue;
       if (entries.get(key) === version) continue;
       entries.set(key, version);
       changed = true;
@@ -316,73 +268,77 @@ async function addEntriesToPackageVersionLockfile(
 // a lockfile write one after the other, so that the second one merges what the first one wrote.
 const packageVersionLockfileWrites = new Map<string, Promise<unknown>>();
 
-function writePackageVersionLockfileInTurn(
-  path: string,
-  write: () => Promise<string | undefined>,
-): Promise<string | undefined> {
-  const turn = (packageVersionLockfileWrites.get(path) ?? Promise.resolve()).then(write);
-  // A failure belongs to the build that caused it; the next write starts anew.
-  const settled = turn.catch(() => undefined);
-  packageVersionLockfileWrites.set(path, settled);
-  void settled.then(() => {
-    if (packageVersionLockfileWrites.get(path) === settled) {
-      packageVersionLockfileWrites.delete(path);
-    }
-  });
-  return turn;
-}
-
-/** Creates the lockfile reader and writer for the `lockfile` option; with `undefined` settings it reads and writes nothing. */
-export function createPackageVersionLockfile(
-  settings: PackageVersionLockfileSettings | undefined,
-): PackageVersionLockfile {
-  // Set by `startBuild` for a lockfile that the build can use.
-  let lockfilePath: string | undefined;
+/**
+ * Creates the lockfile reader and writer for the `lockfile` option, for one plugin `setup`
+ * call; with `undefined` settings it reads and writes nothing.
+ */
+export function createPackageVersionLockfile(settings: PackageVersionLockfileSettings | undefined) {
+  // Set by `startBuild` when the build may add entries to the lockfile: it is valid and not frozen.
+  let writablePath: string | undefined;
   let startFailed = false;
 
   return {
-    async startBuild(workingDirectory) {
-      lockfilePath = undefined;
+    /**
+     * Reads the lockfile, relative to `workingDirectory`, and gives the version table that the
+     * new build starts with. A file that does not exist is a lockfile with no entries. `error` is
+     * the text of a build error for a file that exists but is not valid; it names the path.
+     */
+    async startBuild(workingDirectory: string) {
+      writablePath = undefined;
       startFailed = false;
       if (!settings) return { versionLock: createPackageVersionLock() };
 
       const path = resolve(workingDirectory, settings.path);
       let text: string | undefined;
-      let parsed: ParsedPackageVersionLockfile;
+      let parsed: Map<string, string> | string;
       try {
         text = await readPackageVersionLockfileText(path);
-        parsed =
-          text === undefined
-            ? { valid: true, entries: new Map() }
-            : parsePackageVersionLockfile(text);
+        parsed = parsePackageVersionLockfile(text);
       } catch (error) {
-        parsed = { valid: false, reason: String(error) };
+        parsed = String(error);
       }
-      if (!parsed.valid) {
+      if (typeof parsed === "string") {
         startFailed = true;
         return {
           versionLock: createPackageVersionLock(),
-          error: `Cannot read the lockfile that the "lockfile" option names: ${path}. ${parsed.reason}`,
+          error: `Cannot read the lockfile that the "lockfile" option names: ${path}. ${parsed}`,
         };
       }
 
-      lockfilePath = path;
+      if (!settings.frozen) writablePath = path;
       const frozenLockfile = settings.frozen ? { path, exists: text !== undefined } : undefined;
-      return { versionLock: createPackageVersionLock(parsed.entries, frozenLockfile) };
+      return { versionLock: createPackageVersionLock(parsed, frozenLockfile) };
     },
+
+    /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
     failedAtBuildStart: () => startFailed,
-    async endBuild(versionLock, buildHasErrors) {
-      const path = lockfilePath;
-      if (path === undefined || settings?.frozen) return undefined;
+
+    /**
+     * Adds the answers that the build recorded to the lockfile, and returns the text of a build
+     * error when the file cannot be written. Writes nothing when the build added no answer, when
+     * the lockfile is frozen, and when the build failed after a CDN gave no version for a tag or
+     * range.
+     */
+    async endBuild(
+      versionLock: PackageVersionLock,
+      buildHasErrors: boolean,
+    ): Promise<string | undefined> {
+      const path = writablePath;
       const { addedVersions } = versionLock;
       // A build that adds nothing leaves the file alone, so a watch build does not touch it on each rebuild.
-      if (addedVersions.size === 0) return undefined;
+      if (path === undefined || addedVersions.size === 0) return undefined;
       if (buildHasErrors && versionLock.hasFailedVersionLookup) return undefined;
 
+      const write = (packageVersionLockfileWrites.get(path) ?? Promise.resolve()).then(() =>
+        addEntriesToPackageVersionLockfile(path, addedVersions),
+      );
+      // A failure belongs to the build that caused it; the next write starts anew.
+      packageVersionLockfileWrites.set(
+        path,
+        write.catch(() => undefined),
+      );
       try {
-        const invalid = await writePackageVersionLockfileInTurn(path, () =>
-          addEntriesToPackageVersionLockfile(path, addedVersions),
-        );
+        const invalid = await write;
         if (invalid === undefined) return undefined;
         return `Cannot update the lockfile that the "lockfile" option names: ${path}. The file changed during the build and is not valid any more. ${invalid}`;
       } catch (error) {

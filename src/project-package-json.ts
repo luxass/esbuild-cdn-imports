@@ -13,7 +13,7 @@ const PROJECT_DEPENDENCY_FIELDS = [
 ] as const;
 
 /** One dependency that the project's `package.json` declares with a range that a CDN can resolve. */
-export interface ProjectDependency {
+interface ProjectDependency {
   /** The package to request. For an `npm:` alias this is the package that is really published, not the name that the import writes. */
   name: string;
   /** What to request for it: the declared range, exact version, or tag; for an `npm:` alias, the range behind the alias. */
@@ -30,27 +30,6 @@ export interface ProjectPackageJson {
   path: string;
   /** By the name that an import writes. A range that a CDN cannot resolve, such as `workspace:*`, is not declared. */
   dependencies: ReadonlyMap<string, ProjectDependency>;
-}
-
-/** Finds and reads the project's `package.json` for one plugin `setup` call, and keeps each file for one build. */
-export interface ProjectPackageJsonReader {
-  /**
-   * Forgets the files of the last build. With a path in the `packageJson` option, reads that
-   * file, relative to `workingDirectory`, and returns the text of a build error when it cannot
-   * be read or is not valid.
-   */
-  startBuild(workingDirectory: string): Promise<string | undefined>;
-  /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
-  failedAtBuildStart(): boolean;
-  /**
-   * Finds the project's `package.json` for a file of the user in `importerDirectory`, which is
-   * esbuild's `resolveDir`. With `packageJson: true` this is the nearest file at or above that
-   * directory. That file ends the search, as in Node's package scope, also when it declares
-   * nothing or is not valid. `undefined` means that nothing is declared: the option is off, no
-   * file exists, the file is not valid, or the importer has no directory, as source from stdin
-   * without a `resolveDir`.
-   */
-  findProjectPackageJson(importerDirectory: string): Promise<ProjectPackageJson | undefined>;
 }
 
 type ProjectPackageJsonRead =
@@ -108,11 +87,15 @@ export function resolveProjectPackageJsonSetting(packageJson: unknown): boolean 
   );
 }
 
-/** Creates the reader for the `packageJson` option: `true` finds the nearest file, a string names the file or its directory, `false` reads nothing. */
+/**
+ * Creates the reader for the `packageJson` option, for one plugin `setup` call: `true` finds the
+ * nearest file, a string names the file or its directory, `false` reads nothing. It keeps each
+ * file for one build.
+ */
 export function createProjectPackageJsonReader(
   packageJson: boolean | string,
   debugLog: (...args: any[]) => void,
-): ProjectPackageJsonReader {
+) {
   // By directory: the nearest file at or above it. A directory without a file shares the
   // answer of its parent, so each file is read once in a build.
   let nearestByDirectory = new Map<string, Promise<ProjectPackageJson | undefined>>();
@@ -120,11 +103,8 @@ export function createProjectPackageJsonReader(
   let startFailed = false;
 
   function findNearestProjectPackageJson(directory: string) {
-    let nearest = nearestByDirectory.get(directory);
-    if (!nearest) {
-      nearest = readNearestProjectPackageJson(directory);
-      nearestByDirectory.set(directory, nearest);
-    }
+    const nearest = nearestByDirectory.get(directory) ?? readNearestProjectPackageJson(directory);
+    nearestByDirectory.set(directory, nearest);
     return nearest;
   }
 
@@ -146,35 +126,48 @@ export function createProjectPackageJsonReader(
     return undefined;
   }
 
-  // Gives the file, or the reason why it cannot be used, which starts with the path that was read.
-  async function readNamedProjectPackageJson(path: string): Promise<ProjectPackageJson | string> {
-    // The option may name the directory that holds the file.
-    const namesDirectory = await stat(path).then(
-      (stats) => stats.isDirectory(),
-      () => false,
-    );
-    const file = namesDirectory ? join(path, "package.json") : path;
-    const read = await readProjectPackageJsonFile(file);
-    if (read.status === "read") return read.file;
-    return `${file}. ${read.status === "missing" ? "The file does not exist." : read.reason}`;
-  }
-
   return {
-    async startBuild(workingDirectory) {
+    /**
+     * Forgets the files of the last build. With a path in the `packageJson` option, reads that
+     * file, relative to `workingDirectory`, and returns the text of a build error when it cannot
+     * be read or is not valid.
+     */
+    async startBuild(workingDirectory: string): Promise<string | undefined> {
       nearestByDirectory = new Map();
       namedFile = undefined;
       startFailed = false;
       if (typeof packageJson !== "string") return undefined;
-      const read = await readNamedProjectPackageJson(resolve(workingDirectory, packageJson));
-      if (typeof read !== "string") {
-        namedFile = read;
+      const path = resolve(workingDirectory, packageJson);
+      // The option may name the directory that holds the file.
+      const namesDirectory = await stat(path).then(
+        (stats) => stats.isDirectory(),
+        () => false,
+      );
+      const file = namesDirectory ? join(path, "package.json") : path;
+      const read = await readProjectPackageJsonFile(file);
+      if (read.status === "read") {
+        namedFile = read.file;
         return undefined;
       }
       startFailed = true;
-      return `Cannot read the package.json that the "packageJson" option names: ${read}`;
+      const reason = read.status === "missing" ? "The file does not exist." : read.reason;
+      return `Cannot read the package.json that the "packageJson" option names: ${file}. ${reason}`;
     },
+
+    /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
     failedAtBuildStart: () => startFailed,
-    async findProjectPackageJson(importerDirectory) {
+
+    /**
+     * Finds the project's `package.json` for a file of the user in `importerDirectory`, which is
+     * esbuild's `resolveDir`. With `packageJson: true` this is the nearest file at or above that
+     * directory. That file ends the search, as in Node's package scope, also when it declares
+     * nothing or is not valid. `undefined` means that nothing is declared: the option is off, no
+     * file exists, the file is not valid, or the importer has no directory, as source from stdin
+     * without a `resolveDir`.
+     */
+    async findProjectPackageJson(
+      importerDirectory: string,
+    ): Promise<ProjectPackageJson | undefined> {
       if (packageJson === false) return undefined;
       if (packageJson !== true) return namedFile;
       // Source from stdin without a `resolveDir`, or from another plugin's namespace, has no directory.

@@ -93,7 +93,7 @@ function readInvalidUrl(error: unknown): string | undefined {
  *   message, for the code that called the build.
  * - An import that is not a valid URL becomes such an error too.
  */
-export async function runHookWithSafeMessages<Result extends HookMessages>(
+async function runHookWithSafeMessages<Result extends HookMessages>(
   run: () => Result | null | undefined | void | Promise<Result | null | undefined | void>,
 ): Promise<Result | null | undefined> {
   try {

@@ -378,21 +378,17 @@ export type ResolvedCdnImportsOptions = ReturnType<typeof resolveCdnImportsOptio
  */
 export function resolveCdnImportsOptions(options?: Options) {
   validateCdnImportsOptions(options);
-  const cdn: CdnName = options?.cdn ?? "esm";
-  const mode: PackageMode = options?.mode ?? "auto";
-  const build: CdnBuildOptions = options?.build ?? {};
-  const duplicates: DuplicatesReport = options?.duplicates ?? "warn";
   return {
-    cdn,
-    mode,
-    build,
+    cdn: options?.cdn ?? "esm",
+    mode: options?.mode ?? "auto",
+    build: options?.build ?? {},
     // No prototype, so that a package named "constructor" does not read Object.prototype.
     versions: Object.assign(Object.create(null) as Record<string, string>, options?.versions),
     packages: Object.assign(
       Object.create(null) as Record<string, PackageSettings>,
       options?.packages,
     ),
-    duplicates,
+    duplicates: options?.duplicates ?? "warn",
     packageJson: resolveProjectPackageJsonSetting(options?.packageJson),
     // `undefined` when the option is off.
     lockfile: resolvePackageVersionLockfileSettings(options?.lockfile),

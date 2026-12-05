@@ -17,13 +17,11 @@ import { createDuplicatePackageReports } from "./duplicate-package-report";
 import { resolveBareCdnImport } from "./npm-package-resolver";
 import type { CdnPackageManifest } from "./package-entries";
 import type { PackageImporter } from "./package-importer";
-import type { PackageVersionLockfile } from "./package-version-lockfile";
 import { createPackageVersionLockfile } from "./package-version-lockfile";
 import type { BuildPackageVersions } from "./package-version-resolver";
 import { createBuildPackageVersions } from "./package-version-resolver";
 import type { CdnName, ResolvedCdnImportsOptions } from "./plugin-options";
 import type { ProjectFileQuestions } from "./project-file-resolver";
-import type { ProjectPackageJsonReader } from "./project-package-json";
 import { createProjectPackageJsonReader } from "./project-package-json";
 import type { PublishedFileProbe } from "./published-file-probe";
 import { createPublishedFileProbe } from "./published-file-probe";
@@ -84,9 +82,9 @@ export interface CdnImportsContext {
   /** The imports for which the plugin waits for an answer of esbuild's own resolver; see `findProjectFile`. */
   projectFileQuestions: ProjectFileQuestions;
   /** Reads the project's `package.json`, which declares the versions of imports in the user's files; see the `packageJson` option. */
-  projectPackageJsonReader: ProjectPackageJsonReader;
+  projectPackageJsonReader: ReturnType<typeof createProjectPackageJsonReader>;
   /** Reads and writes the file that keeps the exact version of each tag and range between builds; see the `lockfile` option. */
-  packageVersionLockfile: PackageVersionLockfile;
+  packageVersionLockfile: ReturnType<typeof createPackageVersionLockfile>;
   /** The exact version that this build resolved for each package request, and who asked first. */
   buildPackageVersions: BuildPackageVersions;
   /** The duplicate packages that this build has reported, so that each package is reported once. */

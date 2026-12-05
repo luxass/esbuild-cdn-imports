@@ -239,7 +239,7 @@ describe("a versions pin on an absolute URL in an esm.unpkg.com build", () => {
     );
     expect(readBuildValue(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
-      expect.stringContaining('"versions" pins react to 19.1.0, but a module built by the CDN'),
+      expect.stringContaining('"versions" pins react to 19.1.0, but the CDN build of lib@1.0.0'),
     ]);
   });
 

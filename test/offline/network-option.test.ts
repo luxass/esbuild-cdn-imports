@@ -57,6 +57,7 @@ describe("host names", () => {
   it.each([
     ["a URL", "https://esm.sh"],
     ["a name with a port", "esm.sh:443"],
+    ["a name with a trailing dot, which a URL keeps and would never match", "esm.sh."],
     ["a name with a path", "esm.sh/react"],
     ["a name with a user", "user@esm.sh"],
     ["a star that is not the first label", "cdn.*.example.com"],

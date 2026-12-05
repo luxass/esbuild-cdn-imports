@@ -26,7 +26,7 @@ import {
   readBuildValue,
   buildErrors,
 } from "./build-cdn-case";
-import { cdnBody, useCdnHttp, cdnManifest } from "./cdn-http";
+import { cdnBody, cdnManifest, cdnMissing, useCdnHttp } from "./cdn-http";
 import {
   unpkg,
   syntheticCdnModes,
@@ -491,6 +491,26 @@ describe("cache.offline", () => {
   it("builds from a full cache with no request", async () => {
     await fillCache();
     expect(readBuildValue(await buildWithCache(source, offline()))).toBe(42);
+  });
+
+  it("finds a file whose import omits the extension, after a build with the network filled the cache", async () => {
+    // The build with the network got a 404 for lib.js and lib.json, and no 404 is kept. Offline,
+    // the search reads those cache misses as missing files, as the first build did.
+    const lib = "https://unpkg.com/dep@1.0.0";
+    const missing = [".js", ".json", ".node", ".cjs"].map((extension) =>
+      cdnMissing(`${lib}/lib${extension}`),
+    );
+    serve([
+      cdnManifest(`${lib}/package.json`, { name: "dep", version: "1.0.0", main: "./index.js" }),
+      cdnBody(`${lib}/index.js`, 'module.exports = require("./lib");'),
+      ...missing,
+      cdnBody(`${lib}/lib/index.js`, "module.exports = 42;"),
+    ]);
+    const code = 'import value from "dep@1.0.0"; export const actual = value;';
+    expect(readBuildValue(await buildWithCache(code, {}))).toBe(42);
+    serve.verify();
+    // No route: the strict ledger fails the test on any request.
+    expect(readBuildValue(await buildWithCache(code, offline()))).toBe(42);
   });
 
   it("fails on a URL that the cache does not hold, and names it", async () => {

@@ -20,6 +20,14 @@ export class CdnRequestError extends CdnImportsError {
   override name = "CdnRequestError";
 }
 
+/**
+ * A request that `cache.offline` refused because the cache holds no answer for its URL. The
+ * search for an omitted extension reads it as a missing file; anywhere else it fails the build.
+ */
+export class CdnOfflineCacheMissError extends CdnRequestError {
+  override name = "CdnOfflineCacheMissError";
+}
+
 /** Throws the error again when the `network` or `limits` option stopped a request; any other error is left to the caller. */
 export function rethrowCdnRequestError(error: unknown): void {
   if (error instanceof CdnRequestError) throw error;

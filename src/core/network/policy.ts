@@ -66,7 +66,8 @@ function readHostName(text: string): string | undefined {
     url.hash === "" &&
     // "esm.sh:443" has no port after parsing, and "a/" has no path.
     !/[/:?#@\\*]/u.test(text.replace(/^\[.*\]$/u, ""));
-  return isHostOnly ? url.hostname : undefined;
+  // "esm.sh." is valid DNS, but a URL keeps the dot, so such an entry would never match.
+  return isHostOnly && !url.hostname.endsWith(".") ? url.hostname : undefined;
 }
 
 function resolveNetworkHosts(hosts: unknown): readonly string[] | undefined {

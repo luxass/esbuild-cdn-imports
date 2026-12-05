@@ -336,6 +336,13 @@ export async function resolveBareCdnImport(
   } else {
     parsed.version = pin || request?.version || parsed.version;
   }
+  // A CDN build has no manifest. A bare import in it is a dependency that `build.external` left
+  // in place, so `build.deps` names its version, as it does for a URL in the build.
+  if (!pin && !hasVersion && !parent?.manifest) {
+    const { build } = readConfiguredPackageSettings(context.resolvedOptions, parsed.name);
+    const dependency = build.deps?.find((entry) => entry.startsWith(`${parsed.name}@`));
+    if (dependency) parsed.version = dependency.slice(parsed.name.length + 1);
+  }
   const importer = describeCdnModuleImporter(parent, "cdn-module", importerUrl);
   return resolveNpmPackage(context, parsed, kind, importer, { specifier, pinConflict });
 }
@@ -402,7 +409,7 @@ export async function resolveBuiltPackageUrlImport(
       version = pin;
       versionIsPin = true;
     } else {
-      pinConflict = `"versions" pins ${named.name} to ${pin}, but a module built by the CDN imports ${named.name}@${version}. The bundle contains that version as well.`;
+      pinConflict = `"versions" pins ${named.name} to ${pin}, but the CDN build of ${importer.label} imports ${named.name}@${version}. The bundle contains that version as well. To get one version, pin ${named.name} to a version that ${importer.label} accepts.`;
     }
   }
 

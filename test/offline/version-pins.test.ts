@@ -474,3 +474,24 @@ describe("a versions pin for a package URL in a CDN build", () => {
     },
   );
 });
+
+it("gives a bare import that build.external leaves in a CDN build the version that build.deps names", async () => {
+  // esm.sh leaves `import "react"` in the build of react-dom. A CDN build has no package.json,
+  // so the version comes from `build.deps`, as it does for a URL in the build.
+  serve([
+    cdnBody(
+      `${esm}/react-dom@19.1.0?deps=react%4019.1.0&target=es2022&external=react`,
+      'export { version as actual } from "react";',
+    ),
+    cdnBody(
+      `${esm}/react@19.1.0?deps=react%4019.1.0&target=es2022&external=react`,
+      'export const version = "19.1.0";',
+    ),
+  ]);
+  const result = await buildCdnCase('export { actual } from "react-dom";', {
+    cdn: "esm",
+    versions: { "react-dom": "19.1.0" },
+    build: { deps: ["react@19.1.0"], external: ["react"] },
+  });
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe("19.1.0");
+});

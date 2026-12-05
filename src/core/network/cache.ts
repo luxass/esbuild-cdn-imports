@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkOptionKeys, isJsonObject, CdnRequestError } from "#core/messages";
+import { checkOptionKeys, isJsonObject, CdnOfflineCacheMissError } from "#core/messages";
 import type { CdnResponse } from "#core/network/fetch";
 import { findCdnProviderByUrl } from "#core/providers/registry";
 import { isExactNpmVersion } from "#core/versions/ranges";
@@ -333,7 +333,7 @@ export function createCdnResponseCache(
       }
       debugLog("CDN response not in the cache:", url.href);
       if (settings.offline) {
-        throw new CdnRequestError(
+        throw new CdnOfflineCacheMissError(
           `Refused to request ${url.href}: the "cache.offline" option allows no network request, and the cache${directory === undefined ? "" : ` in ${directory}`} has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.`,
         );
       }

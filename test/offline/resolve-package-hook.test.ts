@@ -1220,6 +1220,17 @@ describe("a hook that fails", () => {
     ]);
   });
 
+  it("names the hook when it throws a value that has no text", async () => {
+    const failure = await buildCdnCaseFailure('import "dep";', {
+      resolvePackage() {
+        throw Object.create(null) as unknown;
+      },
+    });
+    expect(readErrorTexts(failure)).toEqual([
+      'The "resolvePackage" hook threw an error for dep@latest: a value that has no text',
+    ]);
+  });
+
   it("fails the import of a CDN module that it throws for, and no other import", async () => {
     serve(
       syntheticLibrary(

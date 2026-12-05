@@ -151,3 +151,25 @@ export function hasPackageResolveErrors(
 ): boolean {
   return messages.some((it) => (it?.errors?.length ?? 0) > 0);
 }
+
+/** Writes values in quotes, as an error message lists what an option accepts: `"esm", "jsdelivr"`. */
+export function listQuoted(values: readonly string[]): string {
+  return values.map((value) => `"${value}"`).join(", ");
+}
+
+/** Tests for an object as JSON or an options object holds one: not `null`, and not an array. */
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Throws when an object option has a key that it does not know. A misspelled key, such as
+ * "host" for "hosts", would otherwise leave the default in place without a word.
+ */
+export function checkOptionKeys(option: string, value: object, keys: readonly string[]): void {
+  const unknownKey = Object.keys(value).find((key) => !keys.includes(key));
+  if (unknownKey === undefined) return;
+  throw new Error(
+    `Unknown key in the "${option}" option: ${JSON.stringify(unknownKey)}. Use one of ${listQuoted(keys)}.`,
+  );
+}

@@ -134,7 +134,7 @@ describe("values", () => {
 
   it("rejects a key that it does not know, so that a misspelled key does not leave the default", () => {
     expect(createPlugin({ maxRequest: 5 })).toThrow(
-      'Unknown key in the "limits" option: "maxRequest". Use "requestTimeout", "buildTimeout", "maxRequests", "maxResponseBytes", "maxTotalBytes", "maxUrlLength", "maxRedirects", "concurrentRequests".',
+      'Unknown key in the "limits" option: "maxRequest". Use one of "requestTimeout", "buildTimeout", "maxRequests", "maxResponseBytes", "maxTotalBytes", "maxUrlLength", "maxRedirects", "concurrentRequests".',
     );
   });
 

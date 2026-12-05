@@ -130,7 +130,10 @@ describe("the cache option", () => {
     [1, 'Unknown cache setting in the "cache" option: 1.'],
     ["", 'Unknown cache setting in the "cache" option: "".'],
     [[], 'Unknown cache setting in the "cache" option: [].'],
-    [{ directory: "c" }, 'Unknown key in the "cache" option: "directory". Use "dir" or "offline".'],
+    [
+      { directory: "c" },
+      'Unknown key in the "cache" option: "directory". Use one of "dir", "offline".',
+    ],
     [{ dir: 3 }, 'Unknown directory in the "cache.dir" option: 3.'],
     [{ dir: "" }, 'Unknown directory in the "cache.dir" option: "".'],
     [{ offline: "yes" }, 'Unknown offline setting in the "cache.offline" option: "yes".'],

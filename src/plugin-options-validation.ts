@@ -1,4 +1,5 @@
 import { cdnProviders } from "./cdn-provider-registry";
+import { isJsonObject, listQuoted } from "./plugin-messages";
 import type {
   CdnName,
   DuplicatesReport,
@@ -11,10 +12,6 @@ import type {
 const CDN_NAMES: readonly CdnName[] = ["esm", "jsdelivr", "unpkg"];
 const PACKAGE_MODES: readonly PackageMode[] = ["auto", "cdn-build", "published"];
 const DUPLICATES_REPORTS: readonly DuplicatesReport[] = ["warn", "error", "ignore"];
-
-function listQuoted(values: readonly string[]): string {
-  return values.map((value) => `"${value}"`).join(", ");
-}
 
 // `source` says where a value was written, such as `the "packages["react"].cdn" option`, or
 // `the "cdn" field` of what the `resolvePackage` hook returned.
@@ -102,7 +99,7 @@ export function validatePackageResolveOverride(
   returned: unknown,
   settings: PackageResolveRequest["settings"],
 ): PackageResolveOverride {
-  if (typeof returned !== "object" || returned === null || Array.isArray(returned)) {
+  if (!isJsonObject(returned)) {
     throw new Error(
       `Unknown return value: ${describeHookValue(returned)}. Return an object such as { cdn: "jsdelivr" }, or nothing.`,
     );
@@ -117,10 +114,7 @@ export function validatePackageResolveOverride(
   }
   validateCdnName(cdn, 'the "cdn" field');
   validatePackageMode(mode, 'the "mode" field');
-  if (
-    build !== undefined &&
-    (typeof build !== "object" || build === null || Array.isArray(build))
-  ) {
+  if (build !== undefined && !isJsonObject(build)) {
     throw new Error(
       `Unknown build settings in the "build" field: ${describeHookValue(build)}. Use an object such as { dev: true }.`,
     );

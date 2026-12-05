@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { isExactNpmVersion } from "./package-versions";
+import { checkOptionKeys, isJsonObject } from "./plugin-messages";
 
 /**
  * The exact version of each tag or range that a build has an answer for. A build starts with the
@@ -153,17 +154,12 @@ export function resolvePackageVersionLockfileSettings(
   if (lockfile === undefined || lockfile === false) return undefined;
   if (lockfile === true) return { path: DEFAULT_PACKAGE_VERSION_LOCKFILE_NAME, frozen: false };
   if (typeof lockfile === "string" && lockfile !== "") return { path: lockfile, frozen: false };
-  if (typeof lockfile !== "object" || lockfile === null || Array.isArray(lockfile)) {
+  if (!isJsonObject(lockfile)) {
     throw new Error(
       `Unknown lockfile setting in the "lockfile" option: ${JSON.stringify(lockfile)}. Use true, false, the path of the lockfile, or an object with "path" and "frozen".`,
     );
   }
-  const unknownKey = Object.keys(lockfile).find((key) => !LOCKFILE_OPTION_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(
-      `Unknown key in the "lockfile" option: ${JSON.stringify(unknownKey)}. Use "path", "frozen".`,
-    );
-  }
+  checkOptionKeys("lockfile", lockfile, LOCKFILE_OPTION_KEYS);
   const { path, frozen } = lockfile as { path?: unknown; frozen?: unknown };
   if (path !== undefined && (typeof path !== "string" || path === "")) {
     throw new Error(
@@ -212,7 +208,7 @@ function parsePackageVersionLockfile(text: string): ParsedPackageVersionLockfile
   } catch (error) {
     return { valid: false, reason: String(error) };
   }
-  if (typeof lockfile !== "object" || lockfile === null || Array.isArray(lockfile)) {
+  if (!isJsonObject(lockfile)) {
     return { valid: false, reason: "The file does not hold a JSON object." };
   }
   const { lockfileVersion, packages } = lockfile as Record<string, unknown>;
@@ -222,7 +218,7 @@ function parsePackageVersionLockfile(text: string): ParsedPackageVersionLockfile
       reason: `"lockfileVersion" is ${JSON.stringify(lockfileVersion)}, and this version of the plugin reads only ${PACKAGE_VERSION_LOCKFILE_VERSION}.`,
     };
   }
-  if (typeof packages !== "object" || packages === null || Array.isArray(packages)) {
+  if (!isJsonObject(packages)) {
     return { valid: false, reason: '"packages" is not an object.' };
   }
   const entries = new Map<string, string>();

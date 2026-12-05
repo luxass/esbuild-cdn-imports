@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { readResolvableDependencyRequest } from "./package-versions";
+import { isJsonObject } from "./plugin-messages";
 
 // The first field that declares a package wins.
 const PROJECT_DEPENDENCY_FIELDS = [
@@ -87,7 +88,7 @@ async function readProjectPackageJsonFile(path: string): Promise<ProjectPackageJ
   } catch (error) {
     return { status: "unusable", reason: String(error) };
   }
-  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+  if (!isJsonObject(manifest)) {
     return { status: "unusable", reason: "The file does not hold a JSON object." };
   }
   return { status: "read", file: { path, dependencies: readProjectDependencies(manifest) } };

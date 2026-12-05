@@ -338,7 +338,7 @@ describe("the lockfile option", () => {
     { name: "file in place of path", lockfile: { file: "lock.json", frozen: true }, key: "file" },
   ])("rejects $name and lists the keys", ({ lockfile, key }) => {
     expect(() => CDNImports(untyped({ lockfile }))).toThrow(
-      `Unknown key in the "lockfile" option: "${key}". Use "path", "frozen".`,
+      `Unknown key in the "lockfile" option: "${key}". Use one of "path", "frozen".`,
     );
   });
 

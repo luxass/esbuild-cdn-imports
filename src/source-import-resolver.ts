@@ -3,7 +3,7 @@ import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 import type { CdnImportsContext } from "./cdn-imports-context";
 import { cdnProviders } from "./cdn-provider-registry";
-import { markProjectDependenciesShared } from "./duplicate-package-report";
+import { markSharedPackage } from "./duplicate-package-report";
 import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias";
 import {
   isExternalImport,
@@ -32,7 +32,6 @@ export async function resolveSourceImport(
   { aliasApplied = false }: { aliasApplied?: boolean } = {},
 ): Promise<OnResolveResult | null | undefined> {
   const { resolvedOptions, build, externals, debugLog, projectPackageJsonReader } = context;
-  const { packageVersionLockfile } = context;
 
   // The second case is the plugin's own question to esbuild's resolver, which esbuild hands
   // to every plugin first.
@@ -123,10 +122,7 @@ export async function resolveSourceImport(
 
   // The `packageJson` option names a file that cannot be read, or the lockfile is not valid.
   // The build has failed with that error at its start, so nothing is requested for it.
-  if (
-    projectPackageJsonReader.failedAtBuildStart() ||
-    packageVersionLockfile.failedAtBuildStart()
-  ) {
+  if (context.buildStartFailed) {
     return { external: true, path: args.path };
   }
 
@@ -140,7 +136,10 @@ export async function resolveSourceImport(
   if (external && !namesBrowserPackage) return { external: true, path: args.path };
 
   // A package that the project declares is shared: the app and a library must use one instance.
-  const sharedMessages = project ? markProjectDependenciesShared(context, project) : [];
+  // An `npm:` alias is listed by the package that is really published.
+  const sharedMessages = [...(project?.dependencies.values() ?? [])].map(({ name }) =>
+    markSharedPackage(context, name),
+  );
   if (hasPackageResolveErrors(...sharedMessages)) {
     return addPackageResolveMessages({}, ...sharedMessages);
   }

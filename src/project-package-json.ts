@@ -100,7 +100,6 @@ export function createProjectPackageJsonReader(
   // answer of its parent, so each file is read once in a build.
   let nearestByDirectory = new Map<string, Promise<ProjectPackageJson | undefined>>();
   let namedFile: ProjectPackageJson | undefined;
-  let startFailed = false;
 
   function findNearestProjectPackageJson(directory: string) {
     const nearest = nearestByDirectory.get(directory) ?? readNearestProjectPackageJson(directory);
@@ -135,7 +134,6 @@ export function createProjectPackageJsonReader(
     async startBuild(workingDirectory: string): Promise<string | undefined> {
       nearestByDirectory = new Map();
       namedFile = undefined;
-      startFailed = false;
       if (typeof packageJson !== "string") return undefined;
       const path = resolve(workingDirectory, packageJson);
       // The option may name the directory that holds the file.
@@ -149,13 +147,9 @@ export function createProjectPackageJsonReader(
         namedFile = read.file;
         return undefined;
       }
-      startFailed = true;
       const reason = read.status === "missing" ? "The file does not exist." : read.reason;
       return `Cannot read the package.json that the "packageJson" option names: ${file}. ${reason}`;
     },
-
-    /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
-    failedAtBuildStart: () => startFailed,
 
     /**
      * Finds the project's `package.json` for a file of the user in `importerDirectory`, which is

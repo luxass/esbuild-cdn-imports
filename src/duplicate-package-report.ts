@@ -10,7 +10,6 @@ import { readDependencyRequest } from "./package-versions";
 import type { PackageResolveMessages } from "./plugin-messages";
 import { addPackageResolveMessages } from "./plugin-messages";
 import type { CdnBuildOptions } from "./plugin-options";
-import type { ProjectPackageJson } from "./project-package-json";
 import { isPublishedAssetPath } from "./published-file-probe";
 
 /** One exact version of a package in the build: what the first request for it asked, and who asked. */
@@ -349,15 +348,6 @@ export function markPeerDependenciesShared(
       typeof range === "string" ? readDependencyRequest(name, range).name : name,
     ),
   );
-}
-
-/** Records each package that the project's `package.json` declares as a shared package; see `markSharedPackage`. */
-export function markProjectDependenciesShared(
-  context: CdnImportsContext,
-  project: ProjectPackageJson,
-): PackageResolveMessages[] {
-  // An `npm:` alias is listed by the package that is really published.
-  return [...project.dependencies.values()].map(({ name }) => markSharedPackage(context, name));
 }
 
 /** Reports whether a package request is for JavaScript; a stylesheet or an asset path cannot be in the bundle as two copies of code. */

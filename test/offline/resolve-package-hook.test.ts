@@ -25,6 +25,7 @@ import {
   syntheticLibrary,
   syntheticManifest,
   syntheticPackage,
+  dependencyBody,
 } from "./synthetic-cdn-packages";
 
 // The `resolvePackage` hook is asked about every package request before the plugin selects a
@@ -110,7 +111,6 @@ function isImportedByLib(request: PackageResolveRequest): boolean {
   return request.importer.type === "cdn-module" && request.importer.package?.name === "lib";
 }
 
-const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const libraryBody = (dependencySpecifier: string) =>
   `export { version as libraryVersion } from ${JSON.stringify(dependencySpecifier)};`;
 const appSource = 'export { version as actual } from "dep";';

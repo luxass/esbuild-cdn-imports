@@ -11,6 +11,7 @@ import { CDNImports } from "../../src/index";
 import { selectModuleLoader } from "../../src/module-loader-selection";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
+import { importDefault } from "./synthetic-cdn-packages";
 
 const serve = useCdnHttp();
 
@@ -38,9 +39,6 @@ function cdnTyped(url: string, body: string, contentType?: string): Route {
   const headers = contentType === undefined ? undefined : { "content-type": contentType };
   return { url, response: () => new HttpResponse(bytes, { headers }) };
 }
-
-const importDefault = (url: string) =>
-  `import value from ${JSON.stringify(url)}; export const actual = value;`;
 
 const reexportActual = (url: string) => `export { actual } from ${JSON.stringify(url)};`;
 

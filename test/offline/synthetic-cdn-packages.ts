@@ -177,3 +177,55 @@ export function publishedPackage(
 ): Route[] {
   return [publishedManifest(cdn, id, fields), ...publishedFiles(cdn, id, files)];
 }
+
+export type ImportKind = "import" | "require";
+
+/**
+ * Routes of a package that is requested by the exact version its manifest reports: one manifest
+ * GET and one GET per file. `id` is `name@version`. The manifest has `main: "./index.js"` unless
+ * `fields` replaces it.
+ */
+export function packageRoutes(
+  base: string,
+  id: string,
+  files: Record<string, string>,
+  fields: Record<string, unknown> = { main: "./index.js" },
+): Route[] {
+  const versionStart = id.lastIndexOf("@");
+  const manifest = { name: id.slice(0, versionStart), version: id.slice(versionStart + 1) };
+  return [
+    cdnManifest(`${base}/${id}/package.json`, { ...manifest, ...fields }),
+    ...Object.entries(files).map(([path, body]) => cdnBody(`${base}/${id}/${path}`, body)),
+  ];
+}
+
+/** Build entry that reads `actual` from a specifier. */
+export function entrySource(kind: ImportKind, specifier: string): string {
+  const quoted = JSON.stringify(specifier);
+  return kind === "require"
+    ? `export const actual = require(${quoted}).actual;`
+    : `export { actual } from ${quoted};`;
+}
+
+/** CDN module that passes `actual` on from a specifier. */
+export function forward(kind: ImportKind, specifier: string): string {
+  const quoted = JSON.stringify(specifier);
+  return kind === "require"
+    ? `module.exports = require(${quoted});`
+    : `export { actual } from ${quoted};`;
+}
+
+/** CDN module that defines `actual`, written for the loader that `path` selects. */
+export function leaf(kind: ImportKind, value: unknown, path = ""): string {
+  if (path.endsWith(".json")) return JSON.stringify({ actual: value });
+  const json = JSON.stringify(value);
+  return kind === "require" ? `exports.actual = ${json};` : `export const actual = ${json};`;
+}
+
+export const dependencyBody = (version: string) =>
+  `export const version = ${JSON.stringify(version)};`;
+
+export const importDefault = (specifier: string) =>
+  `import value from ${JSON.stringify(specifier)}; export const actual = value;`;
+
+export const published = (cdn: SyntheticCdn): Options => modeOptions(cdn, "published");

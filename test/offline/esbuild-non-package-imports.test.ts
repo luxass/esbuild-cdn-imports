@@ -4,7 +4,7 @@ import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readCdnCaseValue, runnable } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
@@ -32,7 +32,6 @@ import { syntheticManifest } from "./synthetic-cdn-packages";
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-not-packages-");
 
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 const platforms: Platform[] = ["browser", "node", "neutral"];
 const kept = (path: string) => ({ path, kind: "import-statement", external: true });
 

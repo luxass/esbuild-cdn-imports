@@ -12,13 +12,14 @@ import {
   outputImports,
 } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
+import type { ImportKind } from "./synthetic-cdn-packages";
+import { packageRoutes, entrySource, forward, leaf } from "./synthetic-cdn-packages";
 
 // The request ledger is strict: each served route must be requested exactly once,
 // and a request for anything else (a manifest, a probe, a second copy) fails the test.
 const serve = useCdnHttp();
 
 type Route = Parameters<typeof serve>[0][number];
-type ImportKind = "import" | "require";
 
 const unpkgBase = "https://unpkg.com";
 const jsdelivrBase = "https://cdn.jsdelivr.net/npm";
@@ -36,25 +37,6 @@ function misses(path: string, suffixes: string[]): Route[] {
   return suffixes.map((suffix) => cdnMissing(path + suffix));
 }
 
-/**
- * Routes of a package that is requested by the exact version its manifest reports: one manifest
- * GET and one GET per file. `id` is `name@version`. The manifest has `main: "./index.js"` unless
- * `fields` replaces it.
- */
-function packageRoutes(
-  base: string,
-  id: string,
-  files: Record<string, string>,
-  fields: Record<string, unknown> = { main: "./index.js" },
-): Route[] {
-  const versionStart = id.lastIndexOf("@");
-  const manifest = { name: id.slice(0, versionStart), version: id.slice(versionStart + 1) };
-  return [
-    cdnManifest(`${base}/${id}/package.json`, { ...manifest, ...fields }),
-    ...Object.entries(files).map(([path, body]) => cdnBody(`${base}/${id}/${path}`, body)),
-  ];
-}
-
 /** Manifest route for a tag or range. `new URL` encodes `^` as the plugin's fetch does. */
 function movingManifest(
   base: string,
@@ -65,28 +47,6 @@ function movingManifest(
 ): Route {
   const url = new URL(`${base}/${name}@${requested}/package.json`).href;
   return cdnManifest(url, { name, version, ...fields });
-}
-
-/** Build entry that reads `actual` from a specifier. */
-function entrySource(kind: ImportKind, specifier: string): string {
-  const quoted = JSON.stringify(specifier);
-  return kind === "require"
-    ? `export const actual = require(${quoted}).actual;`
-    : `export { actual } from ${quoted};`;
-}
-
-/** CDN module that passes `actual` on from a specifier. */
-function forward(kind: ImportKind, specifier: string): string {
-  const quoted = JSON.stringify(specifier);
-  return kind === "require"
-    ? `module.exports = require(${quoted});`
-    : `export { actual } from ${quoted};`;
-}
-
-/** CDN module that defines `actual`. */
-function leaf(kind: ImportKind, value: unknown): string {
-  const json = JSON.stringify(value);
-  return kind === "require" ? `exports.actual = ${json};` : `export const actual = ${json};`;
 }
 
 /** Build entry that compares the `token` export of two specifiers by identity. */

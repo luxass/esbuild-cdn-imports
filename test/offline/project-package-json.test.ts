@@ -20,6 +20,7 @@ import {
   syntheticManifest,
   syntheticModuleId,
   syntheticPackage,
+  dependencyBody,
 } from "./synthetic-cdn-packages";
 
 // The rule under test: a bare import in a file of the user, with no version in the specifier
@@ -95,7 +96,6 @@ function filesRead(): string[] {
     .mock.calls.flatMap(([path]) => (typeof path === "string" ? [path] : []));
 }
 
-const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const appSource = 'export { version as actual } from "dep";';
 
 interface CdnAndMode {

@@ -255,3 +255,5 @@ export async function buildCdnCaseFailure(
 export function expectCdnModuleIds(result: { metafile?: Metafile }, urls: string[]): void {
   expect(cdnModuleIds(result)).toEqual([...urls].sort());
 }
+
+export const runnable: BuildOptions = { format: "iife", globalName: "result" };

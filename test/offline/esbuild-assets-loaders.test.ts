@@ -4,8 +4,7 @@ import { types } from "node:util";
 import type { BuildOptions } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import type { Options } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readCdnCaseValue, runnable } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
@@ -28,6 +27,8 @@ import {
   publishedManifest,
   publishedPackage,
   unpkg,
+  importDefault,
+  published,
 } from "./synthetic-cdn-packages";
 import { syntheticCdnModes } from "./synthetic-cdn-packages";
 
@@ -36,13 +37,8 @@ import { syntheticCdnModes } from "./synthetic-cdn-packages";
 // ID, which is the URL of the file.
 const serve = useCdnHttp();
 
-const published = (cdn: SyntheticCdn): Options => modeOptions(cdn, "published");
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
-
 const notes = "Notes of the fixture package.\n";
 const wasmBytes = Uint8Array.from(Buffer.from("0061736d01000000", "hex"));
-const importDefault = (specifier: string) =>
-  `import value from ${JSON.stringify(specifier)}; export const actual = value;`;
 
 describe('new URL("./asset.wasm", import.meta.url) in a CDN module', () => {
   const files = {

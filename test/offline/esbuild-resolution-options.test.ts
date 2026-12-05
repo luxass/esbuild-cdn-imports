@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readCdnCaseValue, runnable } from "./build-cdn-case";
 import {
   buildFeature,
   cdnModuleIds,
@@ -36,8 +36,6 @@ import {
 // strict: a request for a package that an option should keep away from the CDN fails the test.
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-resolution-");
-
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 
 function projectOptions(entry: string, plugin: Options, options: BuildOptions = {}): BuildOptions {
   return featureBuildOptions(plugin, {

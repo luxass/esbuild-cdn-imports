@@ -22,7 +22,7 @@ import {
 } from "./published-package-resolver";
 
 /** A CDN build that the CDN could not make, as the loader got it. */
-export interface FailedCdnBuild {
+interface FailedCdnBuild {
   /** The provider that serves the build and read the failure from its response. */
   provider: CdnProvider;
   /** The module ID of the build, under which the published files are loaded in its place. */

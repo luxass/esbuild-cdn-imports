@@ -103,12 +103,8 @@ export function CDNImports(options?: Options): Plugin {
         loadSharedPackageCommonJsView(args),
       );
 
-      build.onLoad(
-        {
-          filter: /.*/,
-          namespace: "cdn-imports",
-        },
-        (args) => loadCdnModule(context, args),
+      build.onLoad({ filter: /.*/, namespace: "cdn-imports" }, (args) =>
+        loadCdnModule(context, args),
       );
     },
   };

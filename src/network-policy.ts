@@ -1,5 +1,10 @@
 import { cdnProviders } from "./cdn-provider-registry";
-import { shortenUrlForMessage, checkOptionKeys, isJsonObject } from "./plugin-messages";
+import {
+  shortenUrlForMessage,
+  checkOptionKeys,
+  isJsonObject,
+  CdnRequestError,
+} from "./plugin-messages";
 
 /** A protocol that the plugin can request. */
 export type NetworkProtocol = "https:" | "http:";
@@ -147,10 +152,21 @@ export function describeRefusedUrl(policy: NetworkPolicy, url: URL): string | un
   return undefined;
 }
 
-/** Writes the build error for a request that the `network` option refuses; `redirectedFrom` is the URL whose response named this one. */
-export function describeRefusedRequest(reason: string, url: URL, redirectedFrom?: URL): string {
+/**
+ * Throws the `CdnRequestError` of the build when the `network` option refuses a URL, of a request
+ * or of a kept answer. `redirectedFrom` is the URL whose response named this one.
+ */
+export function checkUrlAgainstNetworkPolicy(
+  policy: NetworkPolicy,
+  url: URL,
+  redirectedFrom?: URL,
+): void {
+  const reason = describeRefusedUrl(policy, url);
+  if (reason === undefined) return;
   const target = shortenUrlForMessage(url.href);
-  return redirectedFrom
-    ? `Refused to follow a redirect from ${shortenUrlForMessage(redirectedFrom.href)} to ${target}: ${reason}`
-    : `Refused to request ${target}: ${reason}`;
+  throw new CdnRequestError(
+    redirectedFrom
+      ? `Refused to follow a redirect from ${shortenUrlForMessage(redirectedFrom.href)} to ${target}: ${reason}`
+      : `Refused to request ${target}: ${reason}`,
+  );
 }

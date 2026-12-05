@@ -1,16 +1,15 @@
+import type { CdnImportsContext } from "#core/context";
+import type { PackageResolveMessages } from "#core/messages";
+import { addPackageResolveMessages } from "#core/messages";
+import type { CdnBuildOptions } from "#core/options";
+import type { CdnPackageManifest } from "#core/packages/entries";
+import { isCommonJsImport } from "#core/packages/entries";
+import type { PackageImporter } from "#core/packages/importer";
+import type { CdnBuildFileVariant, PackageRequest } from "#core/providers/cdn";
+import { findCdnProviderByUrl } from "#core/providers/registry";
+import { isPublishedAssetPath } from "#core/resolve/file-probe";
+import { readDependencyRequest } from "#core/versions/ranges";
 import semverGreaterThan from "semver/functions/gt.js";
-
-import type { CdnImportsContext } from "../context/cdn-imports-context";
-import type { PackageResolveMessages } from "../context/plugin-messages";
-import { addPackageResolveMessages } from "../context/plugin-messages";
-import type { CdnBuildOptions } from "../options/plugin-options";
-import type { CdnPackageManifest } from "../packages/package-entries";
-import { isCommonJsImport } from "../packages/package-entries";
-import type { PackageImporter } from "../packages/package-importer";
-import type { CdnBuildFileVariant, PackageRequest } from "../providers/cdn-provider";
-import { findCdnProviderByUrl } from "../providers/cdn-provider-registry";
-import { isPublishedAssetPath } from "../resolve/published-file-probe";
-import { readDependencyRequest } from "./package-versions";
 
 /** One exact version of a package in the build: what the first request for it asked, and who asked. */
 export interface PackageVersionUse {

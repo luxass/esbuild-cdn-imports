@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
-import { rethrowCdnImportsError } from "../context/plugin-messages";
-import type { CdnFetcher } from "../network/cdn-fetch";
+import { rethrowCdnImportsError } from "#core/messages";
+import type { CdnFetcher } from "#core/network/fetch";
 
 const SCRIPT_FILE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"];
 // ".map" is absent on purpose: core-js publishes modules such as "es.array.map".

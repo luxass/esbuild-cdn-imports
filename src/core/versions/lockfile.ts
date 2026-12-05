@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { checkOptionKeys, isJsonObject } from "../context/plugin-messages";
-import { isExactNpmVersion } from "./package-versions";
+import { checkOptionKeys, isJsonObject } from "#core/messages";
+import { isExactNpmVersion } from "#core/versions/ranges";
 
 /**
  * The exact version of each tag or range that a build has an answer for. A build starts with the

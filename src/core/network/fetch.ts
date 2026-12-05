@@ -1,13 +1,9 @@
-import {
-  CdnImportsError,
-  CdnRequestError,
-  rethrowCdnImportsError,
-} from "../context/plugin-messages";
-import type { CdnResponseCache } from "./cdn-response-cache";
-import type { NetworkPolicy } from "./network-policy";
-import { checkUrlAgainstNetworkPolicy } from "./network-policy";
-import type { RequestLimitName, RequestLimits } from "./request-limits";
-import { describeLimitReached } from "./request-limits";
+import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "#core/messages";
+import type { CdnResponseCache } from "#core/network/cache";
+import type { RequestLimitName, RequestLimits } from "#core/network/limits";
+import { describeLimitReached } from "#core/network/limits";
+import type { NetworkPolicy } from "#core/network/policy";
+import { checkUrlAgainstNetworkPolicy } from "#core/network/policy";
 
 // 500 is here because esm.sh answers "Storage error, please try again" for a build file that it
 // serves a second later. A real build failure also answers 500, and then costs two more requests.

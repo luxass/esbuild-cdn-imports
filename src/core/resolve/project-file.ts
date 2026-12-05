@@ -1,8 +1,7 @@
 import { isAbsolute, sep } from "node:path";
 
+import type { CdnImportsContext } from "#core/context";
 import type { OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type { CdnImportsContext } from "../context/cdn-imports-context";
 
 /**
  * The `pluginData` of the request with which the plugin asks esbuild's own resolver about an

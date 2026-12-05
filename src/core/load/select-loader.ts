@@ -1,10 +1,9 @@
 import { posix } from "node:path";
 
+import type { CdnImportsContext, CdnModuleData } from "#core/context";
+import type { CdnResponse } from "#core/network/fetch";
+import { isPublishedAssetPath } from "#core/resolve/file-probe";
 import type { Loader, OnLoadResult, OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type { CdnImportsContext, CdnModuleData } from "../context/cdn-imports-context";
-import type { CdnResponse } from "../network/cdn-fetch";
-import { isPublishedAssetPath } from "../resolve/published-file-probe";
 
 // https://esbuild.github.io/content-types/ lists the loaders esbuild enables by file extension.
 const ESBUILD_DEFAULT_LOADERS: Record<string, Loader> = {

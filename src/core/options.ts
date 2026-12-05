@@ -1,15 +1,14 @@
+import type { CacheOptions } from "#core/network/cache";
+import { resolveCdnResponseCacheSettings } from "#core/network/cache";
+import type { LimitsOptions } from "#core/network/limits";
+import { resolveRequestLimits } from "#core/network/limits";
+import type { NetworkOptions } from "#core/network/policy";
+import { resolveNetworkPolicy } from "#core/network/policy";
+import { resolveProjectPackageJsonSetting } from "#core/packages/project";
+import { validateCdnImportsOptions } from "#core/validate";
+import type { LockfileOptions } from "#core/versions/lockfile";
+import { resolvePackageVersionLockfileSettings } from "#core/versions/lockfile";
 import type { ImportKind, Loader, OnResolveArgs, PluginBuild } from "esbuild";
-
-import type { CacheOptions } from "../network/cdn-response-cache";
-import { resolveCdnResponseCacheSettings } from "../network/cdn-response-cache";
-import type { NetworkOptions } from "../network/network-policy";
-import { resolveNetworkPolicy } from "../network/network-policy";
-import type { LimitsOptions } from "../network/request-limits";
-import { resolveRequestLimits } from "../network/request-limits";
-import { resolveProjectPackageJsonSetting } from "../packages/project-package-json";
-import type { LockfileOptions } from "../versions/package-version-lockfile";
-import { resolvePackageVersionLockfileSettings } from "../versions/package-version-lockfile";
-import { validateCdnImportsOptions } from "./plugin-options-validation";
 
 /** The CDN that serves a package: `esm` is esm.sh, `jsdelivr` is cdn.jsdelivr.net, `unpkg` is unpkg.com. */
 export type CdnName = "esm" | "jsdelivr" | "unpkg";
@@ -372,7 +371,7 @@ export type ResolvedCdnImportsOptions = ReturnType<typeof resolveCdnImportsOptio
  *
  * Where a check lives: an option that belongs to one feature, such as `network`, `limits`,
  * `cache`, `lockfile`, or `packageJson`, is typed, checked, and given its defaults by the
- * module of that feature, in its `resolve*` function. `plugin-options-validation.ts` checks
+ * module of that feature, in its `resolve*` function. `validate.ts` checks
  * the options that several features read: `cdn`, `mode`, `build`, `packages`, `duplicates`,
  * the hook, and the options that version 3 removed.
  */

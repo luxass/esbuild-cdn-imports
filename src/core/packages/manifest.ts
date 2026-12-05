@@ -1,10 +1,10 @@
-import { CdnImportsError, isJsonObject } from "../context/plugin-messages";
-import type { CdnResponse, CdnFetcher } from "../network/cdn-fetch";
-import type { CdnName } from "../options/plugin-options";
-import { buildCdnPackageUrl } from "../providers/cdn-provider";
-import { isExactNpmVersion } from "../versions/package-versions";
-import type { CdnPackageManifest } from "./package-entries";
-import { readExactManifestVersion } from "./package-entries";
+import { CdnImportsError, isJsonObject } from "#core/messages";
+import type { CdnResponse, CdnFetcher } from "#core/network/fetch";
+import type { CdnName } from "#core/options";
+import type { CdnPackageManifest } from "#core/packages/entries";
+import { readExactManifestVersion } from "#core/packages/entries";
+import { buildCdnPackageUrl } from "#core/providers/cdn";
+import { isExactNpmVersion } from "#core/versions/ranges";
 
 function describeJsonValue(value: unknown): string {
   if (value === null) return "null";

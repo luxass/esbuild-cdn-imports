@@ -1,10 +1,6 @@
-import type { UnpkgESMOptions } from "cdn-resolve";
-import { buildUnpkgUrl } from "cdn-resolve";
-
-import { CdnImportsError } from "../context/plugin-messages";
-import type { CdnBuildOptions } from "../options/plugin-options";
-import { isCommonJsImport } from "../packages/package-entries";
-import { URL_RE } from "../resolve/import-specifier";
+import { CdnImportsError } from "#core/messages";
+import type { CdnBuildOptions } from "#core/options";
+import { isCommonJsImport } from "#core/packages/entries";
 import type {
   CdnBuildFailure,
   CdnBuildResponse,
@@ -12,8 +8,11 @@ import type {
   BuiltPackageUrl,
   ModuleUrlPackage,
   CdnProvider,
-} from "./cdn-provider";
-import { readAliasPair, readPlainTextBuildFailureReason } from "./cdn-provider";
+} from "#core/providers/cdn";
+import { readAliasPair, readPlainTextBuildFailureReason } from "#core/providers/cdn";
+import { URL_RE } from "#core/resolve/specifier";
+import type { UnpkgESMOptions } from "cdn-resolve";
+import { buildUnpkgUrl } from "cdn-resolve";
 
 // The body of a 500 from esm.unpkg.com. It names no cause.
 const UNPKG_ESM_OPAQUE_ERROR = "Internal Server Error";

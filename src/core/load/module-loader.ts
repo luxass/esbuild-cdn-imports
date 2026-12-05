@@ -1,25 +1,20 @@
-import type { OnLoadResult, OnResolveResult, OnLoadArgs } from "esbuild";
-
-import type {
-  CdnImportsContext,
-  CdnModuleData,
-  PublishedFallbackRequest,
-} from "../context/cdn-imports-context";
-import { CdnImportsError } from "../context/plugin-messages";
-import type { CdnResponse } from "../network/cdn-fetch";
-import { fetchCdnModule } from "../network/cdn-fetch";
-import type { CdnBuildFailure, CdnProvider } from "../providers/cdn-provider";
-import { cdnProviders, findCdnProviderByUrl } from "../providers/cdn-provider-registry";
+import type { CdnImportsContext, CdnModuleData, PublishedFallbackRequest } from "#core/context";
+import { createCdnModuleLoadResult } from "#core/load/select-loader";
+import { CdnImportsError } from "#core/messages";
+import type { CdnResponse } from "#core/network/fetch";
+import { fetchCdnModule } from "#core/network/fetch";
+import type { CdnBuildFailure, CdnProvider } from "#core/providers/cdn";
+import { cdnProviders, findCdnProviderByUrl } from "#core/providers/registry";
 import {
   DISABLED_MODULE_CONTENTS,
   DISABLED_MODULE_NAMESPACE,
   resolvePublishedPackage,
-} from "../resolve/published-package-resolver";
+} from "#core/resolve/published-package";
 import {
   isJavaScriptPackageRequest,
   recordPublishedFilesInPlaceOfBuild,
-} from "../versions/duplicate-package-report";
-import { createCdnModuleLoadResult } from "./module-loader-selection";
+} from "#core/versions/duplicates";
+import type { OnLoadResult, OnResolveResult, OnLoadArgs } from "esbuild";
 
 /** A CDN build that the CDN could not make, as the loader got it. */
 interface FailedCdnBuild {

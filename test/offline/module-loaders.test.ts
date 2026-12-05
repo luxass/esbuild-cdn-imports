@@ -1,12 +1,12 @@
 import { basename } from "node:path";
 import { types } from "node:util";
 
+import { selectModuleLoader } from "#core/load/select-loader";
 import type { BuildOptions, Loader } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { selectModuleLoader } from "../../src/core/load/module-loader-selection";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";

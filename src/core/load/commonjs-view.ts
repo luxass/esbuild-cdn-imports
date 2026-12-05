@@ -1,6 +1,5 @@
+import type { CdnModuleData } from "#core/context";
 import type { OnLoadArgs, OnLoadResult, OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type { CdnModuleData } from "../context/cdn-imports-context";
 
 /**
  * The esbuild namespace of the CommonJS views of CDN builds. The path of a module in it is the

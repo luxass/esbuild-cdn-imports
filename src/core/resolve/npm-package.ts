@@ -1,19 +1,20 @@
-import { parsePackage } from "cdn-resolve";
-import type { OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type {
-  CdnImportsContext,
-  CdnModuleData,
-  PublishedFallbackRequest,
-} from "../context/cdn-imports-context";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "../context/plugin-messages";
-import { resolveSharedPackageCommonJsView } from "../load/shared-package-commonjs-view";
-import type { PackageResolveOverride } from "../options/plugin-options";
-import { getDeclaredDependency } from "../packages/package-entries";
-import type { PackageImporter, PackageRequestImporter } from "../packages/package-importer";
-import { describeCdnModuleImporter } from "../packages/package-importer";
-import type { BuiltPackageUrl } from "../providers/cdn-provider";
-import { cdnProviders } from "../providers/cdn-provider-registry";
+import type { CdnImportsContext, CdnModuleData, PublishedFallbackRequest } from "#core/context";
+import { resolveSharedPackageCommonJsView } from "#core/load/commonjs-view";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "#core/messages";
+import type { PackageResolveOverride } from "#core/options";
+import { getDeclaredDependency } from "#core/packages/entries";
+import type { PackageImporter, PackageRequestImporter } from "#core/packages/importer";
+import { describeCdnModuleImporter } from "#core/packages/importer";
+import type { BuiltPackageUrl } from "#core/providers/cdn";
+import { cdnProviders } from "#core/providers/registry";
+import {
+  planCdnBuildThatImportGets,
+  planPackageRequest,
+  readConfiguredPackageSettings,
+  askPackageResolveHook,
+} from "#core/resolve/plan";
+import { resolvePublishedPackage } from "#core/resolve/published-package";
+import { isExternalImport, describeUnsafePackageRequest } from "#core/resolve/specifier";
 import {
   isJavaScriptPackageRequest,
   isSharedPackage,
@@ -21,27 +22,21 @@ import {
   recordCdnBuildModule,
   recordJavaScriptPackageMode,
   reportPackageVersionConflict,
-} from "../versions/duplicate-package-report";
-import { describeMissingFrozenLockfileEntry } from "../versions/package-version-lockfile";
+} from "#core/versions/duplicates";
+import { describeMissingFrozenLockfileEntry } from "#core/versions/lockfile";
+import {
+  isExactNpmVersion,
+  pinSatisfiesRequest,
+  readDependencyRequest,
+} from "#core/versions/ranges";
 import {
   findExactPackageVersion,
   findVersionInImporterDeclaredRange,
   resolvePackageVersion,
   warnUnresolvedPackageVersion,
-} from "../versions/package-version-resolver";
-import {
-  isExactNpmVersion,
-  pinSatisfiesRequest,
-  readDependencyRequest,
-} from "../versions/package-versions";
-import { isExternalImport, describeUnsafePackageRequest } from "./import-specifier";
-import {
-  planCdnBuildThatImportGets,
-  planPackageRequest,
-  readConfiguredPackageSettings,
-  askPackageResolveHook,
-} from "./package-request-plan";
-import { resolvePublishedPackage } from "./published-package-resolver";
+} from "#core/versions/resolve";
+import { parsePackage } from "cdn-resolve";
+import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 /** How a package request is written at its import: what the steps after the `resolvePackage` hook need besides the package and its importer. */
 export interface WrittenPackageImport {

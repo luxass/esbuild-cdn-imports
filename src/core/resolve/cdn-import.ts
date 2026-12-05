@@ -1,27 +1,24 @@
 import { builtinModules } from "node:module";
 
-import type { OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type { CdnImportsContext, CdnModuleData } from "../context/cdn-imports-context";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "../context/plugin-messages";
+import type { CdnImportsContext, CdnModuleData } from "#core/context";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "#core/messages";
 import {
   findBrowserModuleReplacement,
   getDeclaredDependency,
   PackageExportError,
   selectPackageImport,
   resolvePackageFileUrl,
-} from "../packages/package-entries";
-import { describeCdnModuleImporter } from "../packages/package-importer";
-import { findCdnProviderByUrl } from "../providers/cdn-provider-registry";
+} from "#core/packages/entries";
+import { describeCdnModuleImporter } from "#core/packages/importer";
+import { findCdnProviderByUrl } from "#core/providers/registry";
+import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "#core/resolve/alias";
+import { resolveBuiltPackageUrlImport } from "#core/resolve/npm-package";
 import {
-  findCdnBuildModuleRequester,
-  isJavaScriptPackageRequest,
-  recordCdnBuildModule,
-  recordJavaScriptPackageMode,
-} from "../versions/duplicate-package-report";
-import { recordPackageVersionOfBuildFile } from "../versions/package-version-resolver";
-import { isExactNpmVersion } from "../versions/package-versions";
-import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "./esbuild-alias";
+  isBrowserBuild,
+  resolveDisabledModule,
+  resolvePublishedModuleUrl,
+} from "#core/resolve/published-package";
+import { resolveSourceImport } from "#core/resolve/source-import";
 import {
   isAbsoluteUrlToken,
   isExternalImport,
@@ -29,14 +26,16 @@ import {
   isRuntimeSchemeImport,
   URL_RE,
   describeUnsafePackageRequest,
-} from "./import-specifier";
-import { resolveBuiltPackageUrlImport } from "./npm-package-resolver";
+} from "#core/resolve/specifier";
 import {
-  isBrowserBuild,
-  resolveDisabledModule,
-  resolvePublishedModuleUrl,
-} from "./published-package-resolver";
-import { resolveSourceImport } from "./source-import-resolver";
+  findCdnBuildModuleRequester,
+  isJavaScriptPackageRequest,
+  recordCdnBuildModule,
+  recordJavaScriptPackageMode,
+} from "#core/versions/duplicates";
+import { isExactNpmVersion } from "#core/versions/ranges";
+import { recordPackageVersionOfBuildFile } from "#core/versions/resolve";
+import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 /**
  * Uses a file URL of a CDN build as written, and records the file for the reports of a package

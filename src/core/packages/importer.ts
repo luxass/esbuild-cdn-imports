@@ -1,11 +1,10 @@
 import { isAbsolute, relative } from "node:path";
 
+import type { CdnModuleData } from "#core/context";
+import type { CdnName, PackageResolveRequest } from "#core/options";
+import { findCdnProviderByUrl } from "#core/providers/registry";
+import { isExactNpmVersion } from "#core/versions/ranges";
 import type { OnResolveArgs, PluginBuild } from "esbuild";
-
-import type { CdnModuleData } from "../context/cdn-imports-context";
-import type { CdnName, PackageResolveRequest } from "../options/plugin-options";
-import { findCdnProviderByUrl } from "../providers/cdn-provider-registry";
-import { isExactNpmVersion } from "../versions/package-versions";
 
 /**
  * Where a package request is written: in a file of the user, as a bare import in a downloaded

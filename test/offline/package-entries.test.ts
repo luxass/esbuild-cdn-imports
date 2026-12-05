@@ -1,6 +1,6 @@
+import { declaresNoSideEffects } from "#core/packages/entries";
 import { describe, expect, it } from "vitest";
 
-import { declaresNoSideEffects } from "../../src/core/packages/package-entries";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 

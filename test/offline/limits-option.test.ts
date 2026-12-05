@@ -1,13 +1,10 @@
+import { DEFAULT_REQUEST_LIMITS, resolveRequestLimits } from "#core/network/limits";
+import { resolveCdnImportsOptions } from "#core/options";
 import type { BuildContext } from "esbuild";
 import { build, context } from "esbuild";
 import { HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  DEFAULT_REQUEST_LIMITS,
-  resolveRequestLimits,
-} from "../../src/core/network/request-limits";
-import { resolveCdnImportsOptions } from "../../src/core/options/plugin-options";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
 import {
@@ -368,7 +365,7 @@ describe("limits and the three attempts of a request", () => {
 // slots. One build with 24 requests that got no answer stopped the requests of every other
 // build, and a response body that never ended kept its build waiting for ever. Now each attempt
 // of a request has a time limit for its redirects, headers, and body, and the slots belong to
-// one build (`src/core/network/cdn-fetch.ts`).
+// one build (`src/core/network/fetch.ts`).
 //
 // The tests use limits of some tens of milliseconds and assert only what must happen, not how
 // fast. An attempt that takes too long is tried one more time, after 150 milliseconds.
@@ -742,7 +739,7 @@ describe("limits.buildTimeout", () => {
 // that a module names, and keep any number of bytes in memory. In a service that bundles code
 // of its users, the user spends one line and the server spends its memory, its bandwidth, and
 // its good name with the hosts that get the requests. Each limit is counted for one build in
-// `src/core/network/cdn-fetch.ts`.
+// `src/core/network/fetch.ts`.
 
 function limitError(name: string, value: number, url: string, detail: string): string {
   return `The request for ${url} reached the limit "limits.${name}" (${value}): ${detail}. To change the limit, set "limits.${name}" in the plugin options.`;

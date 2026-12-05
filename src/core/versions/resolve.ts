@@ -1,27 +1,26 @@
+import type { CdnImportsContext } from "#core/context";
+import type { PackageResolveMessages } from "#core/messages";
+import { rethrowCdnImportsError, rethrowCdnRequestError } from "#core/messages";
+import type { CdnPackageManifest } from "#core/packages/entries";
+import { getDeclaredDependency, readExactManifestVersion } from "#core/packages/entries";
+import type { PackageImporter, PackageRequestOrigin } from "#core/packages/importer";
+import { fetchPackageManifest } from "#core/packages/manifest";
+import type { CdnProvider } from "#core/providers/cdn";
+import type { PackageVersionUse } from "#core/versions/duplicates";
+import { reportTwoVersionsOfSharedPackage } from "#core/versions/duplicates";
+import type { PackageVersionLock } from "#core/versions/lockfile";
+import {
+  createPackageVersionLock,
+  lookUpLockedPackageVersion,
+  recordLockedPackageVersion,
+} from "#core/versions/lockfile";
+import { isExactNpmVersion, readResolvableDependencyRequest } from "#core/versions/ranges";
 import semverMajor from "semver/functions/major.js";
 import semverMinor from "semver/functions/minor.js";
 import semverReverseCompare from "semver/functions/rcompare.js";
 import semverSatisfies from "semver/functions/satisfies.js";
 import semverValid from "semver/functions/valid.js";
 import semverValidRange from "semver/ranges/valid.js";
-
-import type { CdnImportsContext } from "../context/cdn-imports-context";
-import type { PackageResolveMessages } from "../context/plugin-messages";
-import { rethrowCdnImportsError, rethrowCdnRequestError } from "../context/plugin-messages";
-import type { CdnPackageManifest } from "../packages/package-entries";
-import { getDeclaredDependency, readExactManifestVersion } from "../packages/package-entries";
-import type { PackageImporter, PackageRequestOrigin } from "../packages/package-importer";
-import { fetchPackageManifest } from "../packages/package-manifest";
-import type { CdnProvider } from "../providers/cdn-provider";
-import type { PackageVersionUse } from "./duplicate-package-report";
-import { reportTwoVersionsOfSharedPackage } from "./duplicate-package-report";
-import type { PackageVersionLock } from "./package-version-lockfile";
-import {
-  createPackageVersionLock,
-  lookUpLockedPackageVersion,
-  recordLockedPackageVersion,
-} from "./package-version-lockfile";
-import { isExactNpmVersion, readResolvableDependencyRequest } from "./package-versions";
 
 /** The versions that one build has resolved; cleared when a build starts, like the manifest cache. */
 export interface BuildPackageVersions {

@@ -1,9 +1,5 @@
-import { buildJSDelivrUrl } from "cdn-resolve";
-
-import { CdnImportsError } from "../context/plugin-messages";
-import { isCommonJsImport } from "../packages/package-entries";
-import { isPublishedAssetPath } from "../resolve/published-file-probe";
-import { ANY_PACKAGE_VERSION } from "../versions/package-versions";
+import { CdnImportsError } from "#core/messages";
+import { isCommonJsImport } from "#core/packages/entries";
 import type {
   CdnBuildFailure,
   CdnBuildResponse,
@@ -11,8 +7,11 @@ import type {
   ModuleUrlPackage,
   CdnProvider,
   PackageRequest,
-} from "./cdn-provider";
-import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "./cdn-provider";
+} from "#core/providers/cdn";
+import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "#core/providers/cdn";
+import { isPublishedAssetPath } from "#core/resolve/file-probe";
+import { ANY_PACKAGE_VERSION } from "#core/versions/ranges";
+import { buildJSDelivrUrl } from "cdn-resolve";
 
 const JSDELIVR_BUILD_FAILURE_BANNER =
   /^\/\*\*\r?\n \* Failed to bundle using [^:\r\n]+: ([^\r\n]+?)\.?\r?\n/u;

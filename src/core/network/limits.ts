@@ -1,4 +1,4 @@
-import { shortenUrlForMessage, checkOptionKeys, isJsonObject } from "../context/plugin-messages";
+import { shortenUrlForMessage, checkOptionKeys, isJsonObject } from "#core/messages";
 
 /**
  * How much one build can spend on requests. Each limit belongs to one build: a build starts at

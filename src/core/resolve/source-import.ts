@@ -1,20 +1,19 @@
-import { parsePackage } from "cdn-resolve";
-import type { OnResolveArgs, OnResolveResult } from "esbuild";
-
-import type { CdnImportsContext } from "../context/cdn-imports-context";
-import { addPackageResolveMessages, hasPackageResolveErrors } from "../context/plugin-messages";
-import { describeUserFileImporter } from "../packages/package-importer";
-import { cdnProviders } from "../providers/cdn-provider-registry";
-import { markSharedPackage } from "../versions/duplicate-package-report";
-import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias";
+import type { CdnImportsContext } from "#core/context";
+import { addPackageResolveMessages, hasPackageResolveErrors } from "#core/messages";
+import { describeUserFileImporter } from "#core/packages/importer";
+import { cdnProviders } from "#core/providers/registry";
+import { applyEsbuildAlias, isAliasedFilePath } from "#core/resolve/alias";
+import { resolveNpmPackage } from "#core/resolve/npm-package";
+import { findProjectFile, isProjectFileQuestion } from "#core/resolve/project-file";
+import { isBrowserBuild } from "#core/resolve/published-package";
 import {
   isExternalImport,
   keepRuntimeSchemeImportExternal,
   isRuntimeSchemeImport,
-} from "./import-specifier";
-import { resolveNpmPackage } from "./npm-package-resolver";
-import { findProjectFile, isProjectFileQuestion } from "./project-file-resolver";
-import { isBrowserBuild } from "./published-package-resolver";
+} from "#core/resolve/specifier";
+import { markSharedPackage } from "#core/versions/duplicates";
+import { parsePackage } from "cdn-resolve";
+import type { OnResolveArgs, OnResolveResult } from "esbuild";
 
 // esbuild resolves a `data:` URL itself, and it reports its own error for a `file:` URL.
 const SCHEME_THAT_ESBUILD_READS = /^(?:data|file):/iu;

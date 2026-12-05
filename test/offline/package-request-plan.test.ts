@@ -1,7 +1,7 @@
+import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "#core/load/commonjs-view";
 import type { BuildOptions, BuildResult } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "../../src/core/load/shared-package-commonjs-view";
 import type { CdnName, Options, PackageMode } from "../../src/index";
 import { buildCdnCase, readBuildValue, cdnModuleIds } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";

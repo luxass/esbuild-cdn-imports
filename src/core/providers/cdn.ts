@@ -1,9 +1,8 @@
 import { normalize } from "node:path/posix";
 
+import type { CdnBuildOptions, CdnName } from "#core/options";
 import { normalizeCdnUrl } from "cdn-resolve";
 import type { BuildOptions, OnResolveArgs } from "esbuild";
-
-import type { CdnBuildOptions, CdnName } from "../options/plugin-options";
 
 /** One import of an npm package, before its version is chosen; a plan is made for each. */
 export interface PackageRequest {

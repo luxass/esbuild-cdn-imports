@@ -1,8 +1,8 @@
-import type { CdnName } from "../options/plugin-options";
-import type { CdnProvider } from "./cdn-provider";
-import { esmShProvider } from "./esm-sh-provider";
-import { jsdelivrProvider } from "./jsdelivr-provider";
-import { unpkgProvider } from "./unpkg-provider";
+import type { CdnName } from "#core/options";
+import type { CdnProvider } from "#core/providers/cdn";
+import { esmShProvider } from "#core/providers/esm-sh";
+import { jsdelivrProvider } from "#core/providers/jsdelivr";
+import { unpkgProvider } from "#core/providers/unpkg";
 
 /** The provider for each value of the `cdn` option. */
 export const cdnProviders: Record<CdnName, CdnProvider> = {

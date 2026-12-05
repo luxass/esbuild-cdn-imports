@@ -1,5 +1,4 @@
-import { isJsonObject, listQuoted } from "../context/plugin-messages";
-import { cdnProviders } from "../providers/cdn-provider-registry";
+import { isJsonObject, listQuoted } from "#core/messages";
 import type {
   CdnName,
   DuplicatesReport,
@@ -7,7 +6,8 @@ import type {
   PackageMode,
   PackageResolveOverride,
   PackageResolveRequest,
-} from "./plugin-options";
+} from "#core/options";
+import { cdnProviders } from "#core/providers/registry";
 
 const CDN_NAMES: readonly CdnName[] = ["esm", "jsdelivr", "unpkg"];
 const PACKAGE_MODES: readonly PackageMode[] = ["auto", "cdn-build", "published"];

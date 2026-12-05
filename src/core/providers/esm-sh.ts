@@ -1,12 +1,8 @@
 import { Buffer } from "node:buffer";
 
-import type { ESMOptions } from "cdn-resolve";
-import { buildESMUrl } from "cdn-resolve";
-
-import { CdnImportsError } from "../context/plugin-messages";
-import type { CdnBuildOptions } from "../options/plugin-options";
-import { isCommonJsImport } from "../packages/package-entries";
-import { ANY_PACKAGE_VERSION } from "../versions/package-versions";
+import { CdnImportsError } from "#core/messages";
+import type { CdnBuildOptions } from "#core/options";
+import { isCommonJsImport } from "#core/packages/entries";
 import type {
   CdnBuildFailure,
   CdnBuildResponse,
@@ -14,8 +10,11 @@ import type {
   BuiltPackageUrl,
   ModuleUrlPackage,
   CdnProvider,
-} from "./cdn-provider";
-import { readAliasPair, readPlainTextBuildFailureReason } from "./cdn-provider";
+} from "#core/providers/cdn";
+import { readAliasPair, readPlainTextBuildFailureReason } from "#core/providers/cdn";
+import { ANY_PACKAGE_VERSION } from "#core/versions/ranges";
+import type { ESMOptions } from "cdn-resolve";
+import { buildESMUrl } from "cdn-resolve";
 
 /**
  * Reads why esm.sh could not make a build. It answers 500 with the build error as plain text,

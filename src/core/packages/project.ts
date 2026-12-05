@@ -1,8 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { isJsonObject } from "../context/plugin-messages";
-import { readResolvableDependencyRequest } from "../versions/package-versions";
+import { isJsonObject } from "#core/messages";
+import { readResolvableDependencyRequest } from "#core/versions/ranges";
 
 // The first field that declares a package wins.
 const PROJECT_DEPENDENCY_FIELDS = [

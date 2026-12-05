@@ -2,14 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { applyEsbuildAlias, isAliasedFilePath, readAliasedSubpath } from "#core/resolve/alias";
 import type { BuildOptions } from "esbuild";
 import { describe, expect, it, afterEach, beforeEach } from "vitest";
 
-import {
-  applyEsbuildAlias,
-  isAliasedFilePath,
-  readAliasedSubpath,
-} from "../../src/core/resolve/esbuild-alias";
 import {
   buildCdnCase,
   readBuildValue,
@@ -180,7 +176,7 @@ describe("esbuild's alias option", () => {
 // esbuild's `alias` option and an import in a module from a CDN.
 //
 // The plugin applies `alias` itself for an import in a CDN module, and resolves the target in
-// the working directory, as esbuild does (`src/core/resolve/cdn-module-import-resolver.ts`). The part of the
+// the working directory, as esbuild does (`src/core/resolve/cdn-import.ts`). The part of the
 // import behind the alias key goes behind the target as written. That part is text of a
 // package. Without a check, `react/../../../secret.txt` with the alias `react: "./shims/react"`
 // or `react: "preact/compat"` made esbuild read any file that the build machine can read, and

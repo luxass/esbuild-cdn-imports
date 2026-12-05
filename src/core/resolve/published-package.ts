@@ -1,15 +1,12 @@
-import type { parsePackage } from "cdn-resolve";
-import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
-
-import type { CdnImportsContext, CdnModuleData } from "../context/cdn-imports-context";
+import type { CdnImportsContext, CdnModuleData } from "#core/context";
 import {
   addPackageResolveMessages,
   hasPackageResolveErrors,
   rethrowCdnImportsError,
   rethrowCdnRequestError,
-} from "../context/plugin-messages";
-import type { CdnName } from "../options/plugin-options";
-import type { CdnPackageManifest, PackageFileOwner } from "../packages/package-entries";
+} from "#core/messages";
+import type { CdnName } from "#core/options";
+import type { CdnPackageManifest, PackageFileOwner } from "#core/packages/entries";
 import {
   findBrowserFileReplacement,
   declaresNoSideEffects,
@@ -19,13 +16,15 @@ import {
   readExactManifestVersion,
   selectPackageEntry,
   resolvePackageFileUrl,
-} from "../packages/package-entries";
-import { fetchPackageManifest, readPackageManifestResponse } from "../packages/package-manifest";
-import type { CdnProvider } from "../providers/cdn-provider";
-import { buildCdnPackageUrl } from "../providers/cdn-provider";
-import { findCdnProviderByUrl } from "../providers/cdn-provider-registry";
-import { markPeerDependenciesShared } from "../versions/duplicate-package-report";
-import { isTypeScriptModuleUrl } from "./published-file-probe";
+} from "#core/packages/entries";
+import { fetchPackageManifest, readPackageManifestResponse } from "#core/packages/manifest";
+import type { CdnProvider } from "#core/providers/cdn";
+import { buildCdnPackageUrl } from "#core/providers/cdn";
+import { findCdnProviderByUrl } from "#core/providers/registry";
+import { isTypeScriptModuleUrl } from "#core/resolve/file-probe";
+import { markPeerDependenciesShared } from "#core/versions/duplicates";
+import type { parsePackage } from "cdn-resolve";
+import type { OnResolveArgs, OnResolveResult, PluginBuild } from "esbuild";
 
 /** The esbuild namespace of modules that a package's `browser` field maps to `false`. */
 export const DISABLED_MODULE_NAMESPACE = "cdn-imports-disabled";

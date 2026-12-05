@@ -1,5 +1,21 @@
 import { builtinModules } from "node:module";
 
+import { createCdnResponseCache } from "#core/network/cache";
+import type { CdnFetcher } from "#core/network/fetch";
+import { createCdnFetcher } from "#core/network/fetch";
+import type { CdnName, ResolvedCdnImportsOptions } from "#core/options";
+import type { CdnPackageManifest } from "#core/packages/entries";
+import type { PackageImporter } from "#core/packages/importer";
+import { createProjectPackageJsonReader } from "#core/packages/project";
+import type { PublishedFileProbe } from "#core/resolve/file-probe";
+import { createPublishedFileProbe } from "#core/resolve/file-probe";
+import { resolveBareCdnImport } from "#core/resolve/npm-package";
+import type { ProjectFileQuestions } from "#core/resolve/project-file";
+import type { DuplicatePackageReports } from "#core/versions/duplicates";
+import { createDuplicatePackageReports } from "#core/versions/duplicates";
+import { createPackageVersionLockfile } from "#core/versions/lockfile";
+import type { BuildPackageVersions } from "#core/versions/resolve";
+import { createBuildPackageVersions } from "#core/versions/resolve";
 import type {
   BuildResult,
   OnEndResult,
@@ -8,23 +24,6 @@ import type {
   OnStartResult,
   PluginBuild,
 } from "esbuild";
-
-import type { CdnFetcher } from "../network/cdn-fetch";
-import { createCdnFetcher } from "../network/cdn-fetch";
-import { createCdnResponseCache } from "../network/cdn-response-cache";
-import type { CdnName, ResolvedCdnImportsOptions } from "../options/plugin-options";
-import type { CdnPackageManifest } from "../packages/package-entries";
-import type { PackageImporter } from "../packages/package-importer";
-import { createProjectPackageJsonReader } from "../packages/project-package-json";
-import { resolveBareCdnImport } from "../resolve/npm-package-resolver";
-import type { ProjectFileQuestions } from "../resolve/project-file-resolver";
-import type { PublishedFileProbe } from "../resolve/published-file-probe";
-import { createPublishedFileProbe } from "../resolve/published-file-probe";
-import type { DuplicatePackageReports } from "../versions/duplicate-package-report";
-import { createDuplicatePackageReports } from "../versions/duplicate-package-report";
-import { createPackageVersionLockfile } from "../versions/package-version-lockfile";
-import type { BuildPackageVersions } from "../versions/package-version-resolver";
-import { createBuildPackageVersions } from "../versions/package-version-resolver";
 
 /**
  * The package request behind a CDN build that the `auto` mode chose. When the CDN cannot make

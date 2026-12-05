@@ -4,10 +4,10 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { checkOptionKeys, isJsonObject, CdnRequestError } from "../context/plugin-messages";
-import { findCdnProviderByUrl } from "../providers/cdn-provider-registry";
-import { isExactNpmVersion } from "../versions/package-versions";
-import type { CdnResponse } from "./cdn-fetch";
+import { checkOptionKeys, isJsonObject, CdnRequestError } from "#core/messages";
+import type { CdnResponse } from "#core/network/fetch";
+import { findCdnProviderByUrl } from "#core/providers/registry";
+import { isExactNpmVersion } from "#core/versions/ranges";
 
 /** What the disk tier stores of a response; the rest of a `CdnResponse` is the same for each kept answer. */
 type KeptResponseFields = Pick<CdnResponse, "status" | "url" | "contentType" | "contents">;

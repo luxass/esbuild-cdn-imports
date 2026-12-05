@@ -1,5 +1,3 @@
-import type { BuildOptions, PartialMessage } from "esbuild";
-
 import type {
   CdnBuildOptions,
   CdnName,
@@ -8,11 +6,12 @@ import type {
   Options,
   PackageResolveOverride,
   PackageResolveRequest,
-} from "../options/plugin-options";
-import { validatePackageResolveOverride } from "../options/plugin-options-validation";
-import { isCommonJsImport } from "../packages/package-entries";
-import type { CdnProvider, PackageRequest, ResolvedPackageMode } from "../providers/cdn-provider";
-import { cdnProviders } from "../providers/cdn-provider-registry";
+} from "#core/options";
+import { isCommonJsImport } from "#core/packages/entries";
+import type { CdnProvider, PackageRequest, ResolvedPackageMode } from "#core/providers/cdn";
+import { cdnProviders } from "#core/providers/registry";
+import { validatePackageResolveOverride } from "#core/validate";
+import type { BuildOptions, PartialMessage } from "esbuild";
 
 /** The global `cdn`, `mode`, and `build` options and the `packages` overrides that a plan is made from. */
 export interface PackageRequestSettings {

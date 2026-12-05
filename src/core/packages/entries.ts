@@ -1,11 +1,10 @@
+import { shortenUrlForMessage, CdnImportsError, CdnRequestError } from "#core/messages";
+import type { RequestLimits } from "#core/network/limits";
+import { describeLimitReached } from "#core/network/limits";
+import { isExactNpmVersion } from "#core/versions/ranges";
 import type { BuildOptions, OnResolveArgs } from "esbuild";
 import type { Exports } from "resolve.exports";
 import { exports as resolveExports, imports as resolveImports } from "resolve.exports";
-
-import { shortenUrlForMessage, CdnImportsError, CdnRequestError } from "../context/plugin-messages";
-import type { RequestLimits } from "../network/request-limits";
-import { describeLimitReached } from "../network/request-limits";
-import { isExactNpmVersion } from "../versions/package-versions";
 
 export interface CdnPackageManifest {
   [field: string]: unknown;

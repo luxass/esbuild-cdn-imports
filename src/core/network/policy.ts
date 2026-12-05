@@ -3,8 +3,8 @@ import {
   checkOptionKeys,
   isJsonObject,
   CdnRequestError,
-} from "../context/plugin-messages";
-import { cdnProviders } from "../providers/cdn-provider-registry";
+} from "#core/messages";
+import { cdnProviders } from "#core/providers/registry";
 
 /** A protocol that the plugin can request. */
 export type NetworkProtocol = "https:" | "http:";

@@ -1,3 +1,10 @@
+import {
+  esmShBuildRequest,
+  reactEntry,
+  reactHooksResult,
+  reactHooksSource,
+} from "./case-fixtures.mjs";
+
 // Cases for the `mode`, `build`, and `packages` options: published files on esm.sh, auto mode
 // on jsDelivr and esm.sh, require() in a browser build, the build target and conditions that
 // esm.sh gets from esbuild's options, and one package with its own mode.
@@ -16,20 +23,6 @@ const reactServerSource = `
   };
 `;
 const reactNodeResult = { html: "<b>probe</b>", pipeable: "function" };
-
-// React hooks read a dispatcher that the renderer sets on its own React copy, so this render
-// fails when the app and the renderer load two copies.
-const reactHooksSource = `
-  import { createElement, useMemo, useState } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
-`;
-const reactHooksResult = '<output data-total="7">total</output>';
 
 // Hooks read the component that their own Preact core is rendering; a second core leaves it unset.
 const preactHooksSource = `
@@ -52,7 +45,6 @@ const preactHooksSource = `
 // A request to jsDelivr for a build, and a request to esm.sh that is neither a published file
 // nor a package.json.
 const jsdelivrBuildRequest = /\/\+esm$/u;
-const esmShBuildRequest = /^https:\/\/esm\.sh\/(?!.*(?:[?&]raw=true|\/package\.json)$)/u;
 
 /** Matches a published file that esm.sh serves with its `?raw` mark. */
 function esmShPublishedFile(path) {
@@ -373,9 +365,6 @@ const esmNodeBuildLimitCases = [
       /failed to load https:\/\/esm\.sh\/spdx-license-ids@3\.0\.20\?target=node: 404/u,
   },
 ];
-
-// Matches React's entry in either form: jsDelivr's build or the published file.
-const reactEntry = /\/react@[^/]+\/(?:\+esm|index\.js)$/u;
 
 // esm.unpkg.com gets the target from esbuild's Node platform too. Its cached hooks build names
 // the core without a query. The plugin requests the core by its own plan, with the target, so

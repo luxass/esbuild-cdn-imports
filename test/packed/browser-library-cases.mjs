@@ -1,21 +1,10 @@
+import { abortBanner, escapeRegExp, esmBufferBanner, selfBanner } from "./case-fixtures.mjs";
+
 // Each library runs once per provider mode, with the same probe and the same expected value.
 // `versions` pins every package of the graph, so each case also checks that no bundled file
 // comes from another version of a pinned package.
 const providerKeys = ["esm", "jsdelivr-esm", "jsdelivr-raw", "unpkg-raw"];
 const rawProviderKeys = ["jsdelivr-raw", "unpkg-raw"];
-
-// The VM has no `self`. Libraries that look for the global object fall back to
-// `Function("return this")()`, which the VM forbids, so these cases define `self` as a
-// browser does.
-const selfBanner = "globalThis.self = globalThis;";
-// The VM has no abort API either. These probes never abort, so an inert one is enough.
-const abortBanner =
-  "globalThis.AbortSignal = class {}; globalThis.AbortController = class { signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; abort() {} };";
-
-// esm.sh adds its Node `buffer` substitute to builds that mention `Buffer`. The substitute reads
-// these browser globals while it loads; the probes never call them.
-const esmBufferBanner =
-  "globalThis.btoa = globalThis.atob = (text) => text; globalThis.Blob = class {};";
 
 const reactVersions = { react: "19.1.0", "react-dom": "19.1.0", scheduler: "0.26.0" };
 // The module that holds React's hook dispatcher, in each provider's URL shape, but not a file
@@ -996,10 +985,6 @@ const propTypesDevelopment = {
   ],
   excludedInputs: [/\/react-is@16\.13\.1\/cjs\/react-is\.production\.min\.js$/u],
 };
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
 
 // Matches a file of a pinned package at another exact version, in every provider's URL shape.
 // A range URL such as /tslib@^2.1.0 only re-exports the file of the version it resolves to.

@@ -1,3 +1,5 @@
+import { packageAt, packageNotAt, react18, reactPublishedCore } from "./case-fixtures.mjs";
+
 // Cases for the `packageJson` option. A case with `projectDependencies` builds from a directory
 // of its own, and `build-case.mjs` writes those dependencies into the `package.json` there. An
 // import in the app with no version and no `versions` pin then requests the range that this
@@ -7,17 +9,6 @@
 // then `latest`. The project's range is the request of the app's own import only. A library
 // gets the same version through the rule "one version per package", where its own request
 // allows that version.
-
-// A module of `name` at a version that matches `version`, in every provider's URL shape, but
-// not a module of a scoped package such as @emotion/react.
-function packageAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@${version}(?:[/?]|$)`, "u");
-}
-
-// A module of `name` at any other version, or at a tag or a range.
-function packageNotAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@(?!${version}(?:[/?]|$))`, "u");
-}
 
 // The request that asks a CDN what a tag or range means. `new URL` writes `^` as `%5E`.
 function versionRequest(name, requested) {
@@ -33,8 +24,7 @@ const reactBuildCore = {
   "jsdelivr-auto": /(?<!\/@[\w.-]+)\/react@[^/]+\/\+esm$/u,
   "unpkg-esm": /(?<!\/@[\w.-]+)\/react@[^/?]+(?:\?.*)?$/u,
 };
-const reactPublishedCore =
-  /(?<!\/@[\w.-]+)\/react@[^/]+\/cjs\/react\.production(?:\.min)?\.js(?:\?raw(?:=true)?)?$/u;
+
 const reactCore = {
   ...reactBuildCore,
   "esm-published": reactPublishedCore,
@@ -47,8 +37,6 @@ const duplicateReports = [
   /^Two modes of one package are in the bundle/u,
 ];
 
-// React 18.3.1 is the last release of its line, so `^18` means that version on every CDN.
-const react18 = "18\\.3\\.1";
 const react18Project = { react: "^18", "react-dom": "^18" };
 
 // The assertions of a bundle that holds React 18 and no other React: the project's range was

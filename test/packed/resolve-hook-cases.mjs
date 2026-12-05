@@ -1,3 +1,13 @@
+import {
+  packageAt,
+  packageNotAt,
+  react18,
+  reactEntry,
+  reactHooksResult,
+  reactHooksSource,
+  reactVersionSource,
+} from "./case-fixtures.mjs";
+
 // Cases for the `resolvePackage` option. The plugin calls the hook for every package request,
 // before it selects the version and makes the plan: for an import in the app, for a bare import
 // in a published file, and for a package URL in a CDN build. What the hook returns wins over
@@ -6,17 +16,6 @@
 // A case record holds data only. So a case names its hook with `resolveHook`, and the function
 // of that name is in resolve-hooks.mjs. The report of a case lists each call of the hook as
 // `resolveHookCalls`: the request, and what the hook returned for it.
-
-// A module of `name` at a version that matches `version`, in every provider's URL shape, but
-// not a module of a scoped package such as @emotion/react.
-function packageAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@${version}(?:[/?]|$)`, "u");
-}
-
-// A module of `name` at any other version, or at a tag or a range.
-function packageNotAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@(?!${version}(?:[/?]|$))`, "u");
-}
 
 // Any module or request of `name`, at any version.
 function anyOf(name) {
@@ -34,41 +33,6 @@ const duplicateReports = [
 ];
 
 const reactVersions = { react: "19.1.0", "react-dom": "19.1.0" };
-
-// React hooks read a dispatcher that the renderer sets on its own React copy, so this render
-// fails when the app and the renderer load two copies.
-const reactHooksSource = `
-  import { createElement, useMemo, useState } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
-`;
-const reactHooksResult = '<output data-total="7">total</output>';
-
-// The same render, with React's `version` export beside it.
-const reactVersionSource = `
-  import { createElement, useMemo, useState, version } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = {
-    html: renderToString(createElement(App, { increment: 3 })),
-    react: version,
-  };
-`;
-
-// Matches React's entry in either form: jsDelivr's build or the published file.
-const reactEntry = /\/react@[^/]+\/(?:\+esm|index\.js)$/u;
-
-// React 18.3.1 is the last release of its line.
-const react18 = "18\\.3\\.1";
 
 // The hook answers `mode: "published"` for React. jsDelivr's build of the renderer names React
 // by URL (/npm/react@19.1.0/+esm). The plugin asks the hook about that URL too, so the renderer

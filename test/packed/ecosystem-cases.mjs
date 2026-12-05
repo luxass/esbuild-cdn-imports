@@ -1,3 +1,5 @@
+import { abortBanner, escapeRegExp, esmBufferBanner, jsdelivr } from "./case-fixtures.mjs";
+
 // Cases for library ecosystems: groups of packages that work only when they share one instance
 // of a core package. Each ecosystem runs on esm.sh, on jsDelivr, and on UNPKG, in two variants:
 // - `pinned`: `versions` pins each package of the group to an exact version.
@@ -13,10 +15,6 @@
 // A probe that needs a global defines it in a banner.
 
 const providerKeys = ["esm", "jsdelivr-auto", "unpkg-raw"];
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
 
 // An unscoped name such as `react` must not match the scoped package `@emotion/react`.
 function packagePathPattern(name) {
@@ -108,15 +106,6 @@ function otherVersionsOf(versions) {
 const consoleBanner =
   'globalThis.consoleMessages = []; globalThis.console = Object.fromEntries(["debug", "error", "info", "log", "warn"].map((level) => [level, (...values) => { globalThis.consoleMessages.push(level + ": " + values.join(" ")); }]));';
 
-// The VM has no abort API. These probes never abort, so an inert one is enough.
-const abortBanner =
-  "globalThis.AbortSignal = class {}; globalThis.AbortController = class { signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; abort() {} };";
-
-// esm.sh adds its substitute for Node's `buffer` to a build that mentions `Buffer`. The
-// substitute reads these browser globals while it loads, and the probes never call them.
-const esmBufferBanner =
-  "globalThis.btoa = globalThis.atob = (text) => text; globalThis.Blob = class {};";
-
 // React 19.1.0 is the pin of each React ecosystem. Each pin in this file is a release from
 // before June 2026, so it is older than the five days that the matrix asks for.
 const react = { react: "19.1.0", "react-dom": "19.1.0", scheduler: "0.26.0" };
@@ -199,8 +188,6 @@ const graphqlResult = {
   ownClass: true,
   printed: "type Query {\n  hello(name: String!): String!\n}",
 };
-
-const jsdelivr = "https://cdn.jsdelivr.net/npm";
 
 // jsDelivr puts the files of a package that a subpath imports by relative path into the build of
 // that subpath. Each build of a subpath then has its own copy of the shared file.

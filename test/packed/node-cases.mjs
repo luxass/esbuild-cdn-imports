@@ -1,3 +1,5 @@
+import { nodeEsmCreateRequireBanner } from "./case-fixtures.mjs";
+
 const isNumberFixture = {
   versions: { "is-number": "7.0.0" },
   expected: [true, true, false, false],
@@ -53,15 +55,6 @@ const mimeTypesEsmSource = `import mimeTypes from "mime-types";
 ${mimeTypesProbe}`;
 const mimeTypesCjsSource = `const mimeTypes = require("mime-types");
 ${mimeTypesProbe}`;
-
-// esbuild leaves Node built-ins external, but a Node ESM bundle has no global require.
-// The plain ESM cases record that esbuild limitation; these controls show the documented fix.
-const nodeEsmCreateRequireBanner = {
-  banner: {
-    js: `import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);`,
-  },
-};
 
 const lodashGetFixture = {
   versions: { lodash: "4.17.21" },

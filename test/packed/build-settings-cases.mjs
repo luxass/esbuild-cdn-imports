@@ -1,3 +1,5 @@
+import { reactEntry } from "./case-fixtures.mjs";
+
 // Cases for one package whose `packages` entry differs from the entry of the package that
 // imports it. The question behind them: a browser bundle in which `react-dom/server` must be
 // the Node renderer, which has `renderToPipeableStream`.
@@ -74,9 +76,6 @@ const esmShTargetCases = [
     forbiddenWarnings: duplicateReports,
   },
 ];
-
-// Matches React's entry in either form: jsDelivr's build or the published file.
-const reactEntry = /\/react@[^/]+\/(?:\+esm|index\.js)$/u;
 
 // The same question with `mode` on jsDelivr. A browser build selects the browser renderer from
 // the published files, which has no renderToPipeableStream, so these bundles run in the browser

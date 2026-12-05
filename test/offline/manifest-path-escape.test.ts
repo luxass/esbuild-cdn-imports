@@ -8,7 +8,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 //
 // The plugin joins each target of a `package.json` with the root URL of the package. `../`
 // leaves the root. `//host/`, `\\host\`, and a target that is a full URL after its leading `./`
-// leave the CDN. Before the check in `src/package-entries.ts`, the plugin requested such a URL
+// leave the CDN. Before the check in `src/core/packages/package-entries.ts`, the plugin requested such a URL
 // and treated the file as a file of the package. Now each such target is a build error on the
 // import, for `exports`, `main`, `module`, `browser` as a string, the `browser` map, `imports`,
 // and the entry of a nested `package.json`. Node rejects such a target in `exports` and

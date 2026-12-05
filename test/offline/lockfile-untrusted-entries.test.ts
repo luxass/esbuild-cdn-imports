@@ -15,11 +15,11 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { Options } from "../../src/index";
 import {
   createPackageVersionLock,
   createPackageVersionLockfile,
-} from "../../src/package-version-lockfile";
+} from "../../src/core/versions/package-version-lockfile";
+import type { Options } from "../../src/index";
 import { buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { readBuildErrorTexts } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
@@ -33,8 +33,8 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // Now safe: a tag or range with a control character. The URL parser removes a line feed, so a
 // CDN can answer such a range, and the plugin once wrote a key that it could not read again:
 // each later build then failed when it started. An import with such a range is now a build
-// error (`src/import-specifier.ts`), and the lockfile neither stores nor reads such a key
-// (`src/package-version-lockfile.ts`).
+// error (`src/core/resolve/import-specifier.ts`), and the lockfile neither stores nor reads such a key
+// (`src/core/versions/package-version-lockfile.ts`).
 //
 // By design, and still so: the lockfile is as trusted as the builds that wrote it. It holds no
 // hash. One build with a bad package in the graph, or one false answer of a CDN, sets an entry
@@ -187,7 +187,7 @@ it("keeps the version of one false answer of a CDN", async () => {
 
 it("replaces a lockfile that is a symbolic link by a regular file and leaves the target as it was", async () => {
   // What is safe today: the plugin reads through the link, and the rename in
-  // `src/package-version-lockfile.ts` replaces the link itself. So a build never writes to
+  // `src/core/versions/package-version-lockfile.ts` replaces the link itself. So a build never writes to
   // a file outside the project. The link is lost without a message.
   const target = join(outsideRoot, "shared-lock.json");
   const targetText = JSON.stringify({ lockfileVersion: 1, packages: { "other@latest": "2.0.0" } });

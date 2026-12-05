@@ -2,12 +2,12 @@ import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import type { CdnBuildResponse, CdnProvider } from "../../src/cdn-provider";
-import { esmShProvider } from "../../src/esm-sh-provider";
+import type { CdnBuildResponse, CdnProvider } from "../../src/core/providers/cdn-provider";
+import { esmShProvider } from "../../src/core/providers/esm-sh-provider";
+import { jsdelivrProvider } from "../../src/core/providers/jsdelivr-provider";
+import { unpkgProvider } from "../../src/core/providers/unpkg-provider";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { jsdelivrProvider } from "../../src/jsdelivr-provider";
-import { unpkgProvider } from "../../src/unpkg-provider";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

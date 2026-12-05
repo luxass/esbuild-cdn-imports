@@ -12,7 +12,7 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // 1. The hook is not a filter for requests. It sees package requests only. A URL import, a
 //    file that a CDN build names by path, and a relative import do not reach it. The README
 //    says so. `network.hosts` is the filter: the plugin checks each request against it.
-// 2. The plugin checks a request in front of the hook (`src/import-specifier.ts`). The
+// 2. The plugin checks a request in front of the hook (`src/core/resolve/import-specifier.ts`). The
 //    `version` and `subpath` that the hook is told hold no `..` segment, no backslash, no `?`
 //    or `#`, no encoded dot or slash, and no control character. So the name that the hook is
 //    told is the package that the plugin requests.

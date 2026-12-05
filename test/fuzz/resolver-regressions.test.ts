@@ -16,9 +16,9 @@ const root = "https://unpkg.com";
 // Finding "range-pin-major". README, "How imports resolve": for a package's regular dependency
 // a pin "applies when the declared range allows the pin's major version", and "a package that
 // needs another major version [...] gets that version as well, with a warning". A pin that is
-// a range or a tag skips that test: `pinSatisfiesRequest` in src/package-versions.ts returns
+// a range or a tag skips that test: `pinSatisfiesRequest` in src/core/versions/package-versions.ts returns
 // true for every pin that is not exact, and `resolveBareCdnImport` in
-// src/npm-package-resolver.ts does not select the exact version of the pin first, as
+// src/core/resolve/npm-package-resolver.ts does not select the exact version of the pin first, as
 // `resolveBuiltPackageUrlImport` does for a URL in a CDN build. So `lib`, which declares
 // `dep@^1.0.0`, gets dep 2 with no warning.
 it("keeps the declared range of a dependency that a range pin of another major version excludes", async () => {
@@ -61,7 +61,7 @@ it("keeps the declared range of a dependency that a range pin of another major v
 // Finding "dotted-node-import". README, "How imports resolve", step 5: "If an import omits the
 // extension [...] it requests the candidates on the same host in order and uses the first file
 // that exists." `./env.node` omits `.js`: the file is `env.node.js`. `findPublishedFile` in
-// src/published-file-probe.ts takes `.node` for the extension of the file, because `.node` is
+// src/core/resolve/published-file-probe.ts takes `.node` for the extension of the file, because `.node` is
 // in ASSET_FILE_EXTENSIONS, and requests the path as written. Node.js and esbuild load
 // `env.node.js`. The same holds for a name that ends in `.json`, `.css`, or another extension
 // of that list.
@@ -93,7 +93,7 @@ it("finds a file whose name ends in .node.js when the import omits .js", async (
 // a search for an omitted extension finds "is downloaded once: the load step reuses the
 // response". That holds when the search comes first. Here `index.js` imports `./core.js` with
 // its extension, so the loader downloads it, and then `second.js` imports `./core`: the
-// search in src/published-file-probe.ts knows only its own requests (`candidateRequests`), and
+// search in src/core/resolve/published-file-probe.ts knows only its own requests (`candidateRequests`), and
 // downloads `core.js` a second time.
 it("downloads a file once when it is imported with and without its extension", async () => {
   try {
@@ -120,7 +120,7 @@ it("downloads a file once when it is imported with and without its extension", a
 // Finding "directory-manifest-twice". README, "Options": for published files "the plugin makes
 // one request for each file". The `package.json` of a subdirectory, as `rxjs/operators` has
 // one, is requested once for an `import` of the subpath and once more for a `require()` of it:
-// `readDirectoryPackageEntry` in src/published-package-resolver.ts fetches it on each call,
+// `readDirectoryPackageEntry` in src/core/resolve/published-package-resolver.ts fetches it on each call,
 // and the probe keeps one answer for each kind of import.
 it("requests the package.json of a subdirectory once for an import and a require() of it", async () => {
   try {
@@ -150,7 +150,7 @@ it("requests the package.json of a subdirectory once for an import and a require
 // Finding "hash-import-error-names-nothing". When a CDN answers a tag with a `package.json`
 // that has no exact version, the plugin keeps the tag in the URL (README, "Versions") and
 // forgets the root of the package, so a `#name` import in its files cannot be resolved. The
-// error in src/cdn-module-import-resolver.ts then says "Cannot resolve #internal: its importer
+// error in src/core/resolve/cdn-module-import-resolver.ts then says "Cannot resolve #internal: its importer
 // is not a file of an npm package." It names neither the package nor the importing file, so
 // the user cannot tell which of the packages in the build it is about.
 it("names the importing file when a #name import cannot be resolved", async () => {
@@ -214,7 +214,7 @@ it("gives a require() of a package that a build names by path the same build fil
 // file that a CDN build names by path, and the plugin reports the second copy that follows.
 // With `packages: { dep: { mode: "published" } }` the require() loads published files of
 // `dep`, and the build of `lib` still holds dep's build file. `recordFileThatCdnBuildNames` in
-// src/cdn-module-import-resolver.ts recorded the version and the build of that file, but not
+// src/core/resolve/cdn-module-import-resolver.ts recorded the version and the build of that file, but not
 // that `dep` is in the bundle as a CDN build, so no report said so.
 it("reports a package that a build names by path and that published files of it join", async () => {
   try {

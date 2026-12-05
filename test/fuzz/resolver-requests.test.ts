@@ -1,7 +1,7 @@
 import semverMajor from "semver/functions/major.js";
 import semverMinor from "semver/functions/minor.js";
 
-import { CdnImportsError } from "../../src/plugin-messages";
+import { CdnImportsError } from "../../src/core/context/plugin-messages";
 import { createPropertyRunner, describeThrown, failWith } from "./resolver-harness";
 import type { BuildWalk } from "./resolver-oracle";
 import { allowsPinLine, walkBuild } from "./resolver-oracle";

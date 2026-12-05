@@ -1,10 +1,14 @@
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import {
+  describeRefusedUrl,
+  readCdnHosts,
+  resolveNetworkPolicy,
+} from "../../src/core/network/network-policy";
+import { resolveCdnImportsOptions } from "../../src/core/options/plugin-options";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { describeRefusedUrl, readCdnHosts, resolveNetworkPolicy } from "../../src/network-policy";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,
@@ -157,7 +161,7 @@ describe("the reason for a refused URL", () => {
 // user, in a published file of a package, and in a CDN build. In a service that bundles code of
 // its users, that import can name a host that only the server can reach, and the answer goes
 // back to the user in the bundle or in the build error. `network.hosts` is the control. The
-// plugin checks each request in one place, `src/cdn-fetch.ts`, so the rule holds for a
+// plugin checks each request in one place, `src/core/network/cdn-fetch.ts`, so the rule holds for a
 // `package.json`, a probe for a file, and a `url` from the `resolvePackage` hook too.
 //
 // The strict ledger proves each "no request": a request that no route serves fails the test.
@@ -488,7 +492,7 @@ describe("what the default still lets a response do", () => {
   });
 });
 
-// Redirects. The plugin follows a redirect itself (`redirect: "manual"` in `src/cdn-fetch.ts`),
+// Redirects. The plugin follows a redirect itself (`redirect: "manual"` in `src/core/network/cdn-fetch.ts`),
 // so that each step is checked against the `network` option before it is requested, and so
 // that `limits.maxRedirects` bounds the number of steps. A check of the first URL alone would
 // let an allowed host send the plugin to any other host.

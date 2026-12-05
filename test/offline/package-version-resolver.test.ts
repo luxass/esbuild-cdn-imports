@@ -3,17 +3,17 @@ import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { createCdnImportsContext } from "../../src/cdn-imports-context";
-import { cdnProviders } from "../../src/cdn-provider-registry";
-import type { Options } from "../../src/index";
-import { CDNImports } from "../../src/index";
-import type { PackageImporter } from "../../src/package-importer";
+import { createCdnImportsContext } from "../../src/core/context/cdn-imports-context";
+import { resolveCdnImportsOptions } from "../../src/core/options/plugin-options";
+import type { PackageImporter } from "../../src/core/packages/package-importer";
+import { cdnProviders } from "../../src/core/providers/cdn-provider-registry";
 import {
   lookUpLockedPackageVersion,
   recordLockedPackageVersion,
-} from "../../src/package-version-lockfile";
-import { resolvePackageVersion } from "../../src/package-version-resolver";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
+} from "../../src/core/versions/package-version-lockfile";
+import { resolvePackageVersion } from "../../src/core/versions/package-version-resolver";
+import type { Options } from "../../src/index";
+import { CDNImports } from "../../src/index";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

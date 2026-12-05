@@ -7,19 +7,19 @@ import { context, build } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import type { CdnResponse } from "../../src/cdn-fetch";
-import { createCdnFetcher } from "../../src/cdn-fetch";
+import type { CdnResponse } from "../../src/core/network/cdn-fetch";
+import { createCdnFetcher } from "../../src/core/network/cdn-fetch";
 import {
   canKeepCdnResponse,
   createCdnResponseCache,
   resolveCdnResponseCacheSettings,
   createCdnResponseDiskCache,
-} from "../../src/cdn-response-cache";
+} from "../../src/core/network/cdn-response-cache";
+import { resolveNetworkPolicy } from "../../src/core/network/network-policy";
+import { resolveRequestLimits } from "../../src/core/network/request-limits";
+import { resolveCdnImportsOptions } from "../../src/core/options/plugin-options";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { resolveNetworkPolicy } from "../../src/network-policy";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
-import { resolveRequestLimits } from "../../src/request-limits";
 import {
   readCdnCaseValue,
   useTemporaryDirectory,

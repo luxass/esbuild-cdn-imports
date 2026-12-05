@@ -1,20 +1,23 @@
 import type { OnResolveArgs, OnResolveResult, Plugin } from "esbuild";
 
-import { createCdnImportsContext } from "./cdn-imports-context";
-import { resolveCdnModuleImport } from "./cdn-module-import-resolver";
-import { loadCdnModule } from "./cdn-module-loader";
-import { isExternalImport, URL_RE } from "./import-specifier";
-import { resolveEmittedFileUnderPlainName } from "./module-loader-selection";
-import { withSafeHookMessages } from "./plugin-messages";
-import type { Options } from "./plugin-options";
-import { resolveCdnImportsOptions } from "./plugin-options";
-import { DISABLED_MODULE_CONTENTS, DISABLED_MODULE_NAMESPACE } from "./published-package-resolver";
+import { createCdnImportsContext } from "./core/context/cdn-imports-context";
+import { withSafeHookMessages } from "./core/context/plugin-messages";
+import { loadCdnModule } from "./core/load/cdn-module-loader";
+import { resolveEmittedFileUnderPlainName } from "./core/load/module-loader-selection";
 import {
   loadSharedPackageCommonJsView,
   resolveCdnBuildOfCommonJsView,
   SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE,
-} from "./shared-package-commonjs-view";
-import { resolveSourceImport } from "./source-import-resolver";
+} from "./core/load/shared-package-commonjs-view";
+import type { Options } from "./core/options/plugin-options";
+import { resolveCdnImportsOptions } from "./core/options/plugin-options";
+import { resolveCdnModuleImport } from "./core/resolve/cdn-module-import-resolver";
+import { isExternalImport, URL_RE } from "./core/resolve/import-specifier";
+import {
+  DISABLED_MODULE_CONTENTS,
+  DISABLED_MODULE_NAMESPACE,
+} from "./core/resolve/published-package-resolver";
+import { resolveSourceImport } from "./core/resolve/source-import-resolver";
 
 export type {
   CdnBuildOptions,
@@ -25,11 +28,11 @@ export type {
   PackageResolveOverride,
   PackageResolveRequest,
   PackageSettings,
-} from "./plugin-options";
-export type { NetworkOptions, NetworkProtocol } from "./network-policy";
-export type { LimitsOptions } from "./request-limits";
-export type { CacheOptions } from "./cdn-response-cache";
-export type { LockfileOptions } from "./package-version-lockfile";
+} from "./core/options/plugin-options";
+export type { NetworkOptions, NetworkProtocol } from "./core/network/network-policy";
+export type { LimitsOptions } from "./core/network/request-limits";
+export type { CacheOptions } from "./core/network/cdn-response-cache";
+export type { LockfileOptions } from "./core/versions/package-version-lockfile";
 
 /** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {

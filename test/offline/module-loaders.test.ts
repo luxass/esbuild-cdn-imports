@@ -6,9 +6,9 @@ import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { selectModuleLoader } from "../../src/core/load/module-loader-selection";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { selectModuleLoader } from "../../src/module-loader-selection";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 import { importDefault } from "./synthetic-cdn-packages";

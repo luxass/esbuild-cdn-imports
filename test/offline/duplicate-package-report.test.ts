@@ -1,12 +1,12 @@
+import { createCdnImportsContext } from "#core/context";
+import { resolveCdnImportsOptions } from "#core/options";
+import { isSharedPackage } from "#core/versions/duplicates";
 import type { Plugin, PluginBuild } from "esbuild";
 import { context } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import { createCdnImportsContext } from "../../src/cdn-imports-context";
-import { isSharedPackage } from "../../src/duplicate-package-report";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

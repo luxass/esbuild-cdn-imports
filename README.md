@@ -963,40 +963,55 @@ The plugin is not a sandbox. It bundles code and does not run it. The bundle is 
 
 ## Development and releases
 
-The resolver is split by the question each module answers:
+`src/index.ts` is the public entry: `CDNImports` and the option types. Everything else is in `src/core/`. Each module imports another by its path below `core/`, such as `import { createCdnFetcher } from "#core/network/fetch"`, through the `imports` field of `package.json`, so no import depends on where the importing file sits. The build bundles every module, so the published package does not use the field.
 
-| Question                                                           | Module                                                                                                         |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| What does an import in my own file resolve to?                     | `src/source-import-resolver.ts`, with `src/project-file-resolver.ts` for names that are files of the project   |
-| What does an import inside a downloaded module resolve to?         | `src/cdn-module-import-resolver.ts`, including esbuild's `alias` option for such imports                       |
-| How do I read and check an import string?                          | `src/import-specifier.ts`                                                                                      |
-| Which options exist, and which values are valid?                   | `src/plugin-options.ts`, `src/plugin-options-validation.ts`, and the module of each feature for its own option |
-| Which CDN, mode, and build settings does a package get?            | `src/package-request-plan.ts`, which asks the provider                                                         |
-| Which URL does a package request become?                           | `src/npm-package-resolver.ts`                                                                                  |
-| How is the `resolvePackage` hook asked, and its answer checked?    | `src/package-request-plan.ts`, `src/plugin-options-validation.ts`                                              |
-| How is a `package.json` fetched and read?                          | `src/package-manifest.ts`                                                                                      |
-| Which file of a published package does an import mean?             | `src/published-package-resolver.ts`, `src/package-entries.ts`, `src/published-file-probe.ts`                   |
-| Which exact version does a package request get?                    | `src/package-version-resolver.ts`, `src/package-versions.ts`                                                   |
-| How is the lockfile read, checked, and written?                    | `src/package-version-lockfile.ts`                                                                              |
-| Which range does the project's `package.json` declare?             | `src/project-package-json.ts`                                                                                  |
-| When does the plugin report a package that is in the bundle twice? | `src/duplicate-package-report.ts`, `src/package-importer.ts`                                                   |
-| How is a module fetched, and which loader does it get?             | `src/cdn-fetch.ts`, `src/cdn-module-loader.ts`, `src/module-loader-selection.ts`                               |
-| What replaces a CDN build that the CDN cannot make?                | `src/cdn-module-loader.ts`                                                                                     |
-| What does a `require()` of a shared package get?                   | `src/shared-package-commonjs-view.ts`, with the rule in `src/npm-package-resolver.ts`                          |
-| How does esbuild's `alias` option apply in my own files?           | `src/esbuild-alias.ts`                                                                                         |
-| Which URLs can the plugin request, and how much can a build spend? | `src/network-policy.ts`, `src/request-limits.ts`, `src/cdn-fetch.ts`                                           |
-| Which answers are kept, and where?                                 | `src/cdn-response-cache.ts`                                                                                    |
-| How does an error or a warning reach the user in a safe form?      | `src/plugin-messages.ts`                                                                                       |
+| Path                   | Holds                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `src/core/context.ts`  | The state of one plugin instance and of one build                                               |
+| `src/core/messages.ts` | The errors and warnings of the plugin, and their text in a safe form                            |
+| `src/core/options.ts`  | The option types and their defaults                                                             |
+| `src/core/validate.ts` | The checks of the options that several parts read                                               |
+| `src/core/providers/`  | One module for each CDN, the `CdnProvider` interface in `cdn.ts`, and the registry              |
+| `src/core/network/`    | The fetcher, the `network` and `limits` options, and the response cache                         |
+| `src/core/resolve/`    | Each resolve step: imports in your files, imports in CDN modules, packages, and published files |
+| `src/core/load/`       | Each load step: a fetched module, its loader, and the CommonJS view of a shared package         |
+| `src/core/packages/`   | What a `package.json` says: entries, manifests, the importer, and your project's `package.json` |
+| `src/core/versions/`   | The version rule, the lockfile, and the reports of a package that is in the bundle twice        |
 
-Everything that is specific to one CDN lives in one module, behind the `CdnProvider` interface in `src/cdn-provider.ts`:
+The modules are split by the question each one answers:
 
-| Module                     | Holds                                                                                                           |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `src/jsdelivr-provider.ts` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
-| `src/esm-sh-provider.ts`   | esm.sh package URLs and build file paths with their build settings, the `?raw` mark, and failed builds          |
-| `src/unpkg-provider.ts`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
+| Question                                                           | Module                                                                                                               |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| What does an import in my own file resolve to?                     | `src/core/resolve/source-import.ts`, with `src/core/resolve/project-file.ts` for names that are files of the project |
+| What does an import inside a downloaded module resolve to?         | `src/core/resolve/cdn-import.ts`, including esbuild's `alias` option for such imports                                |
+| How do I read and check an import string?                          | `src/core/resolve/specifier.ts`                                                                                      |
+| Which options exist, and which values are valid?                   | `src/core/options.ts`, `src/core/validate.ts`, and the module of each feature for its own option                     |
+| Which CDN, mode, and build settings does a package get?            | `src/core/resolve/plan.ts`, which asks the provider                                                                  |
+| Which URL does a package request become?                           | `src/core/resolve/npm-package.ts`                                                                                    |
+| How is the `resolvePackage` hook asked, and its answer checked?    | `src/core/resolve/plan.ts`, `src/core/validate.ts`                                                                   |
+| How is a `package.json` fetched and read?                          | `src/core/packages/manifest.ts`                                                                                      |
+| Which file of a published package does an import mean?             | `src/core/resolve/published-package.ts`, `src/core/packages/entries.ts`, `src/core/resolve/file-probe.ts`            |
+| Which exact version does a package request get?                    | `src/core/versions/resolve.ts`, `src/core/versions/ranges.ts`                                                        |
+| How is the lockfile read, checked, and written?                    | `src/core/versions/lockfile.ts`                                                                                      |
+| Which range does the project's `package.json` declare?             | `src/core/packages/project.ts`                                                                                       |
+| When does the plugin report a package that is in the bundle twice? | `src/core/versions/duplicates.ts`, `src/core/packages/importer.ts`                                                   |
+| How is a module fetched, and which loader does it get?             | `src/core/network/fetch.ts`, `src/core/load/module-loader.ts`, `src/core/load/select-loader.ts`                      |
+| What replaces a CDN build that the CDN cannot make?                | `src/core/load/module-loader.ts`                                                                                     |
+| What does a `require()` of a shared package get?                   | `src/core/load/commonjs-view.ts`, with the rule in `src/core/resolve/npm-package.ts`                                 |
+| How does esbuild's `alias` option apply in my own files?           | `src/core/resolve/alias.ts`                                                                                          |
+| Which URLs can the plugin request, and how much can a build spend? | `src/core/network/policy.ts`, `src/core/network/limits.ts`, `src/core/network/fetch.ts`                              |
+| Which answers are kept, and where?                                 | `src/core/network/cache.ts`                                                                                          |
+| How does an error or a warning reach the user in a safe form?      | `src/core/messages.ts`                                                                                               |
 
-To support another CDN, write one such module and register it in `src/cdn-provider-registry.ts`.
+Everything that is specific to one CDN lives in one module, behind the `CdnProvider` interface in `src/core/providers/cdn.ts`:
+
+| Module                           | Holds                                                                                                           |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `src/core/providers/jsdelivr.ts` | When jsDelivr builds a `+esm` module, how to write and read its build URLs, and how to recognise a failed build |
+| `src/core/providers/esm-sh.ts`   | esm.sh package URLs and build file paths with their build settings, the `?raw` mark, and failed builds          |
+| `src/core/providers/unpkg.ts`    | esm.unpkg.com package URLs with their build settings, its replacements for Node builtins, and failed builds     |
+
+To support another CDN, write one such module and register it in `src/core/providers/registry.ts`.
 
 Run `pnpm test:offline` for fixed resolver cases and `pnpm test:fuzz` for generated cases. See [Provider fuzz tests](./test/fuzz/README.md) to run more cases or replay a failure. `pnpm test:live` runs the real CDN fixtures.
 

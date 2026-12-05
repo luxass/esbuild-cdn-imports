@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { types } from "node:util";
 
+import { selectModuleLoader } from "#core/load/select-loader";
 import type { BuildOptions, Loader } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
@@ -8,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { selectModuleLoader } from "../../src/module-loader-selection";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 import { importDefault } from "./synthetic-cdn-packages";

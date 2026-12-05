@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
+import { jsdelivrProvider } from "#core/providers/jsdelivr";
 import { describe, expect, it } from "vitest";
 
-import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import { buildCdnCase, buildCdnCaseWithWarnings, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 
@@ -15,14 +15,14 @@ import { cdnBody, cdnManifest, useCdnHttp } from "./cdn-http";
 // - The CommonJS view of a CDN build is generated source that holds the URL of the build as a
 //   JSON string.
 // - The one module that the plugin generates is the constant `module.exports = {};` for a
-//   `browser: false` entry (`DISABLED_MODULE_CONTENTS` in `src/published-package-resolver.ts`).
+//   `browser: false` entry (`DISABLED_MODULE_CONTENTS` in `src/core/resolve/published-package.ts`).
 //   The specifier of the entry is the module path, which esbuild writes into a comment and
 //   into a string of the bundle. esbuild escapes it in both places.
 // - Each table that is keyed by a package name from a specifier, a `package.json`, or the
 //   lockfile is a `Map`, an object without a prototype (`versions` and `packages` in
-//   `src/plugin-options.ts`), or is read with `Object.hasOwn` (`readOwnRange` in
-//   `src/package-entries.ts`, `readBrowserReplacement` in `src/package-entries.ts`,
-//   `findPackageSettings` in `src/package-request-plan.ts`).
+//   `src/core/options.ts`), or is read with `Object.hasOwn` (`readOwnRange` in
+//   `src/core/packages/entries.ts`, `readBrowserReplacement` in `src/core/packages/entries.ts`,
+//   `findPackageSettings` in `src/core/resolve/plan.ts`).
 const serve = useCdnHttp();
 
 const prototypeNames = ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf"];
@@ -69,7 +69,7 @@ describe("the empty module of a browser: false entry", () => {
 describe("the CommonJS view of a CDN build", () => {
   it("does not let the subpath of a require() add code to the bundle", async () => {
     // A `require()` of a shared package gets a generated module that loads the CDN build by
-    // its URL (`writeCommonJsViewOfCdnBuild` in `src/shared-package-commonjs-view.ts`). The
+    // its URL (`writeCommonJsViewOfCdnBuild` in `src/core/load/commonjs-view.ts`). The
     // URL holds the subpath of the `require()`. The view writes it as a JSON string.
     const subpath = "/x\";globalThis.injected='by a quote';(\"/y'+globalThis.injected2+'`${1}`";
     const buildUrl = jsdelivrProvider.buildPackageUrl(`dep@1.0.0${subpath}`, {}).href;

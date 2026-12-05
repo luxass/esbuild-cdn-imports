@@ -1,19 +1,16 @@
+import { createCdnImportsContext } from "#core/context";
+import { resolveCdnImportsOptions } from "#core/options";
+import type { PackageImporter } from "#core/packages/importer";
+import { cdnProviders } from "#core/providers/registry";
+import { lookUpLockedPackageVersion, recordLockedPackageVersion } from "#core/versions/lockfile";
+import { resolvePackageVersion } from "#core/versions/resolve";
 import type { PluginBuild } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import { createCdnImportsContext } from "../../src/cdn-imports-context";
-import { cdnProviders } from "../../src/cdn-provider-registry";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import type { PackageImporter } from "../../src/package-importer";
-import {
-  lookUpLockedPackageVersion,
-  recordLockedPackageVersion,
-} from "../../src/package-version-lockfile";
-import { resolvePackageVersion } from "../../src/package-version-resolver";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

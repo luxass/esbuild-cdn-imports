@@ -1,13 +1,13 @@
+import type { CdnBuildResponse, CdnProvider } from "#core/providers/cdn";
+import { esmShProvider } from "#core/providers/esm-sh";
+import { jsdelivrProvider } from "#core/providers/jsdelivr";
+import { unpkgProvider } from "#core/providers/unpkg";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
-import type { CdnBuildResponse, CdnProvider } from "../../src/cdn-provider";
-import { esmShProvider } from "../../src/esm-sh-provider";
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { jsdelivrProvider } from "../../src/jsdelivr-provider";
-import { unpkgProvider } from "../../src/unpkg-provider";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

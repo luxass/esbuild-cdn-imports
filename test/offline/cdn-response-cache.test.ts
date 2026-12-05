@@ -2,24 +2,24 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { BuildOptions } from "esbuild";
-import { context, build } from "esbuild";
-import { HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
-
-import type { CdnResponse } from "../../src/cdn-fetch";
-import { createCdnFetcher } from "../../src/cdn-fetch";
 import {
   canKeepCdnResponse,
   createCdnResponseCache,
   resolveCdnResponseCacheSettings,
   createCdnResponseDiskCache,
-} from "../../src/cdn-response-cache";
+} from "#core/network/cache";
+import type { CdnResponse } from "#core/network/fetch";
+import { createCdnFetcher } from "#core/network/fetch";
+import { resolveRequestLimits } from "#core/network/limits";
+import { resolveNetworkPolicy } from "#core/network/policy";
+import { resolveCdnImportsOptions } from "#core/options";
+import type { BuildOptions } from "esbuild";
+import { context, build } from "esbuild";
+import { HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { resolveNetworkPolicy } from "../../src/network-policy";
-import { resolveCdnImportsOptions } from "../../src/plugin-options";
-import { resolveRequestLimits } from "../../src/request-limits";
 import {
   readCdnCaseValue,
   useTemporaryDirectory,

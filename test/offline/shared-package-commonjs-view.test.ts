@@ -2,6 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import {
+  loadSharedPackageCommonJsView,
+  resolveCdnBuildOfCommonJsView,
+  SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE,
+  writeCommonJsViewOfCdnBuild,
+} from "#core/load/commonjs-view";
 import type { BuildResult } from "esbuild";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
@@ -9,12 +15,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import {
-  loadSharedPackageCommonJsView,
-  resolveCdnBuildOfCommonJsView,
-  SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE,
-  writeCommonJsViewOfCdnBuild,
-} from "../../src/shared-package-commonjs-view";
 import {
   buildCdnCase,
   buildCdnCaseWithWarnings,

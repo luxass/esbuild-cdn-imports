@@ -2,30 +2,29 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parsePackage } from "cdn-resolve";
-import { describe, expect, it } from "vitest";
-
-import { isCdnUrlPath, resolveCdnUrlPath } from "../../src/cdn-module-import-resolver";
-import type { CdnProvider } from "../../src/cdn-provider";
-import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "../../src/cdn-provider";
-import { esmShProvider } from "../../src/esm-sh-provider";
-import { isRuntimeSchemeImport } from "../../src/import-specifier";
-import { jsdelivrProvider } from "../../src/jsdelivr-provider";
 import {
   findBrowserFileReplacement,
   declaresNoSideEffects,
   selectPackageEntry,
   selectPackageImport,
-} from "../../src/package-entries";
-import { findPackageSettings } from "../../src/package-request-plan";
-import { createPackageVersionLockfile } from "../../src/package-version-lockfile";
-import { findReusablePackageVersion } from "../../src/package-version-resolver";
+} from "#core/packages/entries";
+import type { CdnProvider } from "#core/providers/cdn";
+import { buildCdnPackageUrl, readPlainTextBuildFailureReason } from "#core/providers/cdn";
+import { esmShProvider } from "#core/providers/esm-sh";
+import { jsdelivrProvider } from "#core/providers/jsdelivr";
+import { unpkgProvider } from "#core/providers/unpkg";
+import { isCdnUrlPath, resolveCdnUrlPath } from "#core/resolve/cdn-import";
+import { findPackageSettings } from "#core/resolve/plan";
+import { isRuntimeSchemeImport } from "#core/resolve/specifier";
+import { createPackageVersionLockfile } from "#core/versions/lockfile";
 import {
   isExactNpmVersion,
   pinSatisfiesRequest,
   readResolvableDependencyRequest,
-} from "../../src/package-versions";
-import { unpkgProvider } from "../../src/unpkg-provider";
+} from "#core/versions/ranges";
+import { findReusablePackageVersion } from "#core/versions/resolve";
+import { parsePackage } from "cdn-resolve";
+import { describe, expect, it } from "vitest";
 
 // The cost of each regular expression in `src/` that runs on text from a specifier, a URL, a
 // `package.json`, or a CDN response, and of the libraries that read such text.
@@ -33,10 +32,10 @@ import { unpkgProvider } from "../../src/unpkg-provider";
 // Each one takes linear time. Two did not, and both now match without a regular expression:
 // - A `packages` key with two or more `*` was a pattern with two or more `.*`, which took
 //   quadratic time or worse on a package name that almost matched. The key is from the options,
-//   and the name is from the source (`src/package-request-plan.ts`).
+//   and the name is from the source (`src/core/resolve/plan.ts`).
 // - An entry of the `sideEffects` list of a `package.json` was a pattern with one `.*` for each
 //   star. The entry and the file path are both text of the package
-//   (`matchesSideEffectsPattern` in `src/package-entries.ts`).
+//   (`matchesSideEffectsPattern` in `src/core/packages/entries.ts`).
 //
 // The inputs have 200,000 characters, which is what one long import specifier or one small
 // response can hold. The time limit is generous: a linear expression needs a few milliseconds.

@@ -1,11 +1,11 @@
+import { createCdnFetcher } from "#core/network/fetch";
+import { resolveRequestLimits } from "#core/network/limits";
+import { resolveNetworkPolicy } from "#core/network/policy";
 import { context } from "esbuild";
 import { HttpResponse } from "msw";
 import { expect, it, describe } from "vitest";
 
-import { createCdnFetcher } from "../../src/cdn-fetch";
 import { CDNImports } from "../../src/index";
-import { resolveNetworkPolicy } from "../../src/network-policy";
-import { resolveRequestLimits } from "../../src/request-limits";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
 

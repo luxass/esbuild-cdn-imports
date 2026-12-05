@@ -1,7 +1,7 @@
+import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "#core/load/commonjs-view";
 import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
-import { SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE } from "../../src/shared-package-commonjs-view";
 import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
 import type { useCdnHttp } from "./cdn-http";
 import { cdnBody, cdnManifest } from "./cdn-http";

@@ -50,6 +50,8 @@ Runtime probes use dummy values. Bubblewrap runs Node in a separate network and 
 | Library ecosystems                          | 38 groups that share one core instance: Redux Toolkit with react-redux, React Router, TanStack Query, Pinia, Vue Router, CodeMirror, ProseMirror, yjs, GraphQL tools, and more | Run each on esm.sh, jsDelivr, and UNPKG, with every package pinned and with nothing pinned. Each probe fails when the core is in the bundle twice. An unpinned case names no version and forbids each duplicates report.                                                                                                                                                                             |
 | esbuild's own features                      | KaTeX and Font Awesome stylesheets, `sql.js` WASM, React and Preact JSX, zustand, `dequal`, and `clsx`                                                                         | Fonts of a CDN stylesheet with the `file` and `dataurl` loaders. Import attributes and the `text` loader. The JSX runtime that esbuild imports for `jsx: "automatic"`. `target`, `minify`, `sourcemap`, `legalComments`, `alias`, `external`, `define`, and `mainFields`. The section below describes the cases.                                                                                     |
 
+Each family of cases has its own `*-cases.mjs` file. Sources, results, banners, and request patterns that several families use live once in `case-fixtures.mjs`.
+
 The provider key of a case selects the plugin options in `cases.mjs`:
 
 | Key             | Plugin options                           |

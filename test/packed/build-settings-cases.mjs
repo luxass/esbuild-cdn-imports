@@ -1,3 +1,5 @@
+import { duplicateReports, reactEntry } from "./case-fixtures.mjs";
+
 // Cases for one package whose `packages` entry differs from the entry of the package that
 // imports it. The question behind them: a browser bundle in which `react-dom/server` must be
 // the Node renderer, which has `renderToPipeableStream`.
@@ -29,12 +31,6 @@ const source = `
 `;
 const versions = { react: "19.1.0", "react-dom": "19.1.0", scheduler: "0.26.0" };
 const twoReacts = /Cannot read properties of null \(reading 'useState'\)/u;
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-  /^Two builds of one package are in the bundle/u,
-];
 
 // esbuild builds these bundles for the browser, and the Node renderer in them imports Node
 // builtins. So the runner runs them under Node, as CommonJS, with the builtins external.
@@ -74,9 +70,6 @@ const esmShTargetCases = [
     forbiddenWarnings: duplicateReports,
   },
 ];
-
-// Matches React's entry in either form: jsDelivr's build or the published file.
-const reactEntry = /\/react@[^/]+\/(?:\+esm|index\.js)$/u;
 
 // The same question with `mode` on jsDelivr. A browser build selects the browser renderer from
 // the published files, which has no renderToPipeableStream, so these bundles run in the browser

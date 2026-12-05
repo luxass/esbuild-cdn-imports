@@ -1,14 +1,7 @@
+import { esmShBuildRequest, nodeEsmCreateRequireBanner } from "./case-fixtures.mjs";
+
 // The provider keys that request published files. Each library below runs on all of them.
 const publishedProviders = ["jsdelivr-raw", "unpkg-raw", "esm-published"];
-
-// esbuild cannot turn require("util") into an import in ESM output, so an ESM bundle of a
-// CommonJS graph that loads Node builtins needs a require function of its own.
-const nodeEsmCreateRequireBanner = {
-  banner: {
-    js: `import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);`,
-  },
-};
 
 function escapePattern(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -19,9 +12,6 @@ function publishedFile(path) {
   return new RegExp(`/${escapePattern(path)}$`, "u");
 }
 
-// A request to esm.sh that is neither a published file nor a package.json, so a build. A
-// relative import that lost the `?raw` mark shows as one.
-const esmShBuildRequest = /^https:\/\/esm\.sh\/(?!.*(?:[?&]raw=true|\/package\.json)$)/u;
 const requestOffEsmSh = /^https:\/\/(?!esm\.sh\/)/u;
 
 /** Replaces the `$` that ends a file pattern at the path, so that the pattern accepts a query. */

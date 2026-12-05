@@ -119,11 +119,11 @@ describe("the option itself", () => {
 
   it("rejects a key that it does not know, so that a misspelled key does not leave each host allowed", () => {
     expect(createPlugin({ host: "cdn" })).toThrow(
-      'Unknown key in the "network" option: "host". Use "hosts" and "protocols".',
+      'Unknown key in the "network" option: "host". Use one of "hosts", "protocols".',
     );
     // The removed design had this setting. The plugin does not look at addresses.
     expect(createPlugin({ privateAddresses: false })).toThrow(
-      'Unknown key in the "network" option: "privateAddresses". Use "hosts" and "protocols".',
+      'Unknown key in the "network" option: "privateAddresses". Use one of "hosts", "protocols".',
     );
   });
 });

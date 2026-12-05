@@ -1,3 +1,5 @@
+import { duplicateReports, signalsResult, signalsSource } from "./case-fixtures.mjs";
+
 // Cases for an app that pins nothing but the library under test. The app's own imports of the
 // shared package (React, Preact, lit-html) mean the tag `latest`. Each CDN names that package in
 // its build of the library in its own way: esm.sh by the library's range, jsDelivr and
@@ -29,13 +31,6 @@ const sharedCores = {
     "unpkg-esm": /\/lit-html@[^/?]+(?:\?.*)?$/u,
   },
 };
-
-// The plugin reports a package that the bundle contains twice. A case that must have one copy
-// also asserts that neither report appears.
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // Every module ID names an exact version: no tag and no range of the shared package remains.
 function floatingVersionsOf(packageName) {
@@ -132,30 +127,6 @@ const reactDomServerSource = `
   globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
 `;
 const reactDomServerResult = '<output data-total="7">total</output>';
-
-// The signal hooks run in the library's Preact, while the app's Preact renders the component.
-const signalsSource = `
-  import { h, render } from "preact";
-  import { useComputed, useSignal } from "@preact/signals";
-  globalThis.document = {};
-  const container = { childNodes: [], firstChild: null };
-  const observed = [];
-  let count;
-  function App({ start }) {
-    count = useSignal(start);
-    const doubled = useComputed(() => count.value * 2);
-    observed.push(doubled.value);
-    return null;
-  }
-  render(h(App, { start: 3 }), container);
-  globalThis.smokeResult = (async () => {
-    count.value = 7;
-    // Preact defers the re-render that the signal schedules.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    return observed;
-  })();
-`;
-const signalsResult = [6, 14];
 
 // `lit` re-exports `lit-html`, which keeps the template cache and registers its version once on
 // `globalThis`. Two copies give two entries there, and `html` of one is not `html` of the other.

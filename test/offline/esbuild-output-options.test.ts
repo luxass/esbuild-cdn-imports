@@ -1,11 +1,10 @@
 import { createRequire } from "node:module";
 
-import type { BuildOptions, Format } from "esbuild";
+import type { Format } from "esbuild";
 import { analyzeMetafile, build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import type { Options } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readCdnCaseValue, runnable } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
@@ -19,7 +18,6 @@ import {
   useTemporaryDirectory,
 } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
-import type { SyntheticCdn } from "./synthetic-cdn-packages";
 import {
   esmSh,
   jsdelivr,
@@ -27,6 +25,7 @@ import {
   publishedCdns,
   publishedPackage,
   unpkg,
+  published,
 } from "./synthetic-cdn-packages";
 import {
   syntheticCdnModes,
@@ -40,9 +39,6 @@ import {
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-output-");
 const nodeRequire = createRequire(import.meta.url);
-
-const published = (cdn: SyntheticCdn): Options => modeOptions(cdn, "published");
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 
 /** Runs the one JavaScript output of a build in its format and returns its exports. */
 async function runOutput(text: string, format: Format): Promise<Record<string, unknown>> {

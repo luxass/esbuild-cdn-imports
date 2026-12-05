@@ -1,3 +1,19 @@
+import {
+  abortBanner,
+  escapeRegExp,
+  preactResult,
+  preactSource,
+  reactResult,
+  reactSource,
+  selfBanner,
+  signalsResult,
+  signalsSource,
+  signalsVersion,
+  vueResult,
+  vueSource,
+  vueVersions,
+} from "./case-fixtures.mjs";
+
 // Cases for builds from esm.unpkg.com, which the plugin requests with
 // `cdn: "unpkg", mode: "cdn-build"`, and with `build: { target, deps, external, dev, conditions }`.
 //
@@ -25,10 +41,6 @@ function buildSettings(build) {
   return { build };
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 // Matches the request for a package entry or subpath with exactly this query.
 function requestFor(path, query = "") {
   return new RegExp(`^${escapeRegExp(`${esmUnpkg}/${path}${query}`)}$`, "u");
@@ -50,33 +62,12 @@ const preactCore = /(?<!\/@[\w.-]+)\/preact@[^/?]+(?:\?.*)?$/u;
 const reactCore = /(?<!\/@[\w.-]+)\/react@[^/?]+(?:\?.*)?$/u;
 const vueReactivityCore = /\/@vue\/reactivity@[^/?]+(?:\?.*)?$/u;
 
-// The VM has no `self`, and it forbids the `Function("return this")()` fallback.
-const selfBanner = "globalThis.self = globalThis;";
 // The provider's substitutes for Node builtins read `navigator` while they load.
 const navigatorBanner = 'globalThis.navigator = { language: "en-US", userAgent: "probe" };';
-// The VM has no abort API. These probes never abort, so an inert one is enough.
-const abortBanner =
-  "globalThis.AbortSignal = class {}; globalThis.AbortController = class { signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; abort() {} };";
 
 // Hooks read the component that their own Preact core is rendering; a second core leaves it unset.
 const preactVersion = "10.26.9";
-const preactSource = `
-  import { h, render } from "preact";
-  import { useMemo, useState } from "preact/hooks";
-  // The test component renders no DOM, but Preact expects a document global.
-  globalThis.document = {};
-  const container = { childNodes: [], firstChild: null };
-  const observed = [];
-  function App({ increment }) {
-    const [count] = useState(4);
-    observed.push(useMemo(() => count + increment, [increment]));
-    return null;
-  }
-  render(h(App, { increment: 3 }), container);
-  render(h(App, { increment: 5 }), container);
-  globalThis.smokeResult = observed.join(",");
-`;
-const preactResult = "7,9";
+
 // The error of a hook that runs in a Preact core other than the one that renders.
 const secondPreactCore = /Cannot read properties of undefined \(reading '__H'\)/u;
 
@@ -86,46 +77,9 @@ function preactUrlSource(version, query = "") {
     .replace('from "preact/hooks"', `from "${esmUnpkg}/preact@${version}/hooks${query}"`);
 }
 
-// The signal hooks run in the library's Preact, while the app's Preact renders the component.
-const signalsSource = `
-  import { h, render } from "preact";
-  import { useComputed, useSignal } from "@preact/signals";
-  globalThis.document = {};
-  const container = { childNodes: [], firstChild: null };
-  const observed = [];
-  let count;
-  function App({ start }) {
-    count = useSignal(start);
-    const doubled = useComputed(() => count.value * 2);
-    observed.push(doubled.value);
-    return null;
-  }
-  render(h(App, { start: 3 }), container);
-  globalThis.smokeResult = (async () => {
-    count.value = 7;
-    // Preact defers the re-render that the signal schedules.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    return observed;
-  })();
-`;
-const signalsResult = [6, 14];
-// This release declares the peer range preact@10.x.
-const signalsVersion = "1.3.2";
 // The provider's build of that release imports /preact@10.29.8 and /preact@10.29.8/hooks.
 const signalsBuiltPreact = "10.29.8";
 
-// React hooks read a dispatcher that the renderer sets on its own React copy.
-const reactSource = `
-  import { createElement, useMemo, useState } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
-`;
-const reactResult = '<output data-total="7">total</output>';
 const reactVersions = { react: "19.1.0", "react-dom": "19.1.0" };
 // The provider resolves react-dom's peer range to the newest React when it builds, so its build
 // of react-dom@19.1.0/server imports /react@19.3.1.
@@ -148,29 +102,6 @@ function reactUrlSource(reactVersion, reactDomVersion, query = "") {
       `from "${esmUnpkg}/react-dom@${reactDomVersion}/server${query}"`,
     );
 }
-
-// A ref subscribes the active effect of its own reactivity copy; Vue's watcher runs in Vue's copy.
-const vueVersions = {
-  vue: "3.5.13",
-  "@vue/reactivity": "3.5.13",
-  "@vue/runtime-core": "3.5.13",
-  "@vue/runtime-dom": "3.5.13",
-  "@vue/shared": "3.5.13",
-};
-const vueSource = `
-  import { computed, nextTick, watchEffect } from "vue";
-  import { ref } from "@vue/reactivity";
-  globalThis.smokeResult = (async () => {
-    const count = ref(3);
-    const doubled = computed(() => count.value * 2);
-    const observed = [];
-    watchEffect(() => observed.push(doubled.value));
-    count.value = 7;
-    await nextTick();
-    return observed;
-  })();
-`;
-const vueResult = [6, 14];
 
 /** Stateful packages that an app and a library must load as one shared instance. */
 const identityCases = [

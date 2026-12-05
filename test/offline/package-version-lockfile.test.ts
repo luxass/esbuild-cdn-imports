@@ -30,6 +30,7 @@ import {
   syntheticManifest,
   syntheticModuleId,
   syntheticPackage,
+  dependencyBody,
 } from "./synthetic-cdn-packages";
 
 // The rule under test: with the `lockfile` option, the exact version that a tag or range got is
@@ -129,7 +130,6 @@ async function projectBuildFailure(
   throw new Error("Expected the build to fail");
 }
 
-const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const appSource = 'export { version as actual } from "dep";';
 
 interface CdnAndMode {

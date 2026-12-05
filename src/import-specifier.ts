@@ -39,11 +39,19 @@ export function isAbsoluteUrlToken(specifier: string): boolean {
 }
 
 /**
- * Writes the warning for an import with a scheme that only a runtime knows, such as
- * `cloudflare:email`. The import stays external, in a file of the user and in a package.
+ * Keeps an import with a scheme that only a runtime knows, such as `cloudflare:email`, external,
+ * with a warning that says why: in a file of the user and in a package.
  */
-export function warnRuntimeSchemeImport(specifier: string): string {
-  return `"${specifier}" is provided by the runtime, not by npm, so it was left as an external import. Add it to esbuild's "external" option to remove this warning.`;
+export function keepRuntimeSchemeImportExternal(specifier: string) {
+  return {
+    external: true,
+    path: specifier,
+    warnings: [
+      {
+        text: `"${specifier}" is provided by the runtime, not by npm, so it was left as an external import. Add it to esbuild's "external" option to remove this warning.`,
+      },
+    ],
+  };
 }
 
 /** The parts of one package request that go into a URL of the package. */

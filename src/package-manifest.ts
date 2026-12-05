@@ -3,7 +3,7 @@ import { buildCdnPackageUrl } from "./cdn-provider";
 import type { CdnPackageManifest } from "./package-entries";
 import { readExactManifestVersion } from "./package-entries";
 import { isExactNpmVersion } from "./package-versions";
-import { CdnImportsError } from "./plugin-messages";
+import { CdnImportsError, isJsonObject } from "./plugin-messages";
 import type { CdnName } from "./plugin-options";
 
 function describeJsonValue(value: unknown): string {
@@ -31,7 +31,7 @@ export function readPackageManifestResponse(
       `Cannot read the package.json of ${packageId}: ${response.url} does not hold JSON.`,
     );
   }
-  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+  if (!isJsonObject(manifest)) {
     throw new CdnImportsError(
       `Cannot read the package.json of ${packageId}: ${response.url} holds ${describeJsonValue(manifest)}, not a JSON object.`,
     );

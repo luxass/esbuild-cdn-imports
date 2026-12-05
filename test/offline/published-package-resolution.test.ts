@@ -12,11 +12,12 @@ import {
   outputImports,
 } from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
+import type { ImportKind } from "./synthetic-cdn-packages";
+import { packageRoutes, entrySource, forward, leaf } from "./synthetic-cdn-packages";
 
 const serve = useCdnHttp();
 
 type Route = Parameters<typeof serve>[0][number];
-type ImportKind = "import" | "require";
 
 const rawProviders: { provider: string; base: string; options: Options }[] = [
   { provider: "UNPKG", base: "https://unpkg.com", options: { cdn: "unpkg" } },
@@ -44,48 +45,6 @@ function probeRoutes(path: string, kind: ImportKind, hit?: string): Route[] {
   const suffixes = PROBE_SUFFIXES[kind];
   const misses = hit === undefined ? suffixes : suffixes.slice(0, suffixes.indexOf(hit));
   return misses.map((suffix) => cdnMissing(path + suffix));
-}
-
-/**
- * Routes of a package that is requested by the exact version its manifest reports: one manifest
- * GET and one GET per file. `id` is `name@version`. The manifest has `main: "./index.js"` unless
- * `fields` replaces it.
- */
-function packageRoutes(
-  base: string,
-  id: string,
-  files: Record<string, string>,
-  fields: Record<string, unknown> = { main: "./index.js" },
-): Route[] {
-  const versionStart = id.lastIndexOf("@");
-  const manifest = { name: id.slice(0, versionStart), version: id.slice(versionStart + 1) };
-  return [
-    cdnManifest(`${base}/${id}/package.json`, { ...manifest, ...fields }),
-    ...Object.entries(files).map(([path, body]) => cdnBody(`${base}/${id}/${path}`, body)),
-  ];
-}
-
-/** Build entry that reads `actual` from a specifier. */
-function entrySource(kind: ImportKind, specifier: string): string {
-  const quoted = JSON.stringify(specifier);
-  return kind === "require"
-    ? `export const actual = require(${quoted}).actual;`
-    : `export { actual } from ${quoted};`;
-}
-
-/** CDN module that passes `actual` on from a specifier. */
-function forward(kind: ImportKind, specifier: string): string {
-  const quoted = JSON.stringify(specifier);
-  return kind === "require"
-    ? `module.exports = require(${quoted});`
-    : `export { actual } from ${quoted};`;
-}
-
-/** CDN module that defines `actual`, written for the loader that `path` selects. */
-function leaf(kind: ImportKind, value: unknown, path = ""): string {
-  if (path.endsWith(".json")) return JSON.stringify({ actual: value });
-  const json = JSON.stringify(value);
-  return kind === "require" ? `exports.actual = ${json};` : `export const actual = ${json};`;
 }
 
 describe.each(rawProviders)("published package resolution on $provider", (rawProvider) => {

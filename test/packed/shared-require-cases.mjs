@@ -1,3 +1,5 @@
+import { duplicateReports, reactHooksResult, reactHooksSource } from "./case-fixtures.mjs";
+
 // Cases for a require() of a shared package. A browser build gets a CDN build for an `import`
 // on jsDelivr and on esm.sh. Published CommonJS files call require(), and a require() loads
 // published files. For a shared package that would be a second copy beside the build, so the
@@ -12,12 +14,6 @@
 // copy of React or Preact has. And by `uniqueInputs`: one module holds the package.
 
 const viewProviders = ["jsdelivr-auto", "esm"];
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-  /^Two builds of one package are in the bundle/u,
-];
 
 function escapePattern(text) {
   return text.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
@@ -60,21 +56,6 @@ function buildRequestOf(name) {
 }
 
 const published = { mode: "published" };
-
-// React hooks read a dispatcher that the renderer sets on its own React copy, so this render
-// fails with `Cannot read properties of null (reading 'useState')` when the app and the
-// renderer load two copies.
-const reactHooksSource = `
-  import { createElement, useMemo, useState } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
-`;
-const reactHooksResult = '<output data-total="7">total</output>';
 
 // The published files of `react-dom` are CommonJS and call require("react"). The renderer
 // declares React as a peer dependency, and the app imports React, so React is shared. Before

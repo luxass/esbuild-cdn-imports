@@ -1,5 +1,5 @@
 import { cdnProviders } from "./cdn-provider-registry";
-import { shortenUrlForMessage } from "./plugin-messages";
+import { shortenUrlForMessage, checkOptionKeys, isJsonObject } from "./plugin-messages";
 
 /** A protocol that the plugin can request. */
 export type NetworkProtocol = "https:" | "http:";
@@ -104,18 +104,12 @@ function resolveNetworkProtocols(protocols: unknown): readonly NetworkProtocol[]
 /** Checks the `network` option and applies its defaults; throws an error that names the setting when a value is not valid. */
 export function resolveNetworkPolicy(network: unknown): NetworkPolicy {
   if (network === undefined) return { hosts: undefined, protocols: DEFAULT_NETWORK_PROTOCOLS };
-  if (typeof network !== "object" || network === null || Array.isArray(network)) {
+  if (!isJsonObject(network)) {
     throw new Error(
       `Unknown network setting in the "network" option: ${JSON.stringify(network)}. Use an object with "hosts" and "protocols".`,
     );
   }
-  // A misspelled key, such as "host", would otherwise leave each host allowed without a word.
-  const unknownKey = Object.keys(network).find((key) => !NETWORK_OPTION_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(
-      `Unknown key in the "network" option: ${JSON.stringify(unknownKey)}. Use "hosts" and "protocols".`,
-    );
-  }
+  checkOptionKeys("network", network, NETWORK_OPTION_KEYS);
   const { hosts, protocols } = network as { hosts?: unknown; protocols?: unknown };
   return { hosts: resolveNetworkHosts(hosts), protocols: resolveNetworkProtocols(protocols) };
 }

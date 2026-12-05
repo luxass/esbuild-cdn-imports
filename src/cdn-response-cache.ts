@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import type { CdnResponse } from "./cdn-fetch";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { isExactNpmVersion } from "./package-versions";
+import { checkOptionKeys, isJsonObject } from "./plugin-messages";
 
 /** A response that the cache keeps: what a module, a probe, or a manifest read needs of it. */
 export interface KeptCdnResponse {
@@ -212,17 +213,12 @@ export function resolveCdnResponseCacheSettings(cache: unknown): CdnResponseCach
   if (typeof cache === "string" && cache !== "") {
     return { memory: true, disk: { dir: cache }, offline: false };
   }
-  if (typeof cache !== "object" || cache === null || Array.isArray(cache)) {
+  if (!isJsonObject(cache)) {
     throw new Error(
       `Unknown cache setting in the "cache" option: ${JSON.stringify(cache)}. Use true, false, the path of a directory, or an object with "dir" and "offline".`,
     );
   }
-  const unknownKey = Object.keys(cache).find((key) => !CACHE_OPTION_KEYS.includes(key));
-  if (unknownKey !== undefined) {
-    throw new Error(
-      `Unknown key in the "cache" option: ${JSON.stringify(unknownKey)}. Use "dir" or "offline".`,
-    );
-  }
+  checkOptionKeys("cache", cache, CACHE_OPTION_KEYS);
   const { dir, offline } = cache as { dir?: unknown; offline?: unknown };
   if (dir !== undefined && (typeof dir !== "string" || dir === "")) {
     throw new Error(

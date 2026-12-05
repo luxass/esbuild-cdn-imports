@@ -1,4 +1,5 @@
 import { cdnProviders } from "./cdn-provider-registry";
+import { isJsonObject, listQuoted } from "./plugin-messages";
 import type {
   CdnName,
   DuplicatesReport,
@@ -12,34 +13,30 @@ const CDN_NAMES: readonly CdnName[] = ["esm", "jsdelivr", "unpkg"];
 const PACKAGE_MODES: readonly PackageMode[] = ["auto", "cdn-build", "published"];
 const DUPLICATES_REPORTS: readonly DuplicatesReport[] = ["warn", "error", "ignore"];
 
-function listQuoted(values: readonly string[]): string {
-  return values.map((value) => `"${value}"`).join(", ");
+/**
+ * Throws when a setting is not one of its values; `undefined` leaves the default. A misspelled
+ * value, such as "errors", would otherwise leave the default in place without a word. `what`
+ * names the setting, such as `CDN name`, and `source` says where it was written, such as
+ * `the "packages["react"].cdn" option`, or `the "cdn" field` of what the hook returned.
+ */
+function validateOneOf(
+  value: unknown,
+  values: readonly string[],
+  what: string,
+  source: string,
+): void {
+  if (value === undefined || values.includes(value as string)) return;
+  throw new Error(
+    `Unknown ${what} in ${source}: ${JSON.stringify(value)}. Use one of ${listQuoted(values)}.`,
+  );
 }
 
-// `source` says where a value was written, such as `the "packages["react"].cdn" option`, or
-// `the "cdn" field` of what the `resolvePackage` hook returned.
 function validateCdnName(cdn: unknown, source: string): void {
-  if (cdn === undefined || CDN_NAMES.includes(cdn as CdnName)) return;
-  throw new Error(
-    `Unknown CDN name in ${source}: ${JSON.stringify(cdn)}. Use one of ${listQuoted(CDN_NAMES)}.`,
-  );
+  validateOneOf(cdn, CDN_NAMES, "CDN name", source);
 }
 
 function validatePackageMode(mode: unknown, source: string): void {
-  if (mode === undefined || PACKAGE_MODES.includes(mode as PackageMode)) return;
-  throw new Error(
-    `Unknown package mode in ${source}: ${JSON.stringify(mode)}. Use one of ${listQuoted(PACKAGE_MODES)}.`,
-  );
-}
-
-// A misspelled value, such as "errors", would otherwise leave the default in place without a word.
-function validateDuplicatesReport(duplicates: unknown): void {
-  if (duplicates === undefined || DUPLICATES_REPORTS.includes(duplicates as DuplicatesReport)) {
-    return;
-  }
-  throw new Error(
-    `Unknown duplicates setting in the "duplicates" option: ${JSON.stringify(duplicates)}. Use one of ${listQuoted(DUPLICATES_REPORTS)}.`,
-  );
+  validateOneOf(mode, PACKAGE_MODES, "package mode", source);
 }
 
 function validateJsdelivrHasNoBuildOptions(cdn: unknown, build: unknown, source: string): void {
@@ -67,10 +64,7 @@ const ESM_SH_BUNDLE_MODES = ["bundle", "no-bundle"];
 // Version 2 called the first value "bundle-deps". An unknown value would be sent to no one and
 // change nothing, so the build would silently differ from what the option asks for.
 function validateCdnBuildBundle(bundle: unknown, source: string): void {
-  if (bundle === undefined || ESM_SH_BUNDLE_MODES.includes(bundle as string)) return;
-  throw new Error(
-    `Unknown bundle setting in ${source}: ${JSON.stringify(bundle)}. Use one of ${listQuoted(ESM_SH_BUNDLE_MODES)}.`,
-  );
+  validateOneOf(bundle, ESM_SH_BUNDLE_MODES, "bundle setting", source);
 }
 
 // A string, as in `resolvePackage: "published"`, would otherwise fail at the first import, and a
@@ -102,7 +96,7 @@ export function validatePackageResolveOverride(
   returned: unknown,
   settings: PackageResolveRequest["settings"],
 ): PackageResolveOverride {
-  if (typeof returned !== "object" || returned === null || Array.isArray(returned)) {
+  if (!isJsonObject(returned)) {
     throw new Error(
       `Unknown return value: ${describeHookValue(returned)}. Return an object such as { cdn: "jsdelivr" }, or nothing.`,
     );
@@ -117,10 +111,7 @@ export function validatePackageResolveOverride(
   }
   validateCdnName(cdn, 'the "cdn" field');
   validatePackageMode(mode, 'the "mode" field');
-  if (
-    build !== undefined &&
-    (typeof build !== "object" || build === null || Array.isArray(build))
-  ) {
+  if (build !== undefined && !isJsonObject(build)) {
     throw new Error(
       `Unknown build settings in the "build" field: ${describeHookValue(build)}. Use an object such as { dev: true }.`,
     );
@@ -183,7 +174,12 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
 
   validateCdnName(options.cdn, 'the "cdn" option');
   validatePackageMode(options.mode, 'the "mode" option');
-  validateDuplicatesReport(options.duplicates);
+  validateOneOf(
+    options.duplicates,
+    DUPLICATES_REPORTS,
+    "duplicates setting",
+    'the "duplicates" option',
+  );
   validatePackageResolveHookOption(options.resolvePackage);
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;

@@ -11,7 +11,12 @@ import {
 } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import type { SyntheticCdn } from "./synthetic-cdn-packages";
-import { syntheticCdns, syntheticLibrary, syntheticPackage } from "./synthetic-cdn-packages";
+import {
+  syntheticCdns,
+  syntheticLibrary,
+  syntheticPackage,
+  dependencyBody,
+} from "./synthetic-cdn-packages";
 
 // A CDN build can name a file of another package by path, as esm.sh's build of `react-dom`
 // names `/react@19.1.0/es2022/react.mjs`. The plugin uses such a path as written: it is no
@@ -22,7 +27,6 @@ const serve = useCdnHttp();
 
 const [esmSh, jsdelivr, unpkg] = syntheticCdns as [SyntheticCdn, SyntheticCdn, SyntheticCdn];
 
-const dependencyBody = (version: string) => `export const version = ${JSON.stringify(version)};`;
 const libraryBody = (dependencySpecifier: string) =>
   `export { version as libraryVersion } from ${JSON.stringify(dependencySpecifier)};`;
 const appSource = `

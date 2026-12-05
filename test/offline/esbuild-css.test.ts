@@ -29,6 +29,7 @@ import {
   publishedManifest,
   publishedPackage,
   unpkg,
+  published,
 } from "./synthetic-cdn-packages";
 import { syntheticCdnModes, syntheticManifest } from "./synthetic-cdn-packages";
 
@@ -38,8 +39,6 @@ import { syntheticCdnModes, syntheticManifest } from "./synthetic-cdn-packages";
 // requested exactly once.
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-css-");
-
-const published = (cdn: SyntheticCdn): Options => modeOptions(cdn, "published");
 
 const rule = ".fixture { color: red; }";
 const hasRule = /\.fixture\s*\{\s*color:\s*red;?\s*\}/u;

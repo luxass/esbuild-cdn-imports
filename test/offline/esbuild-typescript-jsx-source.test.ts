@@ -2,8 +2,7 @@ import type { BuildOptions } from "esbuild";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-import type { Options } from "../../src/index";
-import { readCdnCaseValue } from "./build-cdn-case";
+import { readCdnCaseValue, runnable } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
@@ -13,14 +12,13 @@ import {
 } from "./build-cdn-case";
 import { cdnBody, useCdnHttp } from "./cdn-http";
 import { cdnBytes, cdnMissing } from "./cdn-http";
-import type { SyntheticCdn } from "./synthetic-cdn-packages";
 import {
-  modeOptions,
   publishedCdns,
   publishedFiles,
   publishedManifest,
   publishedPackage,
   unpkg,
+  published,
 } from "./synthetic-cdn-packages";
 import { syntheticManifest } from "./synthetic-cdn-packages";
 
@@ -30,8 +28,6 @@ import { syntheticManifest } from "./synthetic-cdn-packages";
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-typescript-");
 
-const published = (cdn: SyntheticCdn): Options => modeOptions(cdn, "published");
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 // A JSX factory that needs no library: <b>ok</b> becomes the string "b:ok".
 const classicJsx: BuildOptions = { jsx: "transform", jsxFactory: "h" };
 const h = "const h = (tag: string, _props: unknown, child: string) => `${tag}:${child}`;";

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readCdnCaseValue, readBuildValue } from "./build-cdn-case";
+import { readCdnCaseValue, readBuildValue, runnable } from "./build-cdn-case";
 import {
   buildErrors,
   buildFeature,
@@ -31,8 +31,6 @@ import { syntheticManifest } from "./synthetic-cdn-packages";
 // the requests that the test serves for it.
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-api-");
-
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 
 function contextOptions(source: string, plugin: Options, options: BuildOptions = {}) {
   return {

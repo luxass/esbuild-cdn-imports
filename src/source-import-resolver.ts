@@ -7,8 +7,8 @@ import { markProjectDependenciesShared } from "./duplicate-package-report";
 import { applyEsbuildAlias, isAliasedFilePath } from "./esbuild-alias";
 import {
   isExternalImport,
+  keepRuntimeSchemeImportExternal,
   isRuntimeSchemeImport,
-  warnRuntimeSchemeImport,
 } from "./import-specifier";
 import { resolveNpmPackage } from "./npm-package-resolver";
 import { describeUserFileImporter } from "./package-importer";
@@ -82,11 +82,7 @@ export async function resolveSourceImport(
     // `exclude` leaves the name to esbuild and to a plugin that comes after this one.
     if (resolvedOptions.exclude.includes(args.path)) return null;
     if (isExternalImport(args.path, externals)) return { external: true, path: args.path };
-    return {
-      external: true,
-      path: args.path,
-      warnings: [{ text: warnRuntimeSchemeImport(args.path) }],
-    };
+    return keepRuntimeSchemeImportExternal(args.path);
   }
 
   let parsed: ReturnType<typeof parsePackage>;

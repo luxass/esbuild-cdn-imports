@@ -1,3 +1,13 @@
+import {
+  duplicateReports,
+  packageAt,
+  packageNotAt,
+  react18,
+  reactPublishedCore,
+  reactVersionSource,
+  tagOrRangeRequest,
+} from "./case-fixtures.mjs";
+
 // Cases for the `lockfile` option. A case with `lockfile` builds from a directory of its own,
 // `case-projects/<case id>`, which is also esbuild's working directory. So `lockfile: true`
 // names `cdn-imports-lock.json` in that directory, and no two cases share a lockfile.
@@ -12,35 +22,14 @@
 //   for each exact version.
 // - `unchanged`: the last build must leave the lockfile as it was.
 
-// A module of `name` at a version that matches `version`, in every provider's URL shape, but
-// not a module of a scoped package such as @emotion/react.
-function packageAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@${version}(?:[/?]|$)`, "u");
-}
-
-// A module of `name` at any other version, or at a tag or a range.
-function packageNotAt(name, version) {
-  return new RegExp(`(?<!/@[\\w.-]+)/${name}@(?!${version}(?:[/?]|$))`, "u");
-}
-
 // The request that asks a CDN what one tag or range means. `new URL` writes `^` as `%5E`.
 function versionRequest(name, requested) {
   const range = requested.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&").replace("\\^", "(?:\\^|%5E)");
   return new RegExp(`/${name}@${range}/package\\.json$`, "u");
 }
 
-// The request that asks a CDN what any tag or range means: the `package.json` of a package
-// whose version is not exact. The `package.json` of an exact version does not match, and
-// neither does the `package.json` of a directory inside a package.
-const tagOrRangeRequest = /@(?!\d+\.\d+\.\d+(?:[-+][\w.+-]+)?\/)[^/@]+\/package\.json$/u;
-
 const exactVersion = /^\d+\.\d+\.\d+$/u;
 
-// The module that holds React's hook dispatcher. esm.sh keeps it in a build file, jsDelivr in
-// the package's `+esm` build, and esm.unpkg.com in the package root URL. The published files
-// keep it in the production file of `cjs/`, which esm.sh serves with `?raw`.
-const reactPublishedCore =
-  /(?<!\/@[\w.-]+)\/react@[^/]+\/cjs\/react\.production(?:\.min)?\.js(?:\?raw(?:=true)?)?$/u;
 const reactCore = {
   esm: /(?<!\/@[\w.-]+)\/react@[^/]+\/(?:[\w-]+\/)+react\.mjs$/u,
   "jsdelivr-auto": /(?<!\/@[\w.-]+)\/react@[^/]+\/\+esm$/u,
@@ -54,11 +43,6 @@ const reactCore = {
 const cdnsInBothModes = Object.keys(reactCore);
 // Each CDN in the mode that `auto` selects for a browser build.
 const cdnsInAutoMode = ["esm", "jsdelivr-auto", "unpkg-raw"];
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // zustand's hook reads the dispatcher of the React that zustand imports, so the render fails
 // with two copies of React. The app pins nothing. React and the renderer mean `latest`, and the
@@ -90,24 +74,6 @@ const zustandAppEntries = {
   "react-dom@latest": exactVersion,
   "zustand@^5.0.0": /^5\.\d+\.\d+$/u,
 };
-
-// A hook render with the version of the React that the app imports.
-const reactVersionSource = `
-  import { createElement, useMemo, useState, version } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = {
-    html: renderToString(createElement(App, { increment: 3 })),
-    react: version,
-  };
-`;
-
-// React 18.3.1 is the last release of its line, and `latest` is a newer major version.
-const react18 = "18\\.3\\.1";
 
 export const lockfileCases = [
   // A floating import writes its entry: the tag is asked, and the answer is in the file.

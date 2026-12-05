@@ -65,12 +65,8 @@ export interface DuplicatePackageReports {
   sharedPackages: Set<string>;
   /** The paths of the project `package.json` files whose dependencies are already in `sharedPackages`. */
   projectFilesMarkedShared: Set<string>;
-  /** Packages with a reported second version, by the general report or by a warning that names the cause. */
-  packagesWithVersionReport: Set<string>;
-  /** Packages with a reported second mode. */
-  packagesWithModeReport: Set<string>;
-  /** Packages with a reported second build. */
-  packagesWithBuildReport: Set<string>;
+  /** The reports of this build, as `kind name`, such as `versions react`: each package gets each kind of report once. */
+  reported: Set<`${DuplicateReportKind} ${string}`>;
   /** By package name, then by version and file: each CDN build that the bundle holds that file from, in the order they came. */
   buildFileUses: Map<string, Map<string, PackageBuildUse[]>>;
   /** By module ID: who asked for a module of a CDN build first. A file of the same package that the module names has the same requester. */
@@ -89,9 +85,7 @@ export function createDuplicatePackageReports(): DuplicatePackageReports {
   return {
     sharedPackages: new Set(),
     projectFilesMarkedShared: new Set(),
-    packagesWithVersionReport: new Set(),
-    packagesWithModeReport: new Set(),
-    packagesWithBuildReport: new Set(),
+    reported: new Set(),
     buildFileUses: new Map(),
     buildModuleRequesters: new Map(),
     javaScriptModeUses: new Map(),
@@ -99,7 +93,22 @@ export function createDuplicatePackageReports(): DuplicatePackageReports {
   };
 }
 
-function writeDuplicateReport(context: CdnImportsContext, text: string): PackageResolveMessages {
+/** The three ways in which a bundle can hold one package twice. */
+type DuplicateReportKind = "versions" | "modes" | "builds";
+
+function hasDuplicateReport(context: CdnImportsContext, kind: DuplicateReportKind, name: string) {
+  return context.duplicatePackageReports.reported.has(`${kind} ${name}`);
+}
+
+/** Writes a report as the `duplicates` option says, once per kind, package, and build. */
+function writeDuplicateReport(
+  context: CdnImportsContext,
+  kind: DuplicateReportKind,
+  name: string,
+  text: string,
+): PackageResolveMessages {
+  if (hasDuplicateReport(context, kind, name)) return {};
+  context.duplicatePackageReports.reported.add(`${kind} ${name}`);
   const { duplicates } = context.resolvedOptions;
   if (duplicates === "ignore") return {};
   return duplicates === "error" ? { errors: [{ text }] } : { warnings: [{ text }] };
@@ -115,10 +124,7 @@ export function reportPackageVersionConflict(
   packageName: string,
   text: string,
 ): PackageResolveMessages {
-  const { packagesWithVersionReport } = context.duplicatePackageReports;
-  if (packagesWithVersionReport.has(packageName)) return {};
-  packagesWithVersionReport.add(packageName);
-  return writeDuplicateReport(context, text);
+  return writeDuplicateReport(context, "versions", packageName, text);
 }
 
 function describePackageVersionUse(packageName: string, use: PackageVersionUse): string {
@@ -275,10 +281,11 @@ function reportSecondPackageBuild(
       : `To request one build everywhere, set packages: { ${JSON.stringify(packageName)}: { build: ${build} } } in the plugin options.`;
   const describeUse = (use: PackageBuildUse) =>
     `${describeCdnBuildVariant(use.variant)}, which ${use.requester.label} imports`;
-  context.duplicatePackageReports.packagesWithBuildReport.add(packageName);
   // The build that the entry requests comes last, so the text is the same in both orders.
   return writeDuplicateReport(
     context,
+    "builds",
+    packageName,
     `Two builds of one package are in the bundle: ${packageName}@${wanted.variant.version} ${describeUse(other)}, and ${describeUse(wanted)}. A package that keeps state, as React does for hooks, fails when it is loaded twice. A CDN build names the files of its dependencies itself, with its own build settings. ${fix} If you need both builds, set duplicates: "ignore" to turn this report off.`,
   );
 }
@@ -294,8 +301,13 @@ function reportTwoBuildsOfSharedPackage(
   context: CdnImportsContext,
   packageName: string,
 ): PackageResolveMessages {
-  const { buildFileUses, packagesWithBuildReport } = context.duplicatePackageReports;
-  if (packagesWithBuildReport.has(packageName) || !isSharedPackage(context, packageName)) return {};
+  const { buildFileUses } = context.duplicatePackageReports;
+  if (
+    hasDuplicateReport(context, "builds", packageName) ||
+    !isSharedPackage(context, packageName)
+  ) {
+    return {};
+  }
   for (const [first, second] of buildFileUses.get(packageName)?.values() ?? []) {
     if (first && second) return reportSecondPackageBuild(context, packageName, first, second);
   }
@@ -409,11 +421,9 @@ function reportTwoPackageModes(
   key: string,
   uses: PackageModeUses,
 ): PackageResolveMessages {
-  const { packagesWithModeReport } = context.duplicatePackageReports;
   const [built] = uses.builds.values();
   const published = uses.published;
-  if (!built || !published || packagesWithModeReport.has(name)) return {};
-  packagesWithModeReport.add(name);
+  if (!built || !published || hasDuplicateReport(context, "modes", name)) return {};
   // A require() of a shared package gets a CommonJS view of the build. So the usual cause of
   // this report is a require() of a package that is not shared.
   const cause =
@@ -429,6 +439,8 @@ function reportTwoPackageModes(
       : `The CDN build of ${naming} names its file of ${name} by path. To load the published files everywhere, add packages: { ${JSON.stringify(name)}: { mode: "published" }, ${JSON.stringify(naming)}: { mode: "published" } } to the plugin options.`;
   return writeDuplicateReport(
     context,
+    "modes",
+    name,
     `Two modes of one package are in the bundle: ${key} as a CDN build, which ${describePackageModeUse(built)}, and as published files, which ${describePackageModeUse(published)}. ${cause}, so the bundle contains the package twice. ${fix}`,
   );
 }

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Options, PackageResolveRequest } from "../../src/index";
 import { CDNImports } from "../../src/index";
-import { readBuildValue } from "./build-cdn-case";
+import { readBuildValue, runnable } from "./build-cdn-case";
 import { cdnInput, cdnModuleIds, useTemporaryDirectory } from "./build-cdn-case";
 import { useCdnHttp } from "./cdn-http";
 import { publishedFiles, publishedPackage, unpkg } from "./synthetic-cdn-packages";
@@ -18,8 +18,6 @@ import { syntheticManifest } from "./synthetic-cdn-packages";
 // test.
 const serve = useCdnHttp();
 const project = useTemporaryDirectory("cdn-imports-plugins-");
-
-const runnable: BuildOptions = { format: "iife", globalName: "result" };
 
 function buildWithPlugins(source: string, plugins: Plugin[], options: BuildOptions = {}) {
   return build({

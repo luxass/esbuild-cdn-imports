@@ -1,12 +1,11 @@
+import { duplicateReports, reactPublishedCore, tagOrRangeRequest } from "./case-fixtures.mjs";
+
 // Cases for the `cache` option. Each case builds from a directory of its own, as the lockfile
 // cases do (`lockfile` below only asks `build-case.mjs` for that directory and for two builds).
 // `cache: ".cdn-cache"` is then a directory that no other case shares. Each build makes a new
 // plugin instance, so only the disk cache carries answers from the first build to the second.
 // The report of a case holds the requests of the first build as `firstBuildRequests`.
 
-// The module that holds React's hook dispatcher, as in `lockfile-cases.mjs`.
-const reactPublishedCore =
-  /(?<!\/@[\w.-]+)\/react@[^/]+\/cjs\/react\.production(?:\.min)?\.js(?:\?raw(?:=true)?)?$/u;
 const reactCore = {
   esm: /(?<!\/@[\w.-]+)\/react@[^/]+\/(?:[\w-]+\/)+react\.mjs$/u,
   "jsdelivr-auto": /(?<!\/@[\w.-]+)\/react@[^/]+\/\+esm$/u,
@@ -20,13 +19,6 @@ const publishedProviders = ["esm-published", "jsdelivr-raw", "unpkg-raw"];
 
 // Any request at all.
 const anyRequest = /./u;
-// The request that asks a CDN what a tag or range means, as in `lockfile-cases.mjs`.
-const tagOrRangeRequest = /@(?!\d+\.\d+\.\d+(?:[-+][\w.+-]+)?\/)[^/@]+\/package\.json$/u;
-
-const duplicateReports = [
-  /^Two versions of one package are in the bundle/u,
-  /^Two modes of one package are in the bundle/u,
-];
 
 // A zustand store renders with React's hooks: it fails with two copies of React.
 const zustandApp = {

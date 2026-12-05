@@ -1,4 +1,4 @@
-import { shortenUrlForMessage } from "./plugin-messages";
+import { shortenUrlForMessage, checkOptionKeys, isJsonObject } from "./plugin-messages";
 
 /**
  * How much one build can spend on requests. Each limit belongs to one build: a build starts at
@@ -107,20 +107,15 @@ function isValidLimit(name: RequestLimitName, value: unknown): value is number {
 /** Checks the `limits` option and applies its defaults; throws an error that names the setting when a value is not valid. */
 export function resolveRequestLimits(limits: unknown): RequestLimits {
   if (limits === undefined) return DEFAULT_REQUEST_LIMITS;
-  if (typeof limits !== "object" || limits === null || Array.isArray(limits)) {
+  if (!isJsonObject(limits)) {
     throw new Error(
       `Unknown limits setting in the "limits" option: ${JSON.stringify(limits)}. Use an object such as { maxRequests: 500 }.`,
     );
   }
   const names = Object.keys(DEFAULT_REQUEST_LIMITS) as RequestLimitName[];
+  checkOptionKeys("limits", limits, names);
   const resolved = { ...DEFAULT_REQUEST_LIMITS };
   for (const [key, value] of Object.entries(limits)) {
-    // A misspelled key, such as "maxRequest", would otherwise leave the default in place without a word.
-    if (!names.includes(key as RequestLimitName)) {
-      throw new Error(
-        `Unknown key in the "limits" option: ${JSON.stringify(key)}. Use ${names.map((name) => `"${name}"`).join(", ")}.`,
-      );
-    }
     const name = key as RequestLimitName;
     // A key that is present but undefined leaves the default in place.
     if (value === undefined) continue;

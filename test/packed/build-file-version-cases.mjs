@@ -1,21 +1,9 @@
+import { reactHooksResult, reactHooksSource } from "./case-fixtures.mjs";
+
 // Cases for a version that enters the bundle by the path of a build file. esm.sh's build of
 // `react-dom` names React as /react@<version>/es2022/react.mjs, with the version of `react-dom`
 // itself. Such a path is a file and no package request, so the plugin uses it as written. It
 // records the version, so the build reports a second React when the app holds another one.
-
-// React hooks read a dispatcher that the renderer sets on its own React copy, so this render
-// fails when the app and the renderer load two copies.
-const reactHooksSource = `
-  import { createElement, useMemo, useState } from "react";
-  import { renderToString } from "react-dom/server";
-  function App({ increment }) {
-    const [count] = useState(4);
-    const total = useMemo(() => count + increment, [count, increment]);
-    return createElement("output", { "data-total": total }, "total");
-  }
-  globalThis.smokeResult = renderToString(createElement(App, { increment: 3 }));
-`;
-const reactHooksResult = '<output data-total="7">total</output>';
 
 // The build file that holds React's hook dispatcher, at any version.
 const reactBuildFile = /(?<!\/@[\w.-]+)\/react@[^/]+\/es2022\/react\.mjs$/u;

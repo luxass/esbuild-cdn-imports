@@ -7,17 +7,10 @@ import { join, resolve } from "node:path";
 import type { CdnResponse } from "./cdn-fetch";
 import { findCdnProviderByUrl } from "./cdn-provider-registry";
 import { isExactNpmVersion } from "./package-versions";
-import { checkOptionKeys, isJsonObject } from "./plugin-messages";
+import { checkOptionKeys, isJsonObject, CdnRequestError } from "./plugin-messages";
 
-/** A response that the cache keeps: what a module, a probe, or a manifest read needs of it. */
-export interface KeptCdnResponse {
-  /** Always 200: no other answer is kept. Stored so that a later format can keep others. */
-  status: number;
-  /** The URL that answered, after redirects; relative imports resolve against it. */
-  url: string;
-  contentType: string | null;
-  contents: Uint8Array;
-}
+/** What the disk tier stores of a response; the rest of a `CdnResponse` is the same for each kept answer. */
+type KeptResponseFields = Pick<CdnResponse, "status" | "url" | "contentType" | "contents">;
 
 /**
  * The version of the files in the cache directory. A plugin version that writes another form
@@ -31,6 +24,7 @@ interface DiskCacheEntryMetadata {
   /** The URL of the request. Two URLs whose hashes are equal never share an entry. */
   url: string;
   responseUrl: string;
+  /** Always 200: no other answer is kept. Stored so that a later format can keep others. */
   status: number;
   contentType: string | null;
   byteLength: number;
@@ -74,14 +68,14 @@ async function writeFileAtomically(path: string, data: string | Uint8Array): Pro
 }
 
 /** The disk tier of the response cache: one directory that builds and processes can share. */
-export interface CdnResponseDiskCache {
+interface CdnResponseDiskCache {
   /**
    * Reads the entry for a URL. A missing, unreadable, or damaged entry, or one whose body does
    * not match its hash, is a miss; the next `write` replaces it.
    */
-  read(url: string): Promise<KeptCdnResponse | undefined>;
+  read(url: string): Promise<CdnResponse | undefined>;
   /** Starts writing the entry for a URL. A failed write turns the disk tier off for writes until the next build, with one warning. */
-  write(url: string, response: KeptCdnResponse): void;
+  write(url: string, response: KeptResponseFields): void;
   /** Lets writes start again after a build in which one failed. */
   startBuild(): void;
   /** Waits for the writes that the build started, and returns the text of the warning of a failed write, if any. */
@@ -107,7 +101,7 @@ export function createCdnResponseDiskCache(directory: string): CdnResponseDiskCa
     return { metadata: join(entries, `${name}.json`), body: join(entries, `${name}.body`) };
   };
 
-  async function writeEntry(url: string, response: KeptCdnResponse): Promise<void> {
+  async function writeEntry(url: string, response: KeptResponseFields): Promise<void> {
     directoryReady ??= mkdir(entries, { recursive: true });
     await directoryReady;
     const paths = entryPaths(url);
@@ -146,9 +140,11 @@ export function createCdnResponseDiskCache(directory: string): CdnResponseDiskCa
       }
       return {
         status: metadata.status,
+        ok: true,
         url: metadata.responseUrl,
         contentType: metadata.contentType,
         contents: body,
+        cacheControl: null,
       };
     },
     write(url, response) {
@@ -285,12 +281,11 @@ export function canKeepCdnResponse(url: URL, response: CdnResponse): boolean {
  * directory when the disk cache is on. The fetcher asks it before each request.
  */
 export interface CdnResponseCache {
-  /** Whether a request that the cache cannot answer is an error instead of a request. */
-  offline: boolean;
-  /** The directory of the disk cache, for messages; `undefined` when the disk cache is off. */
-  directory: string | undefined;
-  /** Gives the kept answer for a URL, from memory or from disk; `undefined` for a miss. */
-  read(url: URL): Promise<KeptCdnResponse | undefined>;
+  /**
+   * Gives the kept answer for a URL, from memory or from disk; `undefined` for a miss. With
+   * `cache.offline`, a miss rejects with a `CdnRequestError` instead, as no request may follow.
+   */
+  read(url: URL): Promise<CdnResponse | undefined>;
   /** Keeps the response to a request, under the request URL and under its final URL, where `canKeepCdnResponse` allows it. */
   keep(requestUrl: URL, response: CdnResponse): void;
   /** Lets the disk cache try to write again, after a build in which a write failed. */
@@ -306,7 +301,7 @@ export function createCdnResponseCache(
   debugLog: (...args: unknown[]) => void,
 ): CdnResponseCache | undefined {
   if (!settings.memory && !settings.disk) return undefined;
-  const memory = new Map<string, KeptCdnResponse>();
+  const memory = new Map<string, CdnResponse>();
   const directory =
     settings.disk &&
     (settings.disk.dir === undefined
@@ -317,20 +312,13 @@ export function createCdnResponseCache(
 
   function keepUnder(url: URL, response: CdnResponse) {
     if (!canKeepCdnResponse(url, response)) return;
-    const kept: KeptCdnResponse = {
-      status: response.status,
-      url: response.url,
-      contentType: response.contentType,
-      contents: response.contents,
-    };
+    const kept: CdnResponse = { ...response, cacheControl: null };
     memory.set(url.href, kept);
     debugLog("Kept a CDN response:", { url: url.href, status: kept.status });
     disk?.write(url.href, kept);
   }
 
   return {
-    offline: settings.offline,
-    directory,
     async read(url) {
       const inMemory = memory.get(url.href);
       if (inMemory) {
@@ -344,6 +332,11 @@ export function createCdnResponseCache(
         return onDisk;
       }
       debugLog("CDN response not in the cache:", url.href);
+      if (settings.offline) {
+        throw new CdnRequestError(
+          `Refused to request ${url.href}: the "cache.offline" option allows no network request, and the cache${directory === undefined ? "" : ` in ${directory}`} has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.`,
+        );
+      }
       return undefined;
     },
     keep(requestUrl, response) {

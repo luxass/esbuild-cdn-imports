@@ -1,6 +1,6 @@
-import type { CdnResponseCache, KeptCdnResponse } from "./cdn-response-cache";
+import type { CdnResponseCache } from "./cdn-response-cache";
 import type { NetworkPolicy } from "./network-policy";
-import { describeRefusedRequest, describeRefusedUrl } from "./network-policy";
+import { checkUrlAgainstNetworkPolicy } from "./network-policy";
 import { CdnImportsError, CdnRequestError, rethrowCdnImportsError } from "./plugin-messages";
 import type { RequestLimitName, RequestLimits } from "./request-limits";
 import { describeLimitReached } from "./request-limits";
@@ -29,15 +29,6 @@ export interface CdnResponse {
   cacheControl: string | null;
 }
 
-export interface CdnFetchOptions {
-  /**
-   * Whether to read the body of a response that is not OK. A CDN writes the reason of a failed
-   * build there. `false` is for a request whose failure only means "no such file".
-   * @default true
-   */
-  errorBody?: boolean;
-}
-
 /**
  * Makes every request of one plugin `setup` call. This is the one place that checks a URL
  * against the `network` option and counts a request against the `limits` option, so no request
@@ -58,9 +49,11 @@ export interface CdnFetcher {
    * and up to two times when an attempt takes longer than `limits.requestTimeout`. Rejects
    * with a `CdnRequestError` when the `network` option refuses a URL or the build reaches a
    * limit; such an error is not tried again. Rejects with the error of `fetch` when no
-   * response arrives in three attempts.
+   * response arrives in three attempts. `errorBody: false` leaves the body of a response that
+   * is not OK unread, for a request whose failure only means "no such file"; by default it is
+   * read, because a CDN writes the reason of a failed build there.
    */
-  fetch(url: URL | string, options?: CdnFetchOptions): Promise<CdnResponse>;
+  fetch(url: URL | string, options?: { errorBody?: boolean }): Promise<CdnResponse>;
   /**
    * Keeps an answer under another URL that names the same file of an exact version, as the
    * `package.json` that answers a tag is the `package.json` of the version that it names: for
@@ -120,11 +113,6 @@ function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
   return contents;
 }
 
-/** Writes the build error for a request that `cache.offline` forbids, because the cache has no answer for it. */
-function describeOfflineCacheMiss(url: URL, directory: string | undefined): string {
-  return `Refused to request ${url.href}: the "cache.offline" option allows no network request, and the cache${directory === undefined ? "" : ` in ${directory}`} has no answer for this URL. Build once with the network to fill the cache. A tag or range needs an entry in the lockfile.`;
-}
-
 /**
  * Creates the fetcher for the `network`, `limits`, and `cache` options of one plugin `setup`
  * call. `responseCache` is `undefined` when the `cache` option turns the cache off.
@@ -160,15 +148,22 @@ export function createCdnFetcher(
     );
   }
 
+  function checkTotalBytes(build: BuildRequests, url: URL): void {
+    if (build.totalBytes > limits.maxTotalBytes) {
+      throw limitReached(
+        "maxTotalBytes",
+        url,
+        `the responses of this build are larger than ${limits.maxTotalBytes} bytes in total`,
+      );
+    }
+  }
+
   /** Checks one URL, of a request or of a redirect step, before the plugin requests it. */
   function checkRequestUrl(build: BuildRequests, url: URL, redirectedFrom?: URL): void {
     if (url.href.length > limits.maxUrlLength) {
       throw limitReached("maxUrlLength", url, `the URL has ${url.href.length} characters`);
     }
-    const refused = describeRefusedUrl(policy, url);
-    if (refused !== undefined) {
-      throw new CdnRequestError(describeRefusedRequest(refused, url, redirectedFrom));
-    }
+    checkUrlAgainstNetworkPolicy(policy, url, redirectedFrom);
     if (build.requests >= limits.maxRequests) {
       throw limitReached(
         "maxRequests",
@@ -237,13 +232,7 @@ export function createCdnFetcher(
             `the response is larger than ${limits.maxResponseBytes} bytes`,
           );
         }
-        if (build.totalBytes > limits.maxTotalBytes) {
-          throw limitReached(
-            "maxTotalBytes",
-            url,
-            `the responses of this build are larger than ${limits.maxTotalBytes} bytes in total`,
-          );
-        }
+        checkTotalBytes(build, url);
         chunks.push(value);
       }
     } catch (error) {
@@ -381,44 +370,29 @@ export function createCdnFetcher(
     },
   };
 
-  /** Answers a URL that this build has not asked for yet: from the response cache, or from the network. Keeps what the rules of the cache allow. */
+  /**
+   * Answers a URL that this build has not asked for yet: from the response cache, or else from
+   * the network, and keeps what the rules of the cache allow. A kept answer is checked under the
+   * options of this build: the cache may have been filled under a looser `network` policy or a
+   * larger `limits.maxResponseBytes`. Such an answer is an error, as a request would be. A kept
+   * answer counts toward `maxTotalBytes`, but not toward `maxRequests` or a timeout, because it
+   * is no request.
+   */
   async function answerRequest(
     build: BuildRequests,
     requestUrl: URL,
     errorBody: boolean,
   ): Promise<CdnResponse> {
-    if (responseCache) {
-      const kept = await responseCache.read(requestUrl);
-      if (kept) return useKeptResponse(build, requestUrl, kept);
-      if (responseCache.offline) {
-        throw new CdnRequestError(describeOfflineCacheMiss(requestUrl, responseCache.directory));
-      }
+    const kept = await responseCache?.read(requestUrl);
+    if (!kept) {
+      const response = await requestFromNetwork(build, requestUrl, errorBody);
+      responseCache?.keep(requestUrl, response);
+      return response;
     }
-    const response = await requestFromNetwork(build, requestUrl, errorBody);
-    responseCache?.keep(requestUrl, response);
-    return response;
-  }
-
-  /**
-   * Gives a kept answer, under the options of this build: the cache may have been filled under
-   * a looser `network` policy or a larger `limits.maxResponseBytes`. Such an answer is an error,
-   * as a request would be. A kept answer counts toward `maxTotalBytes`, but not toward
-   * `maxRequests` or a timeout, because it is no request.
-   */
-  function useKeptResponse(
-    build: BuildRequests,
-    requestUrl: URL,
-    kept: KeptCdnResponse,
-  ): CdnResponse {
+    checkUrlAgainstNetworkPolicy(policy, requestUrl);
     const responseUrl = new URL(kept.url);
-    for (const [url, redirectedFrom] of [
-      [requestUrl, undefined],
-      [responseUrl, responseUrl.href === requestUrl.href ? undefined : requestUrl],
-    ] as const) {
-      const refused = describeRefusedUrl(policy, url);
-      if (refused !== undefined) {
-        throw new CdnRequestError(describeRefusedRequest(refused, url, redirectedFrom));
-      }
+    if (responseUrl.href !== requestUrl.href) {
+      checkUrlAgainstNetworkPolicy(policy, responseUrl, requestUrl);
     }
     if (kept.contents.byteLength > limits.maxResponseBytes) {
       throw limitReached(
@@ -428,21 +402,8 @@ export function createCdnFetcher(
       );
     }
     build.totalBytes += kept.contents.byteLength;
-    if (build.totalBytes > limits.maxTotalBytes) {
-      throw limitReached(
-        "maxTotalBytes",
-        requestUrl,
-        `the responses of this build are larger than ${limits.maxTotalBytes} bytes in total`,
-      );
-    }
-    return {
-      status: kept.status,
-      ok: kept.status >= 200 && kept.status < 300,
-      url: kept.url,
-      contentType: kept.contentType,
-      contents: kept.contents,
-      cacheControl: null,
-    };
+    checkTotalBytes(build, requestUrl);
+    return kept;
   }
 
   async function requestFromNetwork(

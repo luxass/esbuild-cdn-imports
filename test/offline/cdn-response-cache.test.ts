@@ -176,7 +176,7 @@ describe("the fetcher with the memory cache", () => {
     fetcher.startBuild();
     const kept = await fetcher.fetch(exact);
     expect(new TextDecoder().decode(kept.contents)).toBe("export const actual = 1;");
-    fetcher.endBuild();
+    await fetcher.endBuild();
   });
 
   it("keeps an exact version that redirects to another file under both URLs", async () => {
@@ -195,7 +195,7 @@ describe("the fetcher with the memory cache", () => {
       fetcher.startBuild();
       expect((await fetcher.fetch(url)).url).toBe(final);
     }
-    fetcher.endBuild();
+    await fetcher.endBuild();
   });
 
   it("asks again in the next build for an answer that it did not keep", async () => {
@@ -207,7 +207,7 @@ describe("the fetcher with the memory cache", () => {
       fetcher.startBuild();
       expect((await fetcher.fetch(url, { errorBody: false })).status).toBe(404);
     }
-    fetcher.endBuild();
+    await fetcher.endBuild();
   });
 });
 

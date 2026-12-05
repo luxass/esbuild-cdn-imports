@@ -38,10 +38,13 @@ export interface CdnResponse {
  * counters and the answers belong to one build.
  */
 export interface CdnFetcher {
-  /** Starts the limits of a new build at zero, and its `buildTimeout` clock. */
+  /** Starts the limits of a new build at zero, and its `buildTimeout` clock; lets the response cache write to disk again. */
   startBuild(): void;
-  /** Stops the `buildTimeout` clock of the build, so that it does not keep the process alive. */
-  endBuild(): void;
+  /**
+   * Stops the `buildTimeout` clock of the build, so that it does not keep the process alive, and
+   * waits for the disk writes of the response cache. Returns the text of each warning of the build.
+   */
+  endBuild(): Promise<string[]>;
   /**
    * Requests a URL and reads the body, or gives the answer that this build already has for it,
    * or that the response cache keeps for it. It follows redirects itself, so that each step is
@@ -330,6 +333,7 @@ export function createCdnFetcher(
   return {
     startBuild() {
       clearTimeout(currentBuild.deadlineTimer);
+      responseCache?.startBuild();
       const build = createBuildRequests();
       currentBuild = build;
       if (limits.buildTimeout === Infinity) return;
@@ -341,8 +345,9 @@ export function createCdnFetcher(
       build.deadlineTimer.unref();
     },
 
-    endBuild() {
+    async endBuild() {
       clearTimeout(currentBuild.deadlineTimer);
+      return (await responseCache?.endBuild()) ?? [];
     },
 
     keepResponseAs(url, response) {

@@ -275,7 +275,6 @@ const packageVersionLockfileWrites = new Map<string, Promise<unknown>>();
 export function createPackageVersionLockfile(settings: PackageVersionLockfileSettings | undefined) {
   // Set by `startBuild` when the build may add entries to the lockfile: it is valid and not frozen.
   let writablePath: string | undefined;
-  let startFailed = false;
 
   return {
     /**
@@ -285,7 +284,6 @@ export function createPackageVersionLockfile(settings: PackageVersionLockfileSet
      */
     async startBuild(workingDirectory: string) {
       writablePath = undefined;
-      startFailed = false;
       if (!settings) return { versionLock: createPackageVersionLock() };
 
       const path = resolve(workingDirectory, settings.path);
@@ -298,7 +296,6 @@ export function createPackageVersionLockfile(settings: PackageVersionLockfileSet
         parsed = String(error);
       }
       if (typeof parsed === "string") {
-        startFailed = true;
         return {
           versionLock: createPackageVersionLock(),
           error: `Cannot read the lockfile that the "lockfile" option names: ${path}. ${parsed}`,
@@ -309,9 +306,6 @@ export function createPackageVersionLockfile(settings: PackageVersionLockfileSet
       const frozenLockfile = settings.frozen ? { path, exists: text !== undefined } : undefined;
       return { versionLock: createPackageVersionLock(parsed, frozenLockfile) };
     },
-
-    /** Reports whether the last `startBuild` gave an error; the build then fails, and nothing needs to be requested for it. */
-    failedAtBuildStart: () => startFailed,
 
     /**
      * Adds the answers that the build recorded to the lockfile, and returns the text of a build

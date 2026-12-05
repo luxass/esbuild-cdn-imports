@@ -100,6 +100,11 @@ export interface CdnImportsContext {
    */
   startBuild: () => Promise<OnStartResult>;
   /**
+   * Whether the build failed at its start, because the `packageJson` option names a file that
+   * cannot be read or the lockfile is not valid. Nothing is requested for such a build.
+   */
+  buildStartFailed: boolean;
+  /**
    * Ends a build: adds the versions that the build got for tags and ranges to the lockfile.
    * Gives a build error when the lockfile cannot be written.
    */
@@ -161,6 +166,7 @@ export function createCdnImportsContext(
     packageVersionLockfile: createPackageVersionLockfile(resolvedOptions.lockfile),
     buildPackageVersions: createBuildPackageVersions(),
     duplicatePackageReports: createDuplicatePackageReports(),
+    buildStartFailed: false,
     warnOnce(text) {
       if (reportedWarnings.has(text)) return undefined;
       reportedWarnings.add(text);
@@ -169,7 +175,6 @@ export function createCdnImportsContext(
     async startBuild() {
       // Each build has its own request limits and its own `buildTimeout` clock.
       cdnFetcher.startBuild();
-      responseCache?.startBuild();
       reportedWarnings.clear();
       // A rebuild reports its own duplicates, and resolves every tag and range again (below).
       context.duplicatePackageReports = createDuplicatePackageReports();
@@ -185,16 +190,16 @@ export function createCdnImportsContext(
       const errors = [projectError, lockfile.error].flatMap((text) =>
         text === undefined ? [] : [{ text }],
       );
+      context.buildStartFailed = errors.length > 0;
       return errors.length ? { errors } : {};
     },
     async endBuild(result) {
-      cdnFetcher.endBuild();
-      const [error, cacheWarnings = []] = await Promise.all([
+      const [error, cacheWarnings] = await Promise.all([
         context.packageVersionLockfile.endBuild(
           context.buildPackageVersions.versionLock,
           result.errors.length > 0,
         ),
-        responseCache?.endBuild(),
+        cdnFetcher.endBuild(),
       ]);
       const warnings = cacheWarnings.map((text) => ({ text }));
       return {

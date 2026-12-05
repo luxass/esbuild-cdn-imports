@@ -147,3 +147,9 @@ export function buildCdnPackageUrl(cdn: CdnName, path: string): string {
   // A module ID is compared as a string, so "^" must be encoded the way a response URL is.
   return new URL(normalizeCdnUrl(cdn, withLeadingSlash)).href;
 }
+
+/** Reads one alias of a CDN build URL, written `from:to` as in `react:preact/compat`. */
+export function readAliasPair(pair: string): [string, string] {
+  const separator = pair.indexOf(":");
+  return [pair.slice(0, separator), pair.slice(separator + 1)];
+}

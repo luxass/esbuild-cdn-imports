@@ -11,7 +11,7 @@ import type {
   ModuleUrlPackage,
   CdnProvider,
 } from "./cdn-provider";
-import { readPlainTextBuildFailureReason } from "./cdn-provider";
+import { readAliasPair, readPlainTextBuildFailureReason } from "./cdn-provider";
 import { isCommonJsImport } from "./package-entries";
 import { ANY_PACKAGE_VERSION } from "./package-versions";
 import { CdnImportsError } from "./plugin-messages";
@@ -37,11 +37,6 @@ function readEsmShBuildFailure({
 // development build ends in ".development.mjs".
 const ESM_SH_BUILD_FILE =
   /^\/(\*)?((?:@[^/@]+\/)?[^/@*]+)@([^/]+)\/(?:X-([\w-]+)\/)?(es\d{4}|esnext|deno|denonext|node)\/(.+?)(\.development)?\.mjs$/u;
-
-function readAliasPair(pair: string): [string, string] {
-  const separator = pair.indexOf(":");
-  return [pair.slice(0, separator), pair.slice(separator + 1)];
-}
 
 /**
  * Decodes the `X-` segment of a build path into build settings. The text has one line for each

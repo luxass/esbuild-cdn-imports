@@ -9,7 +9,7 @@ import type {
   ModuleUrlPackage,
   CdnProvider,
 } from "./cdn-provider";
-import { readPlainTextBuildFailureReason } from "./cdn-provider";
+import { readAliasPair, readPlainTextBuildFailureReason } from "./cdn-provider";
 import { URL_RE } from "./import-specifier";
 import { isCommonJsImport } from "./package-entries";
 import { CdnImportsError } from "./plugin-messages";
@@ -53,11 +53,6 @@ const UNPKG_ESM_MODULE = /^\/((?:@[^/@]+\/)?[^/@]+)@([^/]+)(\/.*)?$/u;
 
 function readList(value: string): string[] {
   return value === "" ? [] : value.split(",");
-}
-
-function readAliasPair(pair: string): [string, string] {
-  const separator = pair.indexOf(":");
-  return [pair.slice(0, separator), pair.slice(separator + 1)];
 }
 
 /**

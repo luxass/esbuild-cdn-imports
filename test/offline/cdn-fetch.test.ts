@@ -241,3 +241,38 @@ describe("the fetcher's answers in one build", () => {
     }
   });
 });
+
+describe("the search for an omitted extension when the CDN fails", () => {
+  // Only a 404 or 410 says that a file does not exist. After a 503 or a lost connection the next
+  // candidate could be another file, or a package of another name.
+  it.each([
+    ["a 503 on every attempt", () => new HttpResponse(null, { status: 503 })],
+    ["a lost connection on every attempt", () => HttpResponse.error()],
+  ])("fails the build after %s, and does not pick the next candidate", async (_name, answer) => {
+    const failing = { url: `${root}/util.js`, response: answer };
+    serve([manifest, failing, failing, failing]);
+    const failure = await context({
+      stdin: { contents: 'import "pkg/util";' },
+      bundle: true,
+      write: false,
+      logLevel: "silent",
+      plugins: [CDNImports(unpkg)],
+    }).then(async (builder) => {
+      try {
+        return await builder.rebuild().then(
+          () => undefined,
+          (error: { errors: { text: string }[] }) => error.errors.map(({ text }) => text),
+        );
+      } finally {
+        await builder.dispose();
+      }
+    });
+    expect(failure).toEqual([expect.stringContaining(`${root}/util.js`)]);
+  });
+});
+
+it("loads an import with an uppercase scheme as the URL that it is", async () => {
+  serve([cdnBody("https://esm.sh/x@1.0.0", "export const actual = 42;")]);
+  const result = await buildCdnCase('export { actual } from "HTTPS://esm.sh/x@1.0.0";', unpkg);
+  expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+});

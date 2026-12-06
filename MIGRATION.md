@@ -259,6 +259,17 @@ CDNImports({ cdn: "esm", build: { dev: true } });
 - **Control characters in messages.** A warning or an error now shows a control character from a package or from a CDN as `\u{…}`.
 - **The lockfile.** A lockfile with a key that holds a control character is now not valid, and the build fails when it starts. Delete the entry that the error names.
 
+### Options that the plugin now checks
+
+Read this if you write the options in JavaScript. TypeScript already rejected these.
+
+- **A misspelled option is an error.** An unknown key at the top level, in a `packages` entry, or in `build`, such as `lockFile` or `packages: { react: { mod: "published" } }`, now throws when you call `CDNImports()`. Version 2 ignored it.
+- **A value of the wrong type is an error**, such as `versions: { react: 19 }`, `exclude: "react"`, or `build: { dev: "false" }`. Version 2 failed later with a `TypeError`, or sent the wrong value to the CDN.
+
+### A CDN that fails while the plugin looks for a file
+
+When an import omits the extension, as in `require("./lib")`, the plugin requests the candidates in turn. Only a 404 or 410 now means that a candidate does not exist. A 503 after its retries, or a connection that fails, is a build error. Version 2 went on to the next candidate, and could bundle another file, or a package of another name.
+
 ## New in version 3
 
 - `mode`: one option for all CDNs. Published files now work on esm.sh too.

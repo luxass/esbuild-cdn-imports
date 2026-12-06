@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 
-import { rethrowCdnImportsError } from "#core/messages";
-import type { CdnFetcher } from "#core/network/fetch";
+import { CdnImportsError, CdnOfflineCacheMissError, rethrowCdnImportsError } from "#core/messages";
+import type { CdnFetcher, CdnResponse } from "#core/network/fetch";
 
 const SCRIPT_FILE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"];
 // ".map" is absent on purpose: core-js publishes modules such as "es.array.map".
@@ -38,6 +38,10 @@ const REQUIRE_PROBE_EXTENSIONS = [".js", ".json", ".node", ".cjs"];
 // plugin for `.vue` or `.svelte` may load such a file itself, and must see no request first.
 const DOTTED_NAME_EXTENSIONS = new Set([".node"]);
 const IMPORT_PROBE_EXTENSIONS = [".js", ".mjs", ".json"];
+// The statuses by which a CDN says that a file does not exist. Any other answer that is not OK,
+// such as a 503 after its retries, says nothing about the file: the next candidate could be
+// another file, or a package of another name, and the bundle would change silently.
+const MISSING_FILE_STATUS = new Set([404, 410]);
 // TypeScript source imports "./impl" and means "./impl.ts". These come first for an import in a
 // TypeScript module, as in TypeScript itself.
 const TYPESCRIPT_PROBE_EXTENSIONS = [".ts", ".tsx"];
@@ -79,6 +83,31 @@ export interface PublishedFileProbe {
   findExistingFile: (url: URL) => Promise<string | undefined>;
 }
 
+/**
+ * Requests a published file and gives its answer, or `undefined` when the file does not
+ * exist: a 404 or 410, or an offline cache miss, which the build that filled the cache got as a
+ * 404. Any other failure throws: after a 503 or a lost connection the next candidate could be
+ * another file, or a package of another name, and the bundle would change silently.
+ */
+export async function fetchPublishedFile(
+  fetcher: CdnFetcher,
+  url: URL,
+): Promise<CdnResponse | undefined> {
+  let response: CdnResponse;
+  try {
+    response = await fetcher.fetch(url, { errorBody: false });
+  } catch (error) {
+    if (error instanceof CdnOfflineCacheMissError) return undefined;
+    rethrowCdnImportsError(error);
+    throw new CdnImportsError(`Failed to fetch CDN module ${url.href}`, { cause: error });
+  }
+  if (response.ok) return response;
+  if (MISSING_FILE_STATUS.has(response.status)) return undefined;
+  throw new CdnImportsError(
+    `Cannot tell whether ${url.href} exists: the CDN answered ${response.status}. Build again when the CDN answers.`,
+  );
+}
+
 /** Tests for the URL of a TypeScript module, by the extension of its path: `.ts`, `.tsx`, `.mts`, or `.cts`. */
 export function isTypeScriptModuleUrl(url: string | undefined): boolean {
   if (!url || !URL.canParse(url)) return false;
@@ -109,16 +138,7 @@ export function createPublishedFileProbe(
   async function findCandidate(url: URL, pathname: string): Promise<string | undefined> {
     const candidate = new URL(url);
     candidate.pathname = pathname;
-    try {
-      // The fetcher retries an overloaded CDN, which must not look like a missing file.
-      const response = await fetcher.fetch(candidate, { errorBody: false });
-      return response.ok ? candidate.href : undefined;
-    } catch (error) {
-      // A request that the `network` or `limits` option stopped is not a missing file.
-      rethrowCdnImportsError(error);
-      // A missed probe does not prevent trying another candidate.
-      return undefined;
-    }
+    return (await fetchPublishedFile(fetcher, candidate)) ? candidate.href : undefined;
   }
 
   /** Returns the first of the paths whose file exists, in order; `undefined` when none does. */

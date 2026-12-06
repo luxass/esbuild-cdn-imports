@@ -201,15 +201,15 @@ The plugin writes a target into every esm.sh build URL. Without a target, esm.sh
 
 These options look alike but do different things:
 
-| Option             | Effect                                                                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `exclude`          | Leaves matching imports in your own files to esbuild or to another plugin. It adds nothing to a CDN request.                                          |
-| esbuild `external` | Leaves matching imports in the output bundle. An entry such as `react` also matches `react@19.1.0`, and an entry can match an `https://` import.      |
-| esbuild `packages` | With `packages: "external"`, the plugin leaves every package import to esbuild, which leaves it in the output bundle. The plugin requests nothing.    |
-| esbuild `alias`    | Replaces one package with another, or with a file, in your own files and in packages. The plugin requests the target.                                 |
-| `build.external`   | Asks the CDN not to put a dependency into its build. If the build still imports it, the plugin resolves it unless esbuild's `external` also lists it. |
-| `versions`         | Sets the version that the plugin requests for a package.                                                                                              |
-| `build.deps`       | Sets the versions of dependencies inside a CDN build.                                                                                                 |
+| Option             | Effect                                                                                                                                                                                                                                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exclude`          | Leaves matching imports in your own files to esbuild or to another plugin. It adds nothing to a CDN request.                                                                                                                                                                                                               |
+| esbuild `external` | Leaves matching imports in the output bundle. An entry such as `react` also matches `react@19.1.0`, and an entry can match an `https://` import. A CDN build still bundles its own copy unless `build.external` lists the package too; on jsDelivr, which takes no `build`, return `external: true` from `resolvePackage`. |
+| esbuild `packages` | With `packages: "external"`, the plugin leaves every package import to esbuild, which leaves it in the output bundle. The plugin requests nothing.                                                                                                                                                                         |
+| esbuild `alias`    | Replaces one package with another, or with a file, in your own files and in packages. The plugin requests the target.                                                                                                                                                                                                      |
+| `build.external`   | Asks the CDN not to put a dependency into its build. If the build still imports it, the plugin resolves it unless esbuild's `external` also lists it.                                                                                                                                                                      |
+| `versions`         | Sets the version that the plugin requests for a package.                                                                                                                                                                                                                                                                   |
+| `build.deps`       | Sets the versions of dependencies inside a CDN build.                                                                                                                                                                                                                                                                      |
 
 ### `versions`
 
@@ -389,7 +389,7 @@ CDNImports({
 
 The published files of `react-dom` call `require("react")`. React is a shared package, so that call uses the build that your own `import "react"` gets. [A `require()` of a shared package](#a-require-of-a-shared-package) describes this rule. To load React as published files too, add `react: { mode: "published" }`.
 
-The plugin reports each case in which the bundle still has a package twice, and the report names the entry to add. [`duplicates`](#duplicates) describes the reports.
+The plugin reports each case in which the bundle still has a package twice, and the report names the entry to add. The one exception is a shared package that a `packages` entry sends to another CDN than the packages that import it, such as `packages: { react: { cdn: "jsdelivr" } }` beside `cdn: "esm"`: the bundle then holds both CDNs' copies, and no report says so. Keep a shared package on the CDN of its importers. [`duplicates`](#duplicates) describes the reports.
 
 | What differs                             | Report       | An entry that the report names                         |
 | ---------------------------------------- | ------------ | ------------------------------------------------------ |
@@ -617,6 +617,7 @@ The request for https://files.example/chain/100.js reached the limit "limits.max
 
 - **`requestTimeout` is for one attempt.** The limit covers the time until the last byte of the body, so a response that never ends does not keep a build waiting. The plugin tries a request that takes too long one more time, and the second attempt gets the whole time again. So a host that sends nothing costs two times the limit for each URL, which is one minute with the default. A request that fails in another way gets up to three attempts, as [Loaders](#loaders) describes. All attempts of one request count together: three in all, and at most two that take too long.
 - **`buildTimeout` is the deadline for all attempts.** After it, a request that is open ends, a request that waits fails, and the plugin makes no new attempt. `buildTimeout` does not stop esbuild itself. To stop a build, use `context.cancel()` of esbuild.
+- **`context.cancel()` and `context.dispose()` wait for the open requests.** esbuild waits for each plugin callback to end, and it tells a plugin nothing about a cancel. So a request that gets no answer ends only at its limit: after two attempts of `requestTimeout`, one minute with the default, or at `buildTimeout`. Set `buildTimeout` to limit how long a cancel can take.
 - **The plugin does not try a request again after a limit or a refused URL.** Only an overloaded CDN, a failed connection, and an attempt that takes too long get another attempt.
 - **`maxRedirects: 0` follows no redirect.** An answer that is a redirect is then a build error that names the setting. Use it only with exact versions: each CDN answers a tag or a range, such as `react@latest`, with a redirect.
 - **`maxResponseBytes` is checked while the body downloads.** A response whose `Content-Length` header names a larger body fails before the download. The size is the size after decompression.
@@ -625,7 +626,7 @@ The request for https://files.example/chain/100.js reached the limit "limits.max
 
 ### `cache`
 
-`cache` keeps the CDN answers that can never change, so that a rebuild or a later build does not request them again. By default the plugin keeps them in memory for the life of the plugin instance. In watch and serve mode, a rebuild then requests only what can change.
+`cache` keeps the CDN answers that can never change, so that a rebuild or a later build does not request them again. By default the plugin keeps them in memory for one esbuild `build()` call, or for the life of one esbuild `context()` with all its rebuilds. In watch and serve mode, a rebuild then requests only what can change.
 
 ```js
 // Also keep answers on disk, for later builds and for CI.
@@ -651,7 +652,7 @@ These rules apply:
 - **The [`lockfile`](#lockfile) keeps the rest.** The cache does not know what `latest` means tomorrow. With a lockfile and a warm cache, a build makes no request at all.
 - **The options of the build apply to a kept answer.** If [`network`](#network) refuses its URL or the final URL after its redirects, the build fails as if it had requested it. A kept answer above `limits.maxResponseBytes` fails too, and it counts toward `limits.maxTotalBytes`. It does not count as a request for `maxRequests`.
 - **Each entry is two files** in the subdirectory `v1`, named by the SHA-256 of the URL: the body, and a JSON file with the URL, the final URL, the content type, the size, and the SHA-256 of the body. The plugin writes each file under a temporary name and renames it. An entry whose body does not match its hash, or whose files are damaged, is a miss, and the next build replaces it. Builds and processes can share one directory.
-- **The plugin removes nothing.** The directory grows with each new version. To clear it, delete the directory.
+- **The plugin removes nothing.** The directory grows with each new version. To clear it, delete the directory. Delete it too after a build behind a proxy or captive portal that answered with its own page: the cache keeps any answer with status 200 for an exact version.
 - **A disk that cannot be written is no error.** The build reports one warning and keeps answers in memory only.
 - **Set `debug: true`** to see each answer that comes from the cache, each miss, and each answer that the plugin keeps.
 
@@ -815,12 +816,14 @@ On jsDelivr, the plugin always requests a stylesheet or other non-JavaScript fil
 
 esm.sh builds every JavaScript path unless the request has `?raw`. In `published` mode on esm.sh, the plugin adds `?raw` to each file URL. A `package.json` request needs no `?raw`.
 
+Published files of a package such as React choose their production or development build from `process.env.NODE_ENV`. esbuild sets it to `"development"` unless you minify, so set it yourself: `define: { "process.env.NODE_ENV": '"production"' }`. A CDN build already comes in production mode, so without that setting the same project can bundle React's development build on one CDN or mode and its production build on another.
+
 esbuild cannot turn a `require()` of a Node builtin into an `import` in ESM output, so a Node bundle of CommonJS packages in `format: "esm"` fails at run time with `Dynamic require of "tty" is not supported`. This happens without the plugin too. Use `format: "cjs"`, or add a `createRequire` banner:
 
 ```js
 banner: {
-  js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);';
-}
+  js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+},
 ```
 
 **Full URLs.** An import of an `https://` URL is loaded as written. Relative imports inside it resolve against the final response URL. The plugin reads no `package.json` for it, so `browser` and `imports` maps do not apply to that file. Two imports of a URL are not loaded: one that esbuild's `external` option matches, and a `url()` token in a stylesheet.
@@ -855,12 +858,14 @@ esbuild asks the plugins in the order of the `plugins` list, and the first answe
 If another plugin provides a module with such a name, register that plugin before this one:
 
 ```js
-plugins: [virtualModules(), CDNImports()];
+plugins: [virtualModules(), CDNImports()],
 ```
 
 If you cannot change the order, list the name in [`exclude`](#exclude): `exclude: ["app-config", "virtual:config"]`. The plugin then leaves the import to the plugins after it.
 
 One case needs neither. A plugin that maps a name to a file on disk works in each position, because the plugin asks esbuild and the plugins after it whether a name is a [file of your project](#how-imports-resolve).
+
+Use one `CDNImports()` in a build. Two instances share esbuild's `cdn-imports` namespace, so the first one loads every CDN module, also those that the second one resolved, with its own `network`, `limits`, `cache`, and loaders. To send some packages elsewhere, use [`packages`](#packages) or [`resolvePackage`](#resolvepackage) in the one instance.
 
 ## Loaders
 
@@ -950,14 +955,14 @@ These rules apply:
 - **Set `limits`.** The defaults are for a build of your own code. Choose values for the largest build that your service accepts. [`limits`](#limits) describes each setting.
 - **Set `packageJson: false`.** With the default, the plugin reads the nearest `package.json` at or above the directory of the source. In a service that is the `package.json` of the service, and its ranges then select the versions of the user's imports.
 - **Do not set `lockfile`.** The lockfile is a file that builds write. A build of one user would write entries that the build of another user reads.
-- **Decide how long a plugin instance lives.** The memory cache of [`cache`](#cache) keeps each answer for the life of the instance, and it never removes one. Create the plugin for each build, as the example does, or set `cache: false` for an instance that serves many builds.
+- **Decide how long an esbuild context lives.** The memory cache of [`cache`](#cache) keeps each answer for one `build()` call, or for the life of one esbuild `context()`, and it never removes one. Create the plugin for each build, as the example does, or set `cache: false` for an instance that serves many builds.
 - **A disk cache can serve all users.** It keeps only answers that can never change, and each build checks a kept answer against its own `network` and `limits`. It grows with each new package version, so give it a disk of its own and delete it from time to time.
 - **Give esbuild the source through `stdin` without a `resolveDir`.** The plugin leaves a relative import, and an import that is no package name, to esbuild. With a `resolveDir`, or with an entry point on disk, esbuild reads those files from the disk of the service.
 - **Do not set esbuild's `alias` to a file path.** esbuild resolves the target of an alias in the working directory of the service, also for source from `stdin`. With `alias: { config: "./config" }`, the source of a user can import `config/../../secret.txt`, and esbuild reads that file. This is esbuild's own rule, with the plugin and without it. An alias that names a package, such as `react: "preact/compat"`, is safe: the plugin checks the import.
 - **Do not use `resolvePackage` as a filter for requests.** The hook sees package requests only. A URL import, a file that a CDN build names by path, and a relative import do not reach it. `network.hosts` is the filter. If the hook returns a `url`, that URL is checked like any other request. `importer.package` is the `name` of a `package.json` that a CDN served, and the plugin does not verify it.
 - **Decide what a user sees of a build error.** esbuild quotes the line of a module that does not parse. With `hosts: "cdn"`, that line is from a CDN.
 - **Keep `debug` off.** The debug log prints each URL and each answer of the hook.
-- **Limit the build process itself.** esbuild parses each module that the plugin downloads. The options of the plugin do not limit the memory and the time of esbuild. Run the build with a limit on both, and stop a build with `context.cancel()` of esbuild.
+- **Limit the build process itself.** esbuild parses each module that the plugin downloads. The options of the plugin do not limit the memory and the time of esbuild. Run the build with a limit on both, and stop a build with `context.cancel()` of esbuild. Set `buildTimeout` too: a cancel waits for the open requests of the plugin.
 
 The plugin is not a sandbox. It bundles code and does not run it. The bundle is still code from the user and from npm packages, so run it only where such code can do no harm.
 

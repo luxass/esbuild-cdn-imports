@@ -545,3 +545,28 @@ describe("assetNames and publicPath for a file of a package", () => {
     expect(readCdnCaseValue(outputText(result, "stdin.js"))).toBe(true);
   });
 });
+
+describe('import attributes: with { type: "text" } and { type: "bytes" }', () => {
+  // esbuild gives a file on disk with these attributes as a string and as a Uint8Array.
+  const url = "https://unpkg.com/m@1.0.0/mod.js";
+
+  it("loads a module as its text", async () => {
+    serve([cdnBody(url, "export default 42;")]);
+    const result = await buildFeature(
+      `import text from "${url}" with { type: "text" }; export const actual = text;`,
+      unpkg.options,
+      runnable,
+    );
+    expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe("export default 42;");
+  });
+
+  it("loads a module as its bytes", async () => {
+    serve([cdnBody(url, "export default 42;")]);
+    const result = await buildFeature(
+      `import bytes from "${url}" with { type: "bytes" }; export const actual = bytes.length;`,
+      unpkg.options,
+      { ...runnable, target: "node22" },
+    );
+    expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(18);
+  });
+});

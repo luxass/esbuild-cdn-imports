@@ -1,4 +1,4 @@
-import { isJsonObject, listQuoted } from "#core/messages";
+import { checkOptionKeys, isJsonObject, listQuoted } from "#core/messages";
 import type {
   CdnName,
   DuplicatesReport,
@@ -69,8 +69,64 @@ function validateCdnBuildBundle(bundle: unknown, source: string): void {
 
 const ABSOLUTE_HTTP_URL = /^https?:\/\//iu;
 
+const OPTION_KEYS = [
+  "cdn",
+  "mode",
+  "build",
+  "versions",
+  "packageJson",
+  "lockfile",
+  "packages",
+  "resolvePackage",
+  "duplicates",
+  "exclude",
+  "defaultLoader",
+  "relativeImportsHandler",
+  "debug",
+  "network",
+  "limits",
+  "cache",
+  // Removed in version 3; checked with a message that names the replacement.
+  "useJsdelivrEsm",
+  "cdnOptions",
+];
+const BUILD_KEYS = ["target", "conditions", "deps", "alias", "dev", "external", "bundle"];
+const PACKAGE_SETTINGS_KEYS = ["cdn", "mode", "build"];
+
+function rejectOption(option: string, value: unknown, use: string): never {
+  throw new Error(
+    `Unknown setting in the "${option}" option: ${describeValue(value)}. Use ${use}.`,
+  );
+}
+
+const isStringList = (value: unknown) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+
+// A JavaScript caller can pass any value. A wrong type in `build` would change the CDN URL
+// without a word, as dev: "false" does, and a misspelled key would be ignored.
+function validateCdnBuildShape(build: unknown, option: string): void {
+  if (build === undefined) return;
+  if (!isJsonObject(build)) rejectOption(option, build, "an object such as { dev: true }");
+  checkOptionKeys(option, build, BUILD_KEYS);
+  const { conditions, deps, alias, dev, external } = build;
+  if (conditions !== undefined && !isStringList(conditions)) {
+    rejectOption(`${option}.conditions`, conditions, 'a list of names, such as ["worker"]');
+  }
+  if (deps !== undefined && !isStringList(deps)) {
+    rejectOption(`${option}.deps`, deps, 'a list of packages, such as ["react@19.1.0"]');
+  }
+  if (external !== undefined && external !== true && !isStringList(external)) {
+    rejectOption(`${option}.external`, external, 'true or a list of packages, such as ["react"]');
+  }
+  if (alias !== undefined && !(isJsonObject(alias) && isStringList(Object.values(alias)))) {
+    rejectOption(`${option}.alias`, alias, 'an object such as { react: "preact/compat" }');
+  }
+  if (dev !== undefined && typeof dev !== "boolean")
+    rejectOption(`${option}.dev`, dev, "true or false");
+}
+
 // JSON has no text for a function, a symbol, or a bigint.
-function describeHookValue(value: unknown): string {
+function describeValue(value: unknown): string {
   const type = typeof value;
   return type === "function" || type === "symbol" || type === "bigint"
     ? `a ${type}`
@@ -89,7 +145,7 @@ export function validatePackageResolveOverride(
 ): PackageResolveOverride {
   if (!isJsonObject(returned)) {
     throw new Error(
-      `Unknown return value: ${describeHookValue(returned)}. Return an object such as { cdn: "jsdelivr" }, or nothing.`,
+      `Unknown return value: ${describeValue(returned)}. Return an object such as { cdn: "jsdelivr" }, or nothing.`,
     );
   }
   const { version, cdn, mode, build, url, external } = returned as Record<string, unknown>;
@@ -97,14 +153,14 @@ export function validatePackageResolveOverride(
   // A number, as in `version: 19`, would otherwise reach the version rule, which reads strings.
   if (version !== undefined && (typeof version !== "string" || version === "")) {
     throw new Error(
-      `Unknown version in the "version" field: ${describeHookValue(version)}. Use an exact version, a range, or a tag, such as "19.1.0", "^19.0.0", or "latest".`,
+      `Unknown version in the "version" field: ${describeValue(version)}. Use an exact version, a range, or a tag, such as "19.1.0", "^19.0.0", or "latest".`,
     );
   }
   validateCdnName(cdn, 'the "cdn" field');
   validatePackageMode(mode, 'the "mode" field');
   if (build !== undefined && !isJsonObject(build)) {
     throw new Error(
-      `Unknown build settings in the "build" field: ${describeHookValue(build)}. Use an object such as { dev: true }.`,
+      `Unknown build settings in the "build" field: ${describeValue(build)}. Use an object such as { dev: true }.`,
     );
   }
   const requestCdn = (cdn as CdnName | undefined) ?? settings.cdn;
@@ -129,12 +185,12 @@ export function validatePackageResolveOverride(
     (typeof url !== "string" || !ABSOLUTE_HTTP_URL.test(url) || !URL.canParse(url))
   ) {
     throw new Error(
-      `Unknown URL in the "url" field: ${describeHookValue(url)}. Use an absolute http: or https: URL, such as "https://example.com/react.js".`,
+      `Unknown URL in the "url" field: ${describeValue(url)}. Use an absolute http: or https: URL, such as "https://example.com/react.js".`,
     );
   }
   if (external !== undefined && typeof external !== "boolean") {
     throw new Error(
-      `Unknown external setting in the "external" field: ${describeHookValue(external)}. Use true or false.`,
+      `Unknown external setting in the "external" field: ${describeValue(external)}. Use true or false.`,
     );
   }
   // One import cannot be a module in the bundle and an import that stays outside it.
@@ -149,6 +205,15 @@ export function validatePackageResolveOverride(
 /** Rejects options that version 3 removed, unknown `cdn`, `mode`, `duplicates`, `packageJson`, `lockfile`, `resolvePackage`, and `build.target` values, and `build` on jsDelivr. */
 export function validateCdnImportsOptions(options: Options | undefined): void {
   if (options === undefined) return;
+  if (!isJsonObject(options as unknown)) {
+    throw new Error(`Unknown options: ${describeValue(options)}. Pass an object, or nothing.`);
+  }
+  const unknownOption = Object.keys(options).find((key) => !OPTION_KEYS.includes(key));
+  if (unknownOption !== undefined) {
+    throw new Error(
+      `Unknown option ${JSON.stringify(unknownOption)}. Use one of ${listQuoted(OPTION_KEYS.slice(0, -2))}.`,
+    );
+  }
 
   // A JavaScript caller, or a config written for version 2, can still pass the removed options.
   const removed = options as { useJsdelivrEsm?: unknown; cdnOptions?: unknown };
@@ -176,9 +241,26 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
   const resolvePackage: unknown = options.resolvePackage;
   if (resolvePackage !== undefined && typeof resolvePackage !== "function") {
     throw new Error(
-      `Unknown resolvePackage setting in the "resolvePackage" option: ${JSON.stringify(resolvePackage)}. Use a function that takes a package request and returns an override, or nothing.`,
+      `Unknown resolvePackage setting in the "resolvePackage" option: ${describeValue(resolvePackage)}. Use a function that takes a package request and returns an override, or nothing.`,
     );
   }
+  for (const [name, version] of Object.entries(options.versions ?? {})) {
+    if (typeof version !== "string" || version === "") {
+      rejectOption(
+        `versions[${JSON.stringify(name)}]`,
+        version,
+        'a version, range, or tag, such as "19.1.0"',
+      );
+    }
+  }
+  if (options.exclude !== undefined && !isStringList(options.exclude)) {
+    rejectOption("exclude", options.exclude, 'a list of packages, such as ["react"]');
+  }
+  const handler: unknown = options.relativeImportsHandler;
+  if (handler !== undefined && typeof handler !== "function") {
+    rejectOption("relativeImportsHandler", handler, "a function");
+  }
+  validateCdnBuildShape(options.build, "build");
   const globalCdn = options.cdn ?? "esm";
   const globalTarget: unknown = options.build?.target;
   validateJsdelivrHasNoBuildOptions(globalCdn, options.build, 'the "build" option');
@@ -187,6 +269,10 @@ export function validateCdnImportsOptions(options: Options | undefined): void {
 
   for (const [key, settings] of Object.entries(options.packages ?? {})) {
     const option = `packages[${JSON.stringify(key)}]`;
+    if (!isJsonObject(settings as unknown))
+      rejectOption(option, settings, 'an object such as { mode: "published" }');
+    checkOptionKeys(option, settings, PACKAGE_SETTINGS_KEYS);
+    validateCdnBuildShape(settings.build, `${option}.build`);
     validateCdnName(settings.cdn, `the "${option}.cdn" option`);
     validatePackageMode(settings.mode, `the "${option}.mode" option`);
     const packageCdn = settings.cdn ?? globalCdn;

@@ -190,7 +190,13 @@ function copyCdnBuildOptions(build: CdnBuildOptions): CdnBuildOptions {
 }
 
 function describeHookFailure(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) return error.message;
+  // A hook can throw a value with no text, such as Object.create(null), and String() of it throws.
+  try {
+    return String(error);
+  } catch {
+    return "a value that has no text";
+  }
 }
 
 /**

@@ -1,3 +1,5 @@
+import { resolve, sep } from "node:path";
+
 import { createCdnImportsContext } from "#core/context";
 import {
   loadSharedPackageCommonJsView,
@@ -16,7 +18,7 @@ import {
 } from "#core/resolve/published-package";
 import { resolveSourceImport } from "#core/resolve/source-import";
 import { isExternalImport, URL_RE } from "#core/resolve/specifier";
-import type { OnResolveArgs, OnResolveResult, Plugin } from "esbuild";
+import type { OnLoadResult, OnResolveArgs, OnResolveResult, Plugin } from "esbuild";
 
 export type {
   CdnBuildOptions,
@@ -32,6 +34,12 @@ export type { NetworkOptions, NetworkProtocol } from "#core/network/policy";
 export type { LimitsOptions } from "#core/network/limits";
 export type { CacheOptions } from "#core/network/cache";
 export type { LockfileOptions } from "#core/versions/lockfile";
+
+// An absolute path that no file system holds: the root, then a name that says what it is for.
+const CDN_MODULE_DIRECTORY = resolve(
+  sep,
+  "esbuild-plugin-cdn-imports: a CDN module has no directory",
+);
 
 /** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {
@@ -94,6 +102,13 @@ export function CDNImports(options?: Options): Plugin {
         emittedFile(args, await resolveSourceImport(context, args)),
       );
 
+      // A module from a CDN has no directory on disk. Without one, esbuild expands a dynamic
+      // require("./" + name) in it against the working directory, and bundles local files. A
+      // directory that does not exist makes such a require the build error that it is without
+      // the plugin.
+      const withoutDirectory = <Result extends OnLoadResult | undefined>(result: Result) =>
+        result && "contents" in result ? { ...result, resolveDir: CDN_MODULE_DIRECTORY } : result;
+
       // A module that a package's browser field maps to false is an empty CommonJS module.
       build.onLoad({ filter: /.*/, namespace: DISABLED_MODULE_NAMESPACE }, () => ({
         contents: DISABLED_MODULE_CONTENTS,
@@ -102,11 +117,11 @@ export function CDNImports(options?: Options): Plugin {
 
       // A require() of a shared package gets a generated module that hands it the CDN build.
       build.onLoad({ filter: /.*/, namespace: SHARED_PACKAGE_COMMONJS_VIEW_NAMESPACE }, (args) =>
-        loadSharedPackageCommonJsView(args),
+        withoutDirectory(loadSharedPackageCommonJsView(args)),
       );
 
-      build.onLoad({ filter: /.*/, namespace: "cdn-imports" }, (args) =>
-        loadCdnModule(context, args),
+      build.onLoad({ filter: /.*/, namespace: "cdn-imports" }, async (args) =>
+        withoutDirectory(await loadCdnModule(context, args)),
       );
     },
   };

@@ -869,6 +869,10 @@ Use one `CDNImports()` in a build. Two instances share esbuild's `cdn-imports` n
 
 ## Loaders
 
+Each request names the plugin in its `User-Agent` header, `esbuild-plugin-cdn-imports`. esm.sh answers by that header: to Node's own `fetch` it serves a JSON file as a JavaScript module, which a bundler cannot read as JSON.
+
+A module from a CDN has no directory on your disk. A dynamic `require("./" + name)` in it is a build error, as esbuild gives for such a `require()` that it cannot expand. The plugin never lets esbuild look for the files of such a `require()` in your working directory.
+
 The plugin chooses the esbuild loader for each downloaded module from the final response URL:
 
 1. The `type` attribute of the import. `import data from "https://example.com/settings" with { type: "json" }` uses the JSON loader, whatever the URL and the content type are.

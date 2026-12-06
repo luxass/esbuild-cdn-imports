@@ -6,7 +6,12 @@ import { HttpResponse } from "msw";
 import { expect, it, describe } from "vitest";
 
 import { CDNImports } from "../../src/index";
-import { buildCdnCase, readCdnCaseValue } from "./build-cdn-case";
+import {
+  buildCdnCase,
+  buildCdnCaseFailure,
+  readCdnCaseValue,
+  readErrorTexts,
+} from "./build-cdn-case";
 import { cdnBody, cdnManifest, useCdnHttp, cdnMissing } from "./cdn-http";
 
 const serve = useCdnHttp();
@@ -275,4 +280,38 @@ it("loads an import with an uppercase scheme as the URL that it is", async () =>
   serve([cdnBody("https://esm.sh/x@1.0.0", "export const actual = 42;")]);
   const result = await buildCdnCase('export { actual } from "HTTPS://esm.sh/x@1.0.0";', unpkg);
   expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+});
+
+it("names the plugin in the User-Agent header of each request", async () => {
+  // esm.sh serves a JSON file as a JavaScript module to the User-Agent of Node's fetch.
+  const userAgents: string[] = [];
+  serve([
+    {
+      url: "https://esm.sh/x@1.0.0",
+      response: () => new HttpResponse("export const actual = 42;"),
+    },
+  ]);
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    userAgents.push(new Headers(init?.headers).get("user-agent") ?? "");
+    return original(input, init);
+  }) as typeof fetch;
+  try {
+    const result = await buildCdnCase('export { actual } from "https://esm.sh/x@1.0.0";', unpkg);
+    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toBe(42);
+  } finally {
+    globalThis.fetch = original;
+  }
+  expect(userAgents).toEqual(["esbuild-plugin-cdn-imports"]);
+});
+
+it("does not expand a dynamic require() in a CDN module against the working directory", async () => {
+  // Without a directory for the module, esbuild expanded require("./" + name) against the
+  // current directory and bundled its files: here the files of this repository.
+  serve([cdnBody(`${root}/dynamic.js`, 'module.exports = require("./" + globalThis.name);')]);
+  const failure = await buildCdnCaseFailure(`import "${root}/dynamic.js";`, unpkg, {
+    platform: "node",
+    format: "esm",
+  });
+  expect(readErrorTexts(failure)).toEqual(['Could not resolve require("./**/*")']);
 });

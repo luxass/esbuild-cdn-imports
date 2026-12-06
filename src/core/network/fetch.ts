@@ -14,6 +14,10 @@ const ATTEMPTS = 3;
 const TIMEOUT_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 150;
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
+// esm.sh answers by User-Agent. To Node's fetch ("node") and to Deno it serves a JSON file as a
+// JavaScript module, `export default {...}`, which a bundler reads as broken JSON. A fixed name
+// gets the file itself, and the same answer on every runtime that runs the build.
+const CDN_REQUEST_USER_AGENT = "esbuild-plugin-cdn-imports";
 
 /** A response whose body the plugin has read in full, within the limits of the build. */
 export interface CdnResponse {
@@ -266,7 +270,11 @@ export function createCdnFetcher(
       for (let redirects = 0; ; redirects += 1) {
         checkRequestUrl(build, url, redirectedFrom);
         // "manual", so that the next step is checked like a request before it is made.
-        const response = await fetch(url, { redirect: "manual", signal });
+        const response = await fetch(url, {
+          redirect: "manual",
+          signal,
+          headers: { "user-agent": CDN_REQUEST_USER_AGENT },
+        });
         if (!isRedirect(response)) {
           // The fragment is not part of what a server answers for.
           const responseUrl = new URL(url);

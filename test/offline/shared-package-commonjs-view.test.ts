@@ -998,11 +998,11 @@ describe.each(compiledConsumerCases)(
 );
 
 describe("a build that cannot have a view", () => {
-  it("leaves a build with a top-level await to esbuild, whose require() returns before the await ends", async () => {
-    // esbuild cannot give a require() a module that is not ready when the call returns. Up to
-    // 0.27 it failed the build; since 0.28 it builds the module as a lazy async init, and the
-    // require() reads its exports before the await ends. The view adds nothing to either. The
-    // setting that avoids the view is mode: "published" for the package.
+  it("leaves a build with a top-level await to esbuild", async () => {
+    // esbuild cannot give a require() a module that is not ready when the call returns. Older
+    // versions fail the build; 0.28 builds the module as a lazy async init, and the require()
+    // reads its exports before the await ends. The view changes neither. The setting that
+    // avoids the view is mode: "published" for the package.
     serve(
       cdnBuildRoutes(
         jsdelivr,
@@ -1010,13 +1010,20 @@ describe("a build that cannot have a view", () => {
         "const value = await Promise.resolve(42); export { value };",
       ),
     );
-    const result = await buildCdnCase(
+    const outcome = await buildCdnCaseWithWarnings(
       'export const actual = require("pkg@1.0.0").value;',
       jsdelivr.options,
       { format: "esm", target: "es2022" },
+    ).then(
+      async (result) => (await importEsmText(result.outputFiles?.[0]?.text ?? "")).actual,
+      (failure: { errors: { text: string }[] }) => failure.errors.map(({ text }) => text),
     );
-    const bundle = await importEsmText(result.outputFiles?.[0]?.text ?? "");
-    expect(bundle.actual).toBeUndefined();
+    // Either esbuild's error for such a require(), or a value read before the await ends.
+    if (Array.isArray(outcome)) {
+      expect(outcome).toEqual([expect.stringContaining("contains a top-level await")]);
+    } else {
+      expect(outcome).toBeUndefined();
+    }
   });
 });
 

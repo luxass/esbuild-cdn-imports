@@ -60,7 +60,12 @@ async function writeFileAtomically(path: string, data: string | Uint8Array): Pro
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, data);
-    await rename(temporary, path);
+    await rename(temporary, path).catch(async (error: unknown) => {
+      // Windows refuses to replace a file that another process is renaming or reading. That
+      // process wrote the same answer, and a read checks the hash, so the file can stay.
+      if (!existsSync(path)) throw error;
+      await rm(temporary, { force: true });
+    });
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => {});
     throw error;

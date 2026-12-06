@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url";
+
 import type { BuildOptions, Platform } from "esbuild";
 import { build } from "esbuild";
 import { HttpResponse } from "msw";
@@ -254,10 +256,9 @@ describe("a URL as the specifier", () => {
   // esbuild behaviour: esbuild 0.25 resolves no "file:" URL, with the plugin or without it.
   it("fails in esbuild for a file: URL, and the plugin requests nothing", async () => {
     await project.write({ "local.js": "export const actual = 42;" });
-    const errors = await buildErrors(
-      buildFeature(`import "file://${project.path("local.js")}";`, unpkg.options, runnable),
-    );
-    expect(errors).toEqual([`Could not resolve "file://${project.path("local.js")}"`]);
+    const url = pathToFileURL(project.path("local.js")).href;
+    const errors = await buildErrors(buildFeature(`import "${url}";`, unpkg.options, runnable));
+    expect(errors).toEqual([`Could not resolve "${url}"`]);
   });
 
   // README, "How imports resolve": inside a package, an import such as "cloudflare:email"

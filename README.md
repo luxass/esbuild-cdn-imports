@@ -617,6 +617,7 @@ The request for https://files.example/chain/100.js reached the limit "limits.max
 
 - **`requestTimeout` is for one attempt.** The limit covers the time until the last byte of the body, so a response that never ends does not keep a build waiting. The plugin tries a request that takes too long one more time, and the second attempt gets the whole time again. So a host that sends nothing costs two times the limit for each URL, which is one minute with the default. A request that fails in another way gets up to three attempts, as [Loaders](#loaders) describes. All attempts of one request count together: three in all, and at most two that take too long.
 - **`buildTimeout` is the deadline for all attempts.** After it, a request that is open ends, a request that waits fails, and the plugin makes no new attempt. `buildTimeout` does not stop esbuild itself. To stop a build, use `context.cancel()` of esbuild.
+- **`context.cancel()` and `context.dispose()` wait for the open requests.** esbuild waits for each plugin callback to end, and it tells a plugin nothing about a cancel. So a request that gets no answer ends only at its limit: after two attempts of `requestTimeout`, one minute with the default, or at `buildTimeout`. Set `buildTimeout` to limit how long a cancel can take.
 - **The plugin does not try a request again after a limit or a refused URL.** Only an overloaded CDN, a failed connection, and an attempt that takes too long get another attempt.
 - **`maxRedirects: 0` follows no redirect.** An answer that is a redirect is then a build error that names the setting. Use it only with exact versions: each CDN answers a tag or a range, such as `react@latest`, with a redirect.
 - **`maxResponseBytes` is checked while the body downloads.** A response whose `Content-Length` header names a larger body fails before the download. The size is the size after decompression.
@@ -864,6 +865,8 @@ If you cannot change the order, list the name in [`exclude`](#exclude): `exclude
 
 One case needs neither. A plugin that maps a name to a file on disk works in each position, because the plugin asks esbuild and the plugins after it whether a name is a [file of your project](#how-imports-resolve).
 
+Use one `CDNImports()` in a build. Two instances share esbuild's `cdn-imports` namespace, so the first one loads every CDN module, also those that the second one resolved, with its own `network`, `limits`, `cache`, and loaders. To send some packages elsewhere, use [`packages`](#packages) or [`resolvePackage`](#resolvepackage) in the one instance.
+
 ## Loaders
 
 The plugin chooses the esbuild loader for each downloaded module from the final response URL:
@@ -959,7 +962,7 @@ These rules apply:
 - **Do not use `resolvePackage` as a filter for requests.** The hook sees package requests only. A URL import, a file that a CDN build names by path, and a relative import do not reach it. `network.hosts` is the filter. If the hook returns a `url`, that URL is checked like any other request. `importer.package` is the `name` of a `package.json` that a CDN served, and the plugin does not verify it.
 - **Decide what a user sees of a build error.** esbuild quotes the line of a module that does not parse. With `hosts: "cdn"`, that line is from a CDN.
 - **Keep `debug` off.** The debug log prints each URL and each answer of the hook.
-- **Limit the build process itself.** esbuild parses each module that the plugin downloads. The options of the plugin do not limit the memory and the time of esbuild. Run the build with a limit on both, and stop a build with `context.cancel()` of esbuild.
+- **Limit the build process itself.** esbuild parses each module that the plugin downloads. The options of the plugin do not limit the memory and the time of esbuild. Run the build with a limit on both, and stop a build with `context.cancel()` of esbuild. Set `buildTimeout` too: a cancel waits for the open requests of the plugin.
 
 The plugin is not a sandbox. It bundles code and does not run it. The bundle is still code from the user and from npm packages, so run it only where such code can do no harm.
 

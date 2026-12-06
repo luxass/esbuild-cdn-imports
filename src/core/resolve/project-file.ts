@@ -71,7 +71,8 @@ export async function findProjectFile(
       importer: args.importer,
       namespace: args.namespace,
       resolveDir: args.resolveDir,
-      with: args.with,
+      // esbuild before 0.21 rejects the key; only an import with attributes needs it.
+      ...(args.with && Object.keys(args.with).length > 0 ? { with: args.with } : {}),
       pluginData: PROJECT_FILE_QUESTION,
     });
   } finally {

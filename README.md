@@ -651,7 +651,7 @@ These rules apply:
 - **A tag or a range redirects to an exact version.** The plugin keeps that answer under the final URL only. The `package.json` that answers a tag is also kept as the `package.json` of the exact version that it names.
 - **The [`lockfile`](#lockfile) keeps the rest.** The cache does not know what `latest` means tomorrow. With a lockfile and a warm cache, a build makes no request at all.
 - **The options of the build apply to a kept answer.** If [`network`](#network) refuses its URL or the final URL after its redirects, the build fails as if it had requested it. A kept answer above `limits.maxResponseBytes` fails too, and it counts toward `limits.maxTotalBytes`. It does not count as a request for `maxRequests`.
-- **Each entry is two files** in the subdirectory `v1`, named by the SHA-256 of the URL: the body, and a JSON file with the URL, the final URL, the content type, the size, and the SHA-256 of the body. The plugin writes each file under a temporary name and renames it. An entry whose body does not match its hash, or whose files are damaged, is a miss, and the next build replaces it. Builds and processes can share one directory.
+- **Each entry is two files** in the subdirectory `v2`, named by the SHA-256 of the URL: the body, and a JSON file with the URL, the final URL, the content type, the size, and the SHA-256 of the body. The plugin writes each file under a temporary name and renames it. An entry whose body does not match its hash, or whose files are damaged, is a miss, and the next build replaces it. Builds and processes can share one directory.
 - **The plugin removes nothing.** The directory grows with each new version. To clear it, delete the directory. Delete it too after a build behind a proxy or captive portal that answered with its own page: the cache keeps any answer with status 200 for an exact version.
 - **A disk that cannot be written is no error.** The build reports one warning and keeps answers in memory only.
 - **Set `debug: true`** to see each answer that comes from the cache, each miss, and each answer that the plugin keeps.
@@ -868,6 +868,10 @@ One case needs neither. A plugin that maps a name to a file on disk works in eac
 Use one `CDNImports()` in a build. Two instances share esbuild's `cdn-imports` namespace, so the first one loads every CDN module, also those that the second one resolved, with its own `network`, `limits`, `cache`, and loaders. To send some packages elsewhere, use [`packages`](#packages) or [`resolvePackage`](#resolvepackage) in the one instance.
 
 ## Loaders
+
+Each request names the plugin in its `User-Agent` header, `esbuild-plugin-cdn-imports`. esm.sh answers by that header: to Node's own `fetch` it serves a JSON file as a JavaScript module, which a bundler cannot read as JSON.
+
+A module from a CDN has no directory on your disk. A dynamic `require("./" + name)` in it is a build error, as esbuild gives for such a `require()` that it cannot expand. The plugin never lets esbuild look for the files of such a `require()` in your working directory.
 
 The plugin chooses the esbuild loader for each downloaded module from the final response URL:
 

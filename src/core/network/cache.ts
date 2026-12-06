@@ -14,11 +14,9 @@ type KeptResponseFields = Pick<CdnResponse, "status" | "url" | "contentType" | "
 
 /**
  * The version of the files in the cache directory. A plugin version that writes another form
- * uses another subdirectory, so that it never reads files that it does not understand. 2: the
- * plugin sends its own User-Agent, and version 1 may hold JSON files that esm.sh served as
- * JavaScript to Node's fetch.
+ * uses another subdirectory, so that it never reads files that it does not understand.
  */
-const DISK_CACHE_FORMAT = 2;
+const DISK_CACHE_FORMAT = 1;
 
 /** The metadata file of one entry. The body is a file beside it. */
 interface DiskCacheEntryMetadata {

@@ -354,7 +354,7 @@ function buildWithCache(code: string, plugin: Options, options: BuildOptions = {
 const entryName = (url: string) => createHash("sha256").update(url).digest("hex");
 
 const entryPath = (url: string, extension: "json" | "body") =>
-  project.path("cache", "v2", `${entryName(url)}.${extension}`);
+  project.path("cache", "v1", `${entryName(url)}.${extension}`);
 
 /** Fills the cache with `dep@1.0.0` and checks the ledger of that first build. */
 async function fillCache(plugin: Options = {}) {
@@ -376,7 +376,7 @@ describe("the disk cache", () => {
 
   it("writes a metadata file and a body for each URL, and no temporary file", async () => {
     await fillCache();
-    const files = (await readdir(project.path("cache", "v2"))).sort();
+    const files = (await readdir(project.path("cache", "v1"))).sort();
     expect(files).toEqual(
       [
         `${entryName(entry)}.body`,
@@ -390,7 +390,7 @@ describe("the disk cache", () => {
       unknown
     >;
     expect(metadata).toMatchObject({
-      format: 2,
+      format: 1,
       url: entry,
       responseUrl: entry,
       status: 200,
@@ -442,7 +442,7 @@ describe("the disk cache", () => {
       writers.forEach((writer, index) => writer.write(entry, kept(bodies[index] ?? "")));
     }
     expect(await Promise.all(writers.map((writer) => writer.endBuild()))).toEqual([[], []]);
-    const leftovers = (await readdir(project.path("cache", "v2"))).filter((name) =>
+    const leftovers = (await readdir(project.path("cache", "v1"))).filter((name) =>
       name.endsWith(".tmp"),
     );
     expect(leftovers).toEqual([]);

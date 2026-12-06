@@ -473,7 +473,7 @@ describe("the disk cache", () => {
     expect(readBuildValue(result)).toBe(42);
     expect(result.warnings.map(({ text }) => text)).toEqual([
       expect.stringMatching(
-        /^Could not write the CDN response cache in .*not-a-directory\/cache: .*\. This build keeps responses in memory only\.$/u,
+        /^Could not write the CDN response cache in .*not-a-directory[\\/]cache: .*\. This build keeps responses in memory only\.$/u,
       ),
     ]);
   });

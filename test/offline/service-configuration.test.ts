@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -114,7 +115,7 @@ describe("the configuration for a service", () => {
     ["a relative path", "./service-secret.txt"],
     ["a path above the working directory", "../service-secret.txt"],
     ["an absolute path", () => join(serviceRoot, "service-secret.txt")],
-    ["a file: URL", () => `file://${join(serviceRoot, "service-secret.txt")}`],
+    ["a file: URL", () => pathToFileURL(join(serviceRoot, "service-secret.txt")).href],
     ["the package.json of the service", "./package.json"],
   ])("reads no file of the service for an import of %s", async (_label, path) => {
     const specifier = typeof path === "string" ? path : path();
@@ -124,7 +125,10 @@ describe("the configuration for a service", () => {
     );
 
     // esbuild has no directory to resolve the path against, and the plugin requests nothing.
-    expect(errors.map((error) => error.text)).toEqual([`Could not resolve "${specifier}"`]);
+    // esbuild writes the specifier as a JSON string, with each backslash of a Windows path doubled.
+    expect(errors.map((error) => error.text)).toEqual([
+      `Could not resolve ${JSON.stringify(specifier)}`,
+    ]);
   });
 
   it("refuses an import that leaves its package", async () => {

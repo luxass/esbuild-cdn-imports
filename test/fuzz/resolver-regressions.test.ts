@@ -33,12 +33,12 @@ it("keeps the declared range of a dependency that a range pin of another major v
       cdnBody(`${root}/lib@1.0.0/index.js`, 'export { version as actual } from "dep";'),
       // The plugin asks what the pin means, to compare its major version with the range. This
       // dep 2 exports no entry, so a build that gives it to `lib` fails without a request.
-      cdnManifest(`${root}/dep@%5E2.0.0/package.json`, {
+      cdnManifest(`${root}/dep@^2.0.0/package.json`, {
         name: "dep",
         version: "2.3.0",
         exports: { "./other": "./other.js" },
       }),
-      cdnManifest(`${root}/dep@%5E1.0.0/package.json`, {
+      cdnManifest(`${root}/dep@^1.0.0/package.json`, {
         name: "dep",
         version: "1.4.0",
         main: "./index.js",

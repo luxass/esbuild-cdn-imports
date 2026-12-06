@@ -1,5 +1,6 @@
 import type { BuildOptions } from "esbuild";
-import { build } from "esbuild";
+import { build, version } from "esbuild";
+import semverLessThan from "semver/functions/lt.js";
 import { describe, expect, it } from "vitest";
 
 import { readCdnCaseValue, runnable } from "./build-cdn-case";
@@ -334,19 +335,23 @@ describe("the user's tsconfig and TypeScript source from a CDN", () => {
     expect(readCdnCaseValue(result.outputFiles[0]?.text ?? "")).toBe(false);
   });
 
-  it("compiles a decorator of a CDN module as a standard decorator, whatever the user's tsconfig.json says", async () => {
-    await project.write({
-      "tsconfig.json": { compilerOptions: { experimentalDecorators: true } },
-      "main.ts": 'export { actual } from "pkg@1.0.0/src/model.ts";',
-    });
-    serve(publishedPackage(unpkg, "pkg@1.0.0", { "src/model.ts": decorated }));
-    const result = await build(projectOptions("main.ts", { target: "es2022" }));
-    // A standard decorator gets a context object as its second argument.
-    expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toEqual([
-      ["object", "object"],
-      "function",
-    ]);
-  });
+  // esbuild compiles JavaScript decorators since 0.21; 0.20 fails without the plugin too.
+  it.skipIf(semverLessThan(version, "0.21.0"))(
+    "compiles a decorator of a CDN module as a standard decorator, whatever the user's tsconfig.json says",
+    async () => {
+      await project.write({
+        "tsconfig.json": { compilerOptions: { experimentalDecorators: true } },
+        "main.ts": 'export { actual } from "pkg@1.0.0/src/model.ts";',
+      });
+      serve(publishedPackage(unpkg, "pkg@1.0.0", { "src/model.ts": decorated }));
+      const result = await build(projectOptions("main.ts", { target: "es2022" }));
+      // A standard decorator gets a context object as its second argument.
+      expect(readCdnCaseValue(result.outputFiles?.[0]?.text ?? "")).toEqual([
+        ["object", "object"],
+        "function",
+      ]);
+    },
+  );
 
   it("compiles a decorator of a CDN module as an experimental decorator with tsconfigRaw", async () => {
     serve(publishedPackage(unpkg, "pkg@1.0.0", { "src/model.ts": decorated }));

@@ -411,7 +411,9 @@ describe("the report of two versions of one package", () => {
       });
 
       it('fails the build with duplicates: "error"', async () => {
-        serve(routesWithPin().filter(({ url }) => !/dep@(?:2\.1\.0|%5E2\.0\.0)\//u.test(url)));
+        serve(
+          routesWithPin().filter(({ url }) => !/dep@(?:2\.1\.0|(?:%5E|\^)2\.0\.0)\//u.test(url)),
+        );
         const failure = await buildCdnCaseFailure(source, { ...pinned, duplicates: "error" });
         expect(failure.errors.map(({ text }) => text)).toEqual([pinCannotApply]);
       });
@@ -545,7 +547,7 @@ describe("the report of two versions of one package", () => {
 
       it('makes that warning the build error with duplicates: "error"', async () => {
         // The build stops at the import that the pin cannot serve, so nothing is requested for it.
-        serve(routes().filter(({ url }) => !/styles@(?:4\.3\.0|%5E4\.0\.0)\//u.test(url)));
+        serve(routes().filter(({ url }) => !/styles@(?:4\.3\.0|(?:%5E|\^)4\.0\.0)\//u.test(url)));
         const failure = await buildCdnCaseFailure(source, { ...options, duplicates: "error" });
         expect(failure.errors.map(({ text }) => text)).toEqual([text]);
       });

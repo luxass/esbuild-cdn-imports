@@ -1,5 +1,6 @@
 /** Matches import specifiers that are already absolute `http:` or `https:` URLs. */
-export const URL_RE = /^https?:\/\//i;
+// Case classes, not the `i` flag: esbuild 0.23 and older ignore the flags of a hook filter.
+export const URL_RE = /^[Hh][Tt][Tt][Pp][Ss]?:\/\//;
 
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/iu;
 // "C:\\project\\file.js" starts like a URL with the scheme "c:", and is a path of the file system.

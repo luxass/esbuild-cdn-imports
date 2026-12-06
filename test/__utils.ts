@@ -3,7 +3,6 @@ import type { Options as CDNImportsOptions } from "../src";
 import { join } from "node:path";
 import { build as esbuildBuild } from "esbuild";
 import { expect } from "vitest";
-import { testdir } from "vitest-testdirs";
 import { CDNImports } from "../src";
 
 interface TestSetupOptions {
@@ -15,7 +14,6 @@ interface TestSetupOptions {
   exclude?: CDNImportsOptions["exclude"];
   defaultLoader?: CDNImportsOptions["defaultLoader"];
   relativeImportsHandler?: CDNImportsOptions["relativeImportsHandler"];
-  testdirOptions?: Parameters<typeof testdir.from>[1];
   esbuildOptions?: BuildOptions;
   fileName: string;
   allowWarnings?: boolean;
@@ -24,14 +22,15 @@ export async function buildWithCDN(
   fixturePath: string,
   options: TestSetupOptions,
 ) {
-  const testdirPath = await testdir.from(fixturePath, options.testdirOptions);
+  // The build writes nothing, so it reads the fixture where it is.
+  const fixtureRoot = join(process.cwd(), fixturePath);
 
   if (options.cdn == null || !options.cdn) {
     throw new Error("cdn option is required");
   }
 
   const buildOptions: BuildOptions = {
-    entryPoints: [join(testdirPath, `src/${options.fileName}`)],
+    entryPoints: [join(fixtureRoot, `src/${options.fileName}`)],
     format: "esm",
     bundle: true,
     write: false,
@@ -48,7 +47,7 @@ export async function buildWithCDN(
         debug: true,
       }),
     ],
-    outfile: join(testdirPath, "dist/out.js"),
+    outfile: join(fixtureRoot, "dist/out.js"),
   };
 
   const result = await esbuildBuild({
@@ -62,8 +61,5 @@ export async function buildWithCDN(
 
   expect(result.errors).toEqual([]);
 
-  return {
-    testdirPath,
-    result,
-  };
+  return { result };
 }

@@ -80,8 +80,7 @@
     "oxlint-tsgolint": "catalog:dev",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
-    "vitest": "catalog:dev",
-    "vitest-testdirs": "catalog:dev"
+    "vitest": "catalog:dev"
   },
   "peerDependencies": {
     "esbuild": ">=0.20.0"

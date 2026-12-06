@@ -290,19 +290,27 @@ describe("target and supported", () => {
   // node_modules esbuild hides such a warning. A CDN module is not in node_modules, so the
   // user sees the warnings of esbuild for the code of each package.
   it("reports esbuild's warning for syntax of a CDN module that the target cannot have", async () => {
-    serve(publishedPackage(unpkg, "dep@1.0.0", { "index.js": "export const actual = 2n;" }));
-    const result = await buildFeatureWithWarnings(
-      'export { actual } from "dep@1.0.0";',
-      unpkg.options,
-      { target: "es2015", format: "esm" },
+    // The message is esbuild's own: a warning in recent versions, an error in older ones. The
+    // plugin gives the same message for a CDN module as esbuild gives for the source itself.
+    const options = { target: "es2015", format: "esm", logLevel: "silent", write: false } as const;
+    const messagesOf = (built: Promise<{ warnings: { text: string }[] }>) =>
+      built.then(
+        ({ warnings }) => ({ warnings: warnings.map(({ text }) => text), errors: [] as string[] }),
+        (failure: { errors: { text: string }[] }) => ({
+          warnings: [] as string[],
+          errors: failure.errors.map(({ text }) => text),
+        }),
+      );
+    const alone = await messagesOf(
+      build({ ...options, stdin: { contents: "export const actual = 2n;" } }),
     );
-    expect(result.warnings.map(({ id, text, location }) => [id, text, location?.file])).toEqual([
-      [
-        "bigint",
-        'Big integer literals are not available in the configured target environment ("es2015") and may crash at run-time',
-        cdnInput("https://unpkg.com/dep@1.0.0/index.js"),
-      ],
-    ]);
+    expect(alone).not.toEqual({ warnings: [], errors: [] });
+
+    serve(publishedPackage(unpkg, "dep@1.0.0", { "index.js": "export const actual = 2n;" }));
+    const withPlugin = await messagesOf(
+      buildFeatureWithWarnings('export { actual } from "dep@1.0.0";', unpkg.options, options),
+    );
+    expect(withPlugin).toEqual(alone);
   });
 
   it("fails with esbuild's error for syntax of a CDN module that esbuild cannot lower", async () => {

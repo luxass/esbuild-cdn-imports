@@ -53,7 +53,7 @@ describe("a package URL with no version in a jsDelivr build", () => {
   it("shares the version that the app's own import of the package got", async () => {
     const dependency = `${npm}/dep@2.3.4/+esm`;
     serve([
-      cdnManifest(`${npm}/dep@%5E2.0.0/package.json`, { name: "dep", version: "2.3.4" }),
+      cdnManifest(`${npm}/dep@^2.0.0/package.json`, { name: "dep", version: "2.3.4" }),
       cdnBody(dependency, answer),
       cdnBody(library, 'export { actual as fromLibrary } from "/npm/dep/+esm";'),
     ]);

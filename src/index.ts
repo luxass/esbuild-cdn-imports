@@ -36,10 +36,8 @@ export type { CacheOptions } from "#core/network/cache";
 export type { LockfileOptions } from "#core/versions/lockfile";
 
 // An absolute path that no file system holds: the root, then a name that says what it is for.
-const CDN_MODULE_DIRECTORY = resolve(
-  sep,
-  "esbuild-plugin-cdn-imports: a CDN module has no directory",
-);
+// The name holds no character that Windows forbids in a path, such as `:`.
+const CDN_MODULE_DIRECTORY = resolve(sep, "esbuild-plugin-cdn-imports-cdn-module-has-no-directory");
 
 /** Creates the esbuild plugin; throws here when an option is invalid or was removed in version 3. */
 export function CDNImports(options?: Options): Plugin {

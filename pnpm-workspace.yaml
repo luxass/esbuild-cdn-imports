@@ -20,7 +20,7 @@ catalogs:
     "@types/semver": ^7.8.0
     esbuild: ^0.28.2
     fast-check: 4.11.0
-    msw: 2.15.0
+    msw: 3.0.9
     oxfmt: 0.80.0
     oxlint: 1.95.0
     oxlint-tsgolint: 7.0.2009

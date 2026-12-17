@@ -16,7 +16,7 @@ allowBuilds:
 
 catalogs:
   dev:
-    "@types/node": ^22.19.0
+    "@types/node": ^26.0.0
     "@types/semver": ^7.8.0
     esbuild: ^0.28.2
     fast-check: 4.11.0

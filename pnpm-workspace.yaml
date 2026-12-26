@@ -19,12 +19,12 @@ catalogs:
     "@types/node": ^22.19.0
     "@types/semver": ^7.8.0
     esbuild: ^0.28.2
-    fast-check: 4.11.0
+    fast-check: 4.11.1
     msw: 2.15.0
     oxfmt: 0.80.0
     oxlint: 1.95.0
-    oxlint-tsgolint: 7.0.2009
-    tsdown: 0.23.7
+    oxlint-tsgolint: 7.1.2000
+    tsdown: 0.23.11
     typescript: ^7.0.2
     vitest: ^5.1.2
   fixture:
@@ -32,7 +32,7 @@ catalogs:
     "@types/react": ^19.3.3
     "@types/react-dom": ^19.3.0
     "@vue/reactivity": ^3.5.46
-    agents: ^0.34.1
+    agents: ^0.37.0
     react: ^19.3.1
     react-dom: ^19.3.1
     vue: ^3.5.46
